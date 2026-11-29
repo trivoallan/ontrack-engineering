@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.7.0...v0.8.0) (2026-11-29)
+
+
+### Features
+
+* **adr:** put a repository's own ADRs in docs/adr/local/ ([#164](https://github.com/trivoallan/ontrack-engineering/issues/164)) ([b603abc](https://github.com/trivoallan/ontrack-engineering/commit/b603abc60020a9ffa59c57821f063c70606a2a37))
+
 ## [0.7.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.6.0...v0.7.0) (2026-11-26)
 
 
