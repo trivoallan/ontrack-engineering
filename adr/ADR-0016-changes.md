@@ -111,7 +111,8 @@ taken as published it would start a second decision log next to yours.
 Copy it into `openspec/schemas/spec-driven-with-adr/` (rule 3 below), then
 change its `adr` and `design` instructions so that:
 
-1. **ADRs are written in `docs/adr/`**, not in a top-level `adr/`. They
+1. **ADRs are written in `docs/adr/local/`**, not in a top-level `adr/`
+   ([ADR-0001](ADR-0001-record-architecture-decisions.md), rule 2). They
    read `docs/adr/` and its subdirectories, so ontrack-engineering's ruled ADRs in
    `docs/adr/trivoallan/` count among the ADRs in force.
 2. **They follow ADR-0001's format**: Nygard sections and ADR-0001's

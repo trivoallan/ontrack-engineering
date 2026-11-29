@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -1917,6 +1917,34 @@ test('ADR-0001: another format has nothing to check', () => {
   const dir = wired({ adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' } });
   const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /format is madr, nothing to check/);
+});
+
+test('ADR-0001: a flat local ADR is refused with the git mv, and stays put', () => {
+  const dir = wired({ adrs: {}, files: { ...adr1, 'docs/adr/ADR-0001-question-banks.md': '---\nstatus: accepted\n---\n' } });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /git mv docs\/adr\/ADR-0001-question-banks\.md docs\/adr\/local\//);
+  assert.ok(existsSync(join(dir, 'docs/adr/ADR-0001-question-banks.md')));
+});
+
+test('ADR-0001: a flat ADR is refused whatever the format', () => {
+  const dir = wired({
+    adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },
+    files: { 'docs/adr/ADR-0002-x.md': '---\nstatus: accepted\n---\n' },
+  });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /docs\/adr\/ADR-0002-x\.md/);
+});
+
+test('ADR-0001: local/ and other pages in docs/adr/ pass the location step', () => {
+  const dir = wired({
+    adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },
+    files: { 'docs/adr/local/ADR-0001-own.md': '---\nstatus: accepted\n---\n', 'docs/adr/README.md': '# ADRs\n' },
+  });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /format is madr, nothing to check/);
 });
 
