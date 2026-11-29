@@ -1064,6 +1064,15 @@ function tools(root: string, file: string): number {
 const Format = z.object({ format: one() });
 
 function adrs(root: string, file: string): number {
+  // Rule 2: the repository's own ADRs live in docs/adr/local/, whatever the format.
+  const base = join(root, 'docs', 'adr');
+  const flat = readdirSync(base, { withFileTypes: true })
+    .filter((d) => d.isFile() && /^ADR-\d{4}-.*\.md$/.test(d.name)).map((d) => d.name);
+  if (flat.length) {
+    console.log(`ADR-0001: ${flat.length} ADR(s) directly in docs/adr/; the repository's own ADRs go in docs/adr/local/:`);
+    for (const f of flat) console.log(`  git mv docs/adr/${f} docs/adr/local/`);
+    return 1;
+  }
   const { format } = traitsOf(Format, 'ADR-0001', 'record-architecture-decisions', file, readFileSync(file, 'utf8'));
   const name = `ADR-0001: record-architecture-decisions.format is ${format}`;
   if (format !== 'nygard') {
