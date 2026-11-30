@@ -525,6 +525,10 @@ function secrets(root: string, file: string, { from }: Options): number {
     console.log(`ADR-0015: secrets.guard is ${guard}, nothing to check`);
     return 0;
   }
+  // gitleaks exits 0 on a range git cannot read, having scanned nothing.
+  if (!gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${from}^{commit}`)) {
+    throw new CheckError(`ADR-0015: secrets.guard is gitleaks, but ${from} is not a commit here, so no commit was scanned; fetch it, or pass the base with --from <ref>`);
+  }
   return runTool(root, 'gitleaks', ['git', `--log-opts=${from}..HEAD`, '--redact', '--verbose', '--no-banner'], 'ADR-0015: secrets.guard is gitleaks');
 }
 

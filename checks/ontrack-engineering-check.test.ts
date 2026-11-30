@@ -719,9 +719,29 @@ test('ADR-0009: prefixes not set', () => {
 test('ADR-0015: gitleaks status passed through, --from honoured', () => {
   const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
   const log = stub(dir, 'gitleaks', '.tools');
+  git(dir, 'branch', 'develop');
   const r = runWith(dir, ['ADR-0015', '--from', 'develop'], { PATH: onTools(dir), FAKE_EXIT_git: '1' });
   assert.equal(r.status, 1);
   assert.match(log(), /--log-opts=develop\.\.HEAD/);
+});
+
+test('ADR-0015: no origin/HEAD', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015'], { PATH: onTools(dir) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^ADR-0015: secrets\.guard is gitleaks, but origin\/HEAD is not a commit here/m);
+  assert.match(r.stderr, /--from/);
+  assert.ok(!existsSync(join(dir, '.fake-gitleaks.log')), 'gitleaks ran');
+});
+
+test('ADR-0015: --from names no commit', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015', '--from', 'origin/nope'], { PATH: onTools(dir) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /but origin\/nope is not a commit here/);
 });
 
 test('ADR-0015: guard none', () => {
@@ -773,6 +793,15 @@ test('ADR-0015 with gitleaks: leak in a branch commit, redacted', realGitleaks, 
 test('ADR-0015 with gitleaks: leak before the base', realGitleaks, () => {
   const r = runWith(branched({ adrs: secretsAdr('gitleaks'), files: { id_rsa: privateKey() }, branch: 'feat/x', commits: [{ 'a.txt': 'hello\n' }] }), ['ADR-0015']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('ADR-0015 with gitleaks: a leak without its base is not a pass', realGitleaks, () => {
+  const key = privateKey();
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x', commits: [{ id_rsa: key }] });
+  git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  const r = runWith(dir, ['ADR-0015']);
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, keyLine(key));
 });
 
 // ADR-0016
