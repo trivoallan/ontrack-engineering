@@ -827,7 +827,15 @@ such a tool, and exit `0` otherwise.
 - **THEN** the check exits non-zero and says `tools.manager` is not set
 
 ### Requirement: ADR-0001 check
-`governance-check ADR-0001` SHALL read `record-architecture-decisions.format`
+`governance-check ADR-0001` SHALL first list the files placed directly in
+`docs/adr/` whose name matches `ADR-NNNN-*.md`. When there is one or more, it
+SHALL name each one with the `git mv` command that moves it into
+`docs/adr/local/`, exit non-zero, and check nothing else; it SHALL do so
+whatever `record-architecture-decisions.format` holds. It SHALL NOT move any
+file itself. Other files in `docs/adr/`, such as a `README.md`, SHALL NOT
+fail it.
+
+It SHALL then read `record-architecture-decisions.format`
 from ADR-0001. When it is absent or empty, it SHALL exit non-zero and say it
 is not set. When it is a value other than `nygard`, it SHALL print that there
 is nothing to check and exit `0`. With `nygard`, it SHALL select the
@@ -861,6 +869,18 @@ exit `0`. The check SHALL NOT copy the schema into the repository.
 #### Scenario: Decoy binary ignored
 - **WHEN** the repository has `node_modules/.bin/mdschema` that exits `0` and an ADR is half-ruled
 - **THEN** the check still exits non-zero
+
+#### Scenario: Flat local ADR refused
+- **WHEN** the repository holds `docs/adr/ADR-0001-question-banks.md` next to `docs/adr/trivoallan/ADR-0001-record-architecture-decisions.md`
+- **THEN** the check exits non-zero, prints `git mv docs/adr/ADR-0001-question-banks.md docs/adr/local/`, and the file is still where it was
+
+#### Scenario: Flat ADR refused whatever the format
+- **WHEN** `record-architecture-decisions.format` is `madr` and `docs/adr/ADR-0002-x.md` exists
+- **THEN** the check exits non-zero and names that file
+
+#### Scenario: Local directory and other files accepted
+- **WHEN** the repository's own ADRs are in `docs/adr/local/` and `docs/adr/README.md` exists
+- **THEN** the location step does not fail and the check goes on to the format
 
 ### Requirement: Two runtime dependencies
 ontrack-engineering's package SHALL declare exactly two runtime dependencies, each at
