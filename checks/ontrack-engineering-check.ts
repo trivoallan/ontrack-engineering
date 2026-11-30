@@ -765,9 +765,10 @@ function review(root: string, file: string): number {
     return 0;
   }
   const gitlab = onGitLab(root);
-  const [approve, merge] = gitlab ? ['glab mr approve', 'glab mr merge'] : ['gh pr review', 'gh pr merge'];
+  // `glab mr accept` is an alias of `glab mr merge`.
+  const [approve, ...merge] = gitlab ? ['glab mr approve', 'glab mr merge', 'glab mr accept'] : ['gh pr review', 'gh pr merge'];
   // Both parts run, so one run shows every problem.
-  const denied = denies(root, name, by === 'maintainer' ? [approve, merge] : [approve]);
+  const denied = denies(root, name, by === 'maintainer' ? [approve, ...merge] : [approve]);
   if (gitlab) console.log('ADR-0022: protected branches are not read on GitLab');
   const ruled = gitlab || ruleset(root, name, by, approvals);
   return denied && ruled ? 0 : 1;

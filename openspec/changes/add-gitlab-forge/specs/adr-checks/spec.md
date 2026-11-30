@@ -13,7 +13,7 @@ With `gitlab`:
 - ADR-0011 `forge.audit: zizmor` SHALL fail and say zizmor reads GitHub Actions workflows only;
 - ADR-0011 `forge.integration: queue` SHALL fail and say merge trains are not in Community Edition;
 - ADR-0011 `forge.integration: up-to-date` or `none` SHALL print that the merge settings and triggers are not read on GitLab, `up-to-date` still requiring `forge.gate: blocking`;
-- the ADR-0022 deny part SHALL require `glab mr approve` and, with `maintainer`, `glab mr merge`, in place of the `gh` commands;
+- the ADR-0022 deny part SHALL require `glab mr approve` and, with `maintainer`, `glab mr merge` and its alias `glab mr accept`, in place of the `gh` commands;
 - the ADR-0022 ruleset part SHALL print that protected branches are not read on GitLab, and SHALL NOT call `gh`;
 - a row that reads only files under `.github/` (ADR-0012, ADR-0018, ADR-0021, ADR-0024) SHALL print `<number>: <trait> is <value>, not measured on GitLab, not checked`, and SHALL NOT fail.
 
@@ -45,7 +45,11 @@ No line printed with `gitlab` SHALL say that a forge setting was found.
 
 #### Scenario: gh denies do not count on GitLab
 - **WHEN** `forge.vendor` is `gitlab`, `review.by` is `maintainer`, and the settings deny only `gh pr review` and `gh pr merge`
-- **THEN** the ADR-0022 check exits non-zero and names `glab mr approve` and `glab mr merge`
+- **THEN** the ADR-0022 check exits non-zero and names `glab mr approve`, `glab mr merge` and `glab mr accept`
+
+#### Scenario: Alias left open
+- **WHEN** `forge.vendor` is `gitlab`, `review.by` is `maintainer`, and the settings deny `glab mr approve` and `glab mr merge` only
+- **THEN** the ADR-0022 check exits non-zero and names `glab mr accept`
 
 #### Scenario: Unmeasured row
 - **WHEN** `forge.vendor` is `gitlab` and ADR-0024 rules `code_scanning.tool: semgrep`

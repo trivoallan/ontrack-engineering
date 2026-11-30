@@ -2166,14 +2166,15 @@ test('forge.vendor gitlab: the gh denies do not count', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no Bash\(glab mr approve entry/);
   assert.match(r.stderr, /no Bash\(glab mr merge entry/);
+  assert.match(r.stderr, /no Bash\(glab mr accept entry/);
 });
 
 test('forge.vendor gitlab: the glab denies of each host', () => {
   const hook = (command: string) => ({ type: 'command', command: `grep -q '${command}' && exit 2 || exit 0` });
   const cases: [string, Files][] = [
-    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr approve:*)'] })],
-    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *')])],
-    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge')] }] } }) }],
+    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr accept:*)', 'Bash(glab mr approve:*)'] })],
+    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *'), ocDeny('glab mr accept *')])],
+    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge'), hook('glab mr accept')] }] } }) }],
   ];
   for (const [host, files] of cases) {
     const dir = wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', `[${host}]`) }, files });
@@ -2182,6 +2183,20 @@ test('forge.vendor gitlab: the glab denies of each host', () => {
     assert.equal(r.status, 0, `${host}: ${r.stderr}`);
     assert.match(r.stdout, /^ADR-0022: protected branches are not read on GitLab$/m);
     readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: a deny on merge alone leaves its alias open', () => {
+  const hook = (command: string) => ({ type: 'command', command: `grep -q '${command}' && exit 2 || exit 0` });
+  const cases: [string, Files][] = [
+    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr approve:*)'] })],
+    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *')])],
+    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge')] }] } }) }],
+  ];
+  for (const [host, files] of cases) {
+    const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', `[${host}]`) }, files }));
+    assert.notEqual(r.status, 0, host);
+    assert.match(r.stderr, /glab mr accept/, host);
   }
 });
 

@@ -321,8 +321,8 @@ runs it from your repository's root:
 - **It cannot see the bypass list**: reading it needs admin rights. Its
   output says the bypass list is not verified.
 - With ADR-0011's `forge.vendor: gitlab`, the commands to deny are
-  `glab mr approve` and, with `maintainer`, `glab mr merge`; the `gh` denies
-  do not count, and the `glab mr accept` deny is not looked for. It calls no API: its output says that protected branches are
+  `glab mr approve` and, with `maintainer`, `glab mr merge` and
+  `glab mr accept`; the `gh` denies do not count. It calls no API: its output says that protected branches are
   not read on GitLab, and the agent's role is not verified.
 - `review.merge_by`, left from revision 1, fails and names `review.by`.
 
