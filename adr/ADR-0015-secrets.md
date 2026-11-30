@@ -166,8 +166,9 @@ runs it from your repository's root, and it reads the keys you ruled:
   runs. It is not an npm package, so the check never takes it from
   `node_modules/.bin`: it takes the one mise pins when
   [ADR-0025](ADR-0025-tools.md) rules `tools.manager: mise`, and the one on
-  the `PATH` otherwise. If your CI checkout has no
-  `origin/HEAD`, append the base, as in
+  the `PATH` otherwise. The check fails when its base is
+  not a commit it can read, since it would scan nothing. If your CI checkout
+  has no `origin/HEAD`, append the base, as in
   `check: npx --no-install ontrack-engineering-check ADR-0015 --from origin/main`;
 - with `none` or another tool, it has nothing to check, and passes.
 
