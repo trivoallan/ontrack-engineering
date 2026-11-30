@@ -282,13 +282,13 @@ runs it from your repository's root. It reads the keys you ruled:
     or `upload-sarif`.
   - With `none` and a pipeline, at least one workflow runs on pushes to
     the default branch.
-  - **In CI only**, it reads the default branch's rules through `gh api`,
-    as ADR-0022's check does. With `queue`, it reads the `merge_queue`
+  - **In GitHub Actions only**, it reads the default branch's rules
+    through `gh api`, as ADR-0022's check does. With `queue`, it reads the `merge_queue`
     rule's merge method against `branching.merge` and its grouping. It
     also checks that every required status check named after a committed
     job comes from a workflow that runs on `merge_group`. With
     `up-to-date`, it reads that the required status checks are strict.
-    Outside CI, it says it did not read the ruleset.
+    Outside GitHub Actions, it says it did not read the ruleset.
   - It reads the triggers line by line, without a YAML parser. A
     `merge_group` written in a form it does not read counts as absent,
     and the message names the file.

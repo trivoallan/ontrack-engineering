@@ -477,8 +477,10 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
 
 function branching(root: string, file: string, { branch }: Options): number {
   const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file, readFileSync(file, 'utf8'));
-  // A pull request in GitHub Actions checks out a detached HEAD; its branch is in GITHUB_HEAD_REF.
-  const name = branch || process.env.GITHUB_HEAD_REF || gitOut(root, 'branch', '--show-current');
+  // GitHub Actions (pull request) and GitLab CI check out a detached HEAD; the branch is in the
+  // environment. A tag pipeline sets none of these: nothing to check.
+  const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
+  const name = branch || GITHUB_HEAD_REF || CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || CI_COMMIT_BRANCH || gitOut(root, 'branch', '--show-current');
   if (!name) {
     console.log('ADR-0009: no branch name (detached checkout), nothing to check');
     return 0;
@@ -788,17 +790,17 @@ function denies(root: string, name: string, commands: string[]): boolean {
   return ok;
 }
 
-// The pull_request rule GitHub applies to the default branch, read in CI only:
+// The pull_request rule GitHub applies to the default branch, read in GitHub Actions only:
 // locally, whether gh is signed in would decide the result.
 type PullRequestRule = { required_approving_review_count?: number; dismiss_stale_reviews_on_push?: boolean; require_last_push_approval?: boolean };
 
-// The rules GitHub applies to the default branch, read in CI only (null outside it):
+// The rules GitHub applies to the default branch, read in GitHub Actions only (null outside it):
 // locally, whether gh is signed in would decide the result.
 type Rule = { type?: string; parameters?: Record<string, unknown> };
 
 function branchRules(root: string, number: string, name: string): { branch: string; rules: Rule[] } | null {
   if (process.env.GITHUB_ACTIONS !== 'true') {
-    console.log(`${number}: ruleset not read outside CI`);
+    console.log(`${number}: ruleset not read outside GitHub Actions`);
     return null;
   }
   const repo = process.env.GITHUB_REPOSITORY;
@@ -959,7 +961,7 @@ function forgeAudit(root: string, audit: string): boolean {
   return true;
 }
 
-// ADR-0011 forge.integration: the triggers in the repository, then, in CI, the default branch's rules.
+// ADR-0011 forge.integration: the triggers in the repository, then, in GitHub Actions, the default branch's rules.
 const SCANS = /^\s*-?\s*uses:\s*["']?github\/codeql-action\/(analyze|upload-sarif)@/m;
 const MERGE_METHOD: Record<string, string> = { squash: 'SQUASH', 'merge-commit': 'MERGE', rebase: 'REBASE' };
 

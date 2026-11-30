@@ -524,12 +524,14 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
   return () => readFileSync(join(dir, `.fake-${name}.log`), 'utf8');
 }
 
-// GITHUB_HEAD_REF cleared so a CI run of these tests does not leak into them.
+// The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '' };
+
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
 
 const runWith = (cwd: string, args: string[], env: Record<string, string> = {}) =>
-  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '', ...env } });
+  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH, ...env } });
 
 const branchingAdr = (prefixes: string) => ({ 'ADR-0009-branching.md': `  branching:\n    model: github-flow\n    merge: squash\n    prefixes: ${prefixes}` });
 const secretsAdr = (guard: string) => ({ 'ADR-0015-secrets.md': `  secrets:\n    storage: keychain\n    guard: ${guard}` });
@@ -585,6 +587,22 @@ test('ADR-0009: pull request in CI', () => {
   const dir = branched({ adrs: branchingAdr('[fix]') });
   git(dir, 'switch', '-q', '--detach');
   const r = runWith(dir, ['ADR-0009'], { GITHUB_HEAD_REF: 'fix/dead-link' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /fix\/dead-link/);
+});
+
+test('ADR-0009: merge request pipeline in GitLab', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  git(dir, 'switch', '-q', '--detach');
+  const r = runWith(dir, ['ADR-0009'], { CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'oops', CI_COMMIT_BRANCH: 'fix/other' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /branch oops is not/);
+});
+
+test('ADR-0009: branch pipeline in GitLab', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  git(dir, 'switch', '-q', '--detach');
+  const r = runWith(dir, ['ADR-0009'], { CI_COMMIT_BRANCH: 'fix/dead-link' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /fix\/dead-link/);
 });
@@ -946,7 +964,7 @@ test('ADR-0022: merge denied', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ADR-0022: review\.by is maintainer, \.claude\/settings\.json denies Bash\(gh pr merge:\*\)/);
   assert.match(r.stdout, /denies Bash\(gh pr review:\*\)/);
-  assert.match(r.stdout, /^ADR-0022: ruleset not read outside CI$/m);
+  assert.match(r.stdout, /^ADR-0022: ruleset not read outside GitHub Actions$/m);
 });
 
 test('ADR-0022: space form of the rule passes', () => {
@@ -1562,7 +1580,7 @@ test('ADR-0011: queue triggers read in flow and block-list forms', () => {
     const r = local11(integrate('queue', { '.github/workflows/ci.yml': ci }));
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /forge\.integration is queue, \.github\/workflows\/ci\.yml run\(s\) on merge_group/);
-    assert.match(r.stdout, /^ADR-0011: ruleset not read outside CI$/m);
+    assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
   }
 });
 
@@ -1591,10 +1609,10 @@ test('ADR-0011: none with no pipeline has nothing to check', () => {
   assert.match(r.stdout, /forge\.integration is none, and forge\.gate is none: no pipeline, nothing to check/);
 });
 
-test('ADR-0011: up-to-date outside CI', () => {
+test('ADR-0011: up-to-date outside GitHub Actions', () => {
   const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^ADR-0011: ruleset not read outside CI$/m);
+  assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
 });
 
 test('ADR-0011: up-to-date strict in CI', () => {
@@ -1991,7 +2009,7 @@ test('installed, another ADR is named <namespace>/<number>', () => {
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
   symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
-  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '' } });
+  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH } });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no aliased\/ADR-0018 in docs\/adr\/\*\/ rules dependencies\.updater/);
 });
