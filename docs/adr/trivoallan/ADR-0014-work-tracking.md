@@ -3,8 +3,8 @@ adr: ADR-0014
 slug: work-tracking
 title: Work tracking
 status: accepted
-revision: 1
-date: 2026-11-14
+revision: 2
+date: 2026-11-30
 authors: [Tristan Rivoallan]
 supersedes: []
 traits:
@@ -32,12 +32,12 @@ cleanup can ship without one, and saying so is enough.
 
 ## Decision
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `tracking.tool` | `github-issues` | governance assumes GitHub (ADR-0011), so issues live next to the code and pull requests, with no other account and no other token |
-| `tracking.project` | *your project* | any value governance proposed would be a guess that sends issues to someone else's project. For `github-issues`, write `owner/repo`; for `linear` or `jira`, the key that prefixes issue identifiers (`PLAT` in `PLAT-142`) |
+| `tracking.tool` | `github-issues` on GitHub, `gitlab-issues` on GitLab (ADR-0011's `forge.vendor`) | issues live next to the code and pull requests, with no other account and no other token |
+| `tracking.project` | *your project* | any value ontrack-engineering proposed would be a guess that sends issues to someone else's project. For `github-issues`, write `owner/repo`; for `gitlab-issues`, the project's full path (`group/subgroup/project`); for `linear` or `jira`, the key that prefixes issue identifiers (`PLAT` in `PLAT-142`) |
 
 **Each change says which issue it serves**, once this ADR is accepted. The
 first artefact of each change, as [ADR-0016](ADR-0016-changes.md) defines
@@ -46,7 +46,7 @@ pull request description without a framework), carries exactly one of
 these lines:
 
 - `Issue served: <ref>`, where `<ref>` is `owner/repo#123` for
-  `github-issues`, or `KEY-123` for `linear` and `jira`;
+  `github-issues`, `group/subgroup/project#123` for `gitlab-issues`, or `KEY-123` for `linear` and `jira`;
 - `Issue served: none`, a full answer;
 - `Issue served: pending`, when the issue is not known yet. The question is
   also written under `## Open Questions`, and the change goes on.
@@ -59,7 +59,7 @@ if confirmed: the line becomes `pending`. An agent without tracker access
 asks a person, and writes `pending` without an answer. Nothing checks that
 the line is present or that the issue exists; review is the only control.
 
-**Four rules for an agent with tracker access**, whatever the verdict,
+**Four rules for an agent with tracker access**, whatever the ruling,
 including `proposed` and `rejected`:
 
 1. **The token lives outside the repository**, in an environment variable or
@@ -82,6 +82,9 @@ including `proposed` and `rejected`:
 Adopted as recommended: issues live in `trivoallan/ontrack-engineering`,
 next to the code and the pull requests. The repository was named
 `trivoallan/governance` until 2026-11-15; GitHub redirects the old name.
+
+Revision 2, taken up on 2026-11-30: the repository is on GitHub, the values
+are unchanged.
 
 ## Consequences
 
@@ -108,13 +111,18 @@ next to the code and the pull requests. The repository was named
 
 Issues next to the code and pull requests. Recommended.
 
+### `gitlab-issues`
+
+Issues next to the code and merge requests. Recommended on GitLab, for the
+same reason. Not tried in a repository yet.
+
 ### `linear`
 
 A faster tracker with cycles and projects, and one more account and token.
 
 ### `jira`
 
-The enterprise default, which surdesrails requires. Heavier than either for
+The enterprise default. Heavier than either for
 a personal repository.
 
 ### `none`
@@ -126,22 +134,26 @@ themselves.
 ## References
 
 - Suggested skills: `track` from `work-items@melodic-software`, within rule 2 (no tracker write without an explicit request).
-- Adapted from surdesrails [SDR-0014](https://github.com/trivoallan/surdesrails/blob/main/resources/docs/adr/SDR-0014-work-tracking.md), revision 1 (the tool becomes a trait instead of a requirement; the `proposal.md` line and the four agent rules kept).
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how governance ADRs are ruled on.
+- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [ADR-0016](ADR-0016-changes.md): where the first artefact of a change lives.
 
 **The keys.**
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `tracking.tool` | where this repository's work is tracked | `github-issues`, `linear`, `jira`, `none` |
-| `tracking.project` | the project inside that tool | `owner/repo` for `github-issues`, an identifier prefix such as `PLAT` for `linear` or `jira`, `none` with `tracking.tool: none` |
+| `tracking.tool` | where this repository's work is tracked | `github-issues`, `gitlab-issues`, `linear`, `jira`, `none` |
+| `tracking.project` | the project inside that tool | `owner/repo` for `github-issues`, `group/subgroup/project` for `gitlab-issues`, an identifier prefix such as `PLAT` for `linear` or `jira`, `none` with `tracking.tool: none` |
 
 **Nothing checks that the project exists**: a misspelt, renamed or deleted
 project passes the check. **`rejected` means this repository's work is not
 tracked anywhere**, and the reason says what replaces it; the four rules
 still apply to any agent that has tracker access.
 
-**Both keys are required**: an empty key is not an answer. The value is
+**Both keys are required**: an empty key is not a value. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: `tracking.tool` accepts `gitlab-issues`, recommended on GitLab. Nothing to rule on again, unless the repository tracks its work in GitLab issues.
