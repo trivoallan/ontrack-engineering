@@ -43,7 +43,7 @@ ADR-0022 SHALL say that, with `forge.vendor: gitlab`:
 - "Allowed to push and merge" on the default branch is set so that nobody pushes to it, and "Allowed to merge" is Maintainers;
 - with `maintainer`, the agent's Developer role makes GitLab refuse its merge, which ADR-0026's `own` requires;
 - with `peer`, Community Edition does not require approvals, so the approval is a convention nothing enforces;
-- the deny entries for each host name `glab mr approve` and, with `maintainer`, `glab mr merge`, in place of the `gh` commands.
+- the deny entries for each host name `glab mr approve` and, with `maintainer`, `glab mr merge` and its alias `glab mr accept`, in place of the `gh` commands.
 
 It SHALL be at `revision: 4`, with a `Revision 4:` entry that says a
 GitHub repository has nothing to rule on, and that a repository that
@@ -55,7 +55,7 @@ ruled it `rejected` because its forge is GitLab may rule it again.
 
 #### Scenario: Denies on GitLab
 - **WHEN** a repository with `forge.vendor: gitlab` and `review.by: maintainer` reads the entries for `claude-code`
-- **THEN** they deny `glab mr approve` and `glab mr merge`
+- **THEN** they deny `glab mr approve`, `glab mr merge` and `glab mr accept`
 
 ### Requirement: ADR-0026 on GitLab
 With `forge.vendor: gitlab`, ADR-0026 SHALL recommend `own` with ADR-0022

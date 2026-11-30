@@ -201,6 +201,9 @@ only that the files they imply are committed, not what those files say:
   neither of. Neither does it read `tools: linked`, or default setup in
   your repository's settings.
 
+With ADR-0011's `forge.vendor: gitlab`, no tool is not measured: the check says
+so, and passes without reading anything.
+
 The Alternatives Considered below were weighed by ontrack-engineering without
 knowing your context. Weighing them against yours is still to do, and it is
 what makes a decision different from an accepted default.
