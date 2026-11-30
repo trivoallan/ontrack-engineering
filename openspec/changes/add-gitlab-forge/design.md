@@ -85,7 +85,8 @@ one with the Maintainer role as the control.
 Reproduced outside GitLab, with gitleaks 8.30.1 and a committed private key:
 the check exits `0` when its base does not exist ("0 commits scanned"), and
 `1` with `--from HEAD~1`. `commitlint`, run directly with a missing base,
-exits `1`. The fix is not in this change.
+exits `1`. Fixed in its own pull request, #169: the check now fails, and names
+`--from`.
 
 ## Goals / Non-Goals
 
@@ -146,8 +147,8 @@ reads another ADR's ruling.
 - [Repository admins and the maintainer's account still bypass everything]
   → ADR-0026 says so, as it does for GitHub's bypass list.
 - [`origin/HEAD` does not exist in a GitLab job, and ADR-0006 and ADR-0015
-  use it as their base] → measured; ADR-0015 passes without scanning. Fixed
-  in its own change, before any release that covers GitLab.
+  use it as their base] → measured. Both now fail there until the `check:`
+  line passes `--from`; #169 fixed ADR-0015, which passed without scanning.
 - [One repository ruled by this catalog's author proves the fit, not the
   demand] → the 2026-12-30 removal date.
 
