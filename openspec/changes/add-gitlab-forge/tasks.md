@@ -14,9 +14,9 @@
 
 ## 3. Vendor in the checks
 
-- [ ] 3.1 Add tests for each scenario of "Checks on a GitLab forge". Verify: `npm test` shows them failing.
+- [x] 3.1 Add tests for each scenario of "Checks on a GitLab forge". Verify: `npm test` shows them failing.
 - [ ] 3.2 Read the vendor with the existing cross-ADR ruling reader, and branch on it in the ADR-0011 check, the ADR-0022 check and the wiring rows. Verify: `npm test` passes, the GitHub tests of section 1 unchanged, and coverage stays at or above `tests.coverage_target`.
-- [ ] 3.3 In `adr/.mdschema.yml`, add `traits.forge.vendor` (`github`, `gitlab`, optional) and `gitlab-issues` to `traits.tracking.tool`. Verify: a test refuses `forge.vendor: gitea`, and accepts an ADR-0011 without the key.
+- [x] 3.3 In `adr/.mdschema.yml`, add `traits.forge.vendor` (`github`, `gitlab`, optional) and `gitlab-issues` to `traits.tracking.tool`. Verify: a test refuses `forge.vendor: gitea`, and accepts an ADR-0011 without the key.
 
 ## 4. ADR text
 

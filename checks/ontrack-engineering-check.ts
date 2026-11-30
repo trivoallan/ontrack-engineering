@@ -301,6 +301,15 @@ const DOCS_ROWS: Entry[] = [
   { group: 'docs', key: 'root', row: (v) => ({ path: v }) },
 ];
 
+// ADR-0011 forge.vendor, as an accepted copy rules it; anything else reads as GitHub.
+const onGitLab = (root: string) => toolRuling(root, 'ADR-0011', 'forge', 'vendor').value === 'gitlab';
+
+// A row whose every path is under .github/ says nothing of a GitLab repository.
+function githubOnly(row: Row): boolean {
+  const paths = 'exists' in row ? row.exists.flat() : 'contains' in row ? row.contains.in : 'containsAll' in row ? row.containsAll.in : [];
+  return paths.length > 0 && paths.every((p) => p.startsWith('.github/'));
+}
+
 const gate: Row = { exists: [WORKFLOWS], note: 'the ruleset that makes the pipeline required is not verified' };
 
 // ADR number -> traits it wires. `row(value, ctx)` returns a row, or null for
@@ -353,6 +362,7 @@ const WIRING: Record<string, Entry[]> = {
 function wiring(number: string, entries: Entry[]): Check {
   return (root, file) => {
     const text = readFileSync(file, 'utf8');
+    const gitlab = onGitLab(root);
     const traits: Record<string, Record<string, string>> = {};
     let files: string[] | undefined;
     let failed = false;
@@ -372,6 +382,10 @@ function wiring(number: string, entries: Entry[]): Check {
       const r = row(value, { root, traits });
       if (!r) {
         console.log(`${name} is ${value}, nothing to check`);
+        continue;
+      }
+      if (gitlab && githubOnly(r)) {
+        console.log(`${name} is ${value}, not measured on GitLab, not checked`);
         continue;
       }
       files ??= tracked(root);
@@ -750,9 +764,12 @@ function review(root: string, file: string): number {
     console.log(`${name}, nothing to check`);
     return 0;
   }
+  const gitlab = onGitLab(root);
+  const [approve, merge] = gitlab ? ['glab mr approve', 'glab mr merge'] : ['gh pr review', 'gh pr merge'];
   // Both parts run, so one run shows every problem.
-  const denied = denies(root, name, by === 'maintainer' ? ['gh pr review', 'gh pr merge'] : ['gh pr review']);
-  const ruled = ruleset(root, name, by, approvals);
+  const denied = denies(root, name, by === 'maintainer' ? [approve, merge] : [approve]);
+  if (gitlab) console.log('ADR-0022: protected branches are not read on GitLab');
+  const ruled = gitlab || ruleset(root, name, by, approvals);
   return denied && ruled ? 0 : 1;
 }
 
@@ -911,13 +928,21 @@ function license(root: string, file: string): number {
 
 // ADR-0011: forge.gate is wiring; forge.audit runs zizmor on what the workflows say.
 // ponytail: an open value, as secrets.guard; only zizmor has something to run.
-const forgeGate = wiring('ADR-0011', [{ group: 'forge', key: 'gate', row: byValue({ blocking: gate, informative: gate }) }]);
+const forgeGate = (row: Row) => wiring('ADR-0011', [{ group: 'forge', key: 'gate', row: byValue({ blocking: row, informative: row }) }]);
+const gitlabGate: Row = { exists: [['.gitlab-ci.yml']], note: '"Pipelines must succeed" is not verified' };
+const VENDORS = ['github', 'gitlab'];
 const ForgeAudit = z.object({ audit: one() });
 const ForgeIntegration = z.object({ integration: z.enum(['queue', 'up-to-date', 'none']) });
 
 function forge(root: string, file: string, opts: Options): number {
-  let failed = forgeGate(root, file, opts) !== 0;
   const text = readFileSync(file, 'utf8');
+  const vendor = readTraits(text, 'forge')?.vendor; // absent: GitHub
+  const gitlab = vendor === 'gitlab';
+  let failed = forgeGate(gitlab ? gitlabGate : gate)(root, file, opts) !== 0;
+  if (vendor !== undefined && !VENDORS.includes(String(vendor)) || Array.isArray(vendor)) {
+    console.error(`ADR-0011: forge.vendor is ${vendor.length ? vendor : 'empty'}, where it holds one of ${VENDORS.join(', ')}`);
+    failed = true;
+  }
   // Revision 4 moved the key to ADR-0022; a leftover still reads as a ruling to an agent.
   if (readTraits(text, 'forge')?.review !== undefined) {
     console.error('ADR-0011: forge.review moved to ADR-0022 review.by; rule on it there and remove it here');
@@ -935,17 +960,21 @@ function forge(root: string, file: string, opts: Options): number {
     }
   };
   const audit = read(ForgeAudit)?.audit;
-  if (audit !== undefined && !forgeAudit(root, audit)) failed = true;
+  if (audit !== undefined && !forgeAudit(root, audit, gitlab)) failed = true;
   const integration = read(ForgeIntegration)?.integration;
-  if (integration !== undefined && !forgeIntegration(root, text, integration)) failed = true;
+  if (integration !== undefined && !forgeIntegration(root, text, integration, gitlab)) failed = true;
   return failed ? 1 : 0;
 }
 
-function forgeAudit(root: string, audit: string): boolean {
+function forgeAudit(root: string, audit: string, gitlab: boolean): boolean {
   const name = `ADR-0011: forge.audit is ${audit}`;
   if (audit !== 'zizmor') {
     console.log(`${name}, nothing to check`);
     return true;
+  }
+  if (gitlab) {
+    console.error(`${name}, but zizmor reads GitHub Actions workflows only, and forge.vendor is gitlab`);
+    return false;
   }
   const workflows = matching(tracked(root), WORKFLOWS);
   if (!workflows.length) {
@@ -965,11 +994,16 @@ function forgeAudit(root: string, audit: string): boolean {
 const SCANS = /^\s*-?\s*uses:\s*["']?github\/codeql-action\/(analyze|upload-sarif)@/m;
 const MERGE_METHOD: Record<string, string> = { squash: 'SQUASH', 'merge-commit': 'MERGE', rebase: 'REBASE' };
 
-function forgeIntegration(root: string, adr: string, integration: string): boolean {
+function forgeIntegration(root: string, adr: string, integration: string, gitlab: boolean): boolean {
   const name = `ADR-0011: forge.integration is ${integration}`;
   const fail = (msg: string) => { console.error(`${name}, but ${msg}`); return false; };
   const gateValue = readTraits(adr, 'forge')?.gate;
   if (integration !== 'none' && gateValue !== 'blocking') return fail(`${integration} requires forge.gate: blocking, and forge.gate is ${gateValue || 'not set'}`);
+  if (gitlab) {
+    if (integration === 'queue') return fail('merge trains are not in Community Edition, which forge.vendor: gitlab covers');
+    console.log(`${name}, merge settings and triggers are not read on GitLab`);
+    return true;
+  }
   const workflows = matching(tracked(root), WORKFLOWS).map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }));
   if (integration === 'none') {
     if (gateValue === 'none') {
