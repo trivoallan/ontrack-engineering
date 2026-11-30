@@ -17,6 +17,12 @@ updates:
     # release-please cuts no release for `chore`.
     commit-message:
       prefix: chore
+    # The types follow the lowest Node the package promises (engines.node,
+    # >=22.18), not the latest: newer types would accept an API that Node 22
+    # does not have, and CI runs Node 24. Move both together.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   # Rule 5: .github/workflows/ adds github-actions. Rule 3: these updates
   # move the SHA pins of ADR-0011 and are never merged automatically.
   - package-ecosystem: github-actions
@@ -29,3 +35,9 @@ updates:
     # ADR-0006, as above.
     commit-message:
       prefix: chore
+    # init, analyze and upload-sarif are one action at one version: CodeQL
+    # fails a workflow that mixes two, so bumped apart, each pull request is
+    # red (#160, #163).
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action/*"]
