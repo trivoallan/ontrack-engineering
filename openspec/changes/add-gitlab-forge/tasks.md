@@ -3,7 +3,7 @@
 ## 1. Honest checks (its own pull request and release)
 
 - [x] 1.1 In `checks/ontrack-engineering-check.test.ts`, add the two GitLab scenarios of "ADR-0009 check" and change the expected ruleset message of ADR-0011 and ADR-0022 to `outside GitHub Actions`. Verify: `npm test` shows them failing.
-- [ ] 1.2 In `checks/ontrack-engineering-check.ts`, read `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` then `CI_COMMIT_BRANCH` after `GITHUB_HEAD_REF` in `branching()`, and fix the message in `branchRules()`. Update the same words in `adr/ADR-0011-forge-and-ci.md` and `adr/ADR-0022-review-and-merge.md`, and the reading order in `adr/ADR-0009-branching.md`, without a revision. Verify: `npm test` passes, and `grep -rn "outside CI" checks adr` prints only lines that do not describe the ruleset read.
+- [x] 1.2 In `checks/ontrack-engineering-check.ts`, read `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` then `CI_COMMIT_BRANCH` after `GITHUB_HEAD_REF` in `branching()`, and fix the message in `branchRules()`. Update the same words in `adr/ADR-0011-forge-and-ci.md` and `adr/ADR-0022-review-and-merge.md`, and the reading order in `adr/ADR-0009-branching.md`, without a revision. Verify: `npm test` passes, and `grep -rn "outside CI" checks adr` prints only lines that do not describe the ruleset read.
 
 ## 2. Measure on a real CE instance (gate for section 3)
 
