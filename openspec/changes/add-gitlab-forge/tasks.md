@@ -28,7 +28,7 @@
 
 ## 5. Wrap-up
 
-- [ ] 5.1 Run `openspec validate add-gitlab-forge --strict` and `npm test`. Verify: both exit `0`.
-- [ ] 5.2 Before the release of sections 3 and 4, on a disposable project of a real instance: a person applies the settings of 2.1, and starts the agent's session without their own `glab` session and SSH key. Replay the three refusals of 2.2. Verify: `glab auth status` and `ssh -T` from that session show no maintainer identity, and design.md holds the three refusals and the version, with no project name or host. **If one attempt succeeds, do not release.**
+- [x] 5.1 Run `openspec validate add-gitlab-forge --strict` and `npm test`. Verify: both exit `0`.
+- [x] 5.2 Replay the three refusals of 2.2 on a real instance: **waived by decision on 2026-11-30, not done.** In its place, say in `adr/ADR-0011`, `ADR-0022` and `ADR-0026` that only a disposable instance was measured, and give in ADR-0026 the trial a repository runs before relying on the role. Verify: the three texts say so, without a revision, and design.md records the waiver.
 - [ ] 5.3 After the release, run `npx ontrack apply` here, then `npx ontrack check`. Verify: no ADR fails and this repository adds no `forge.vendor`.
 - [ ] 5.4 On 2026-12-30, read whether a GitLab repository has imported the catalog with `forge.vendor: gitlab`. Verify: the answer is recorded in the served issue, with a change that removes the key if it is no.

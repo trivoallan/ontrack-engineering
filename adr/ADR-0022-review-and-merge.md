@@ -188,7 +188,8 @@ the hooks.
 
 **With [ADR-0011](ADR-0011-forge-and-ci.md)'s `forge.vendor: gitlab`**, the
 six rules hold, for merge requests and `glab mr merge`. What backs them is
-different. Measured on GitLab CE 19.6.2 on 2026-11-30:
+different. Measured on GitLab CE 19.6.2 on 2026-11-30, on a disposable
+instance and on no other:
 
 - **The default branch is protected**: "Allowed to push and merge" is No
   one, "Allowed to merge" is Maintainers. A token with the Developer role is
