@@ -15,16 +15,16 @@
 ## 3. Vendor in the checks
 
 - [x] 3.1 Add tests for each scenario of "Checks on a GitLab forge". Verify: `npm test` shows them failing.
-- [ ] 3.2 Read the vendor with the existing cross-ADR ruling reader, and branch on it in the ADR-0011 check, the ADR-0022 check and the wiring rows. Verify: `npm test` passes, the GitHub tests of section 1 unchanged, and coverage stays at or above `tests.coverage_target`.
+- [x] 3.2 Read the vendor with the existing cross-ADR ruling reader, and branch on it in the ADR-0011 check, the ADR-0022 check and the wiring rows. Verify: `npm test` passes, the GitHub tests of section 1 unchanged, and coverage stays at or above `tests.coverage_target`.
 - [x] 3.3 In `adr/.mdschema.yml`, add `traits.forge.vendor` (`github`, `gitlab`, optional) and `gitlab-issues` to `traits.tracking.tool`. Verify: a test refuses `forge.vendor: gitea`, and accepts an ADR-0011 without the key.
 
 ## 4. ADR text
 
-- [ ] 4.1 `adr/ADR-0011-forge-and-ci.md`: `forge.vendor`, the GitLab rules with their measurements, the how-to-rule and its example, the alternatives, `revision: 6` and its entry. Verify: the revision 6 scenarios of the spec hold, and `npm test` passes.
-- [ ] 4.2 `adr/ADR-0022-review-and-merge.md`: the GitLab settings, the `glab` denies for the three hosts, `revision: 4` and its entry. Verify: the "ADR-0022 on GitLab" scenarios hold.
-- [ ] 4.3 `adr/ADR-0026-agent-identity.md`: the GitLab recommendation, its reason and its three rules, `revision: 2` and its entry. Verify: the "ADR-0026 on GitLab" scenarios hold.
-- [ ] 4.4 `adr/ADR-0014-work-tracking.md`: `gitlab-issues` and the reference form, `revision: 2` and its entry. Verify: the "GitLab issues accepted" scenario holds.
-- [ ] 4.5 In `adr/ADR-0018`, `ADR-0021` and `ADR-0024`, and in `adr/ADR-0012` for `release-please`, say in one line of the how-to-rule block that the row is not measured on GitLab. Verify: `git diff` touches no `revision:` line there.
+- [x] 4.1 `adr/ADR-0011-forge-and-ci.md`: `forge.vendor`, the GitLab rules with their measurements, the how-to-rule and its example, the alternatives, `revision: 6` and its entry. Verify: the revision 6 scenarios of the spec hold, and `npm test` passes.
+- [x] 4.2 `adr/ADR-0022-review-and-merge.md`: the GitLab settings, the `glab` denies for the three hosts, `revision: 4` and its entry. Verify: the "ADR-0022 on GitLab" scenarios hold.
+- [x] 4.3 `adr/ADR-0026-agent-identity.md`: the GitLab recommendation, its reason and its three rules, `revision: 2` and its entry. Verify: the "ADR-0026 on GitLab" scenarios hold.
+- [x] 4.4 `adr/ADR-0014-work-tracking.md`: `gitlab-issues` and the reference form, `revision: 2` and its entry. Verify: the "GitLab issues accepted" scenario holds.
+- [x] 4.5 In `adr/ADR-0018`, `ADR-0021` and `ADR-0024`, and in `adr/ADR-0012` for `release-please`, say in one line of the how-to-rule block that the row is not measured on GitLab. Verify: `git diff` touches no `revision:` line there.
 
 ## 5. Wrap-up
 
