@@ -35,7 +35,7 @@ jobs:
       # fails; --only-fixed would drop the findings that have no fix, and
       # ADR-0019 rule 3 wants those reported all the same.
       - id: report
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           path: .
           # Marks critical findings as errors in SARIF, the rest as warnings.
@@ -48,7 +48,7 @@ jobs:
       # Never turn this green by lowering the cutoff or removing the step
       # (rule 4): update the dependency, or have a person merge an ignore rule
       # naming one vulnerability in .grype.yaml (rule 5).
-      - uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           path: .
           severity-cutoff: critical
