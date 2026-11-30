@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.1...v0.8.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **checks:** print the mkdir the ADR-0001 git mv needs ([#173](https://github.com/trivoallan/ontrack-engineering/issues/173)) ([852a604](https://github.com/trivoallan/ontrack-engineering/commit/852a604c368edea8b455d250c9ac59266e17ca68))
+
 ## [0.8.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.0...v0.8.1) (2026-11-30)
 
 
