@@ -126,13 +126,26 @@ What it does not show:
 - The edition, CE or EE, does not appear in the job.
 - No evidence for `gitlab-issues`: this repository tracks its work elsewhere.
   It stays in scope by decision, unmeasured.
-- The refusals of task 5.2 were not replayed.
+- The three refusals were not replayed on it.
 
 **A rejected ADR can be ruled again.** Measured with ontrack 0.7.0: when the
 track's `revision` rises, `ontrack plan` reports a `rejected` copy as
 `revised`, and `ontrack review` asks to rule it again, starting from the
 track's new text. So a GitLab repository needs no superseding ADR, but the
 Revisions entry has to tell it that it is concerned.
+
+## Waiver: no replay on a real instance
+
+Task 5.2 asked to replay the three refusals on a real instance before the
+release. The person who holds one cannot run it. Waived on 2026-11-30, by
+decision, and not because it was found unnecessary: **the refusals are
+measured on a disposable CE 19.6.2 only**. The real GitLab 19.3.6 of the cold
+import ran the checks, and tried no refusal.
+
+What stands in for it: ADR-0011, ADR-0022 and ADR-0026 say what instance was
+measured, and ADR-0026 gives the trial a repository runs before it relies on
+the role. The risk kept: an instance, a version or a group setting where the
+Developer role can merge.
 
 ## Goals / Non-Goals
 
@@ -150,8 +163,8 @@ Revisions entry has to tell it that it is concerned.
 
 **Measure before writing the ADR text.** ADR text in this catalog cites
 measurements. Section 2 of tasks.md runs on a disposable CE before section 3
-starts, and task 5.2 replays the refusals on a real instance before the
-release. If the agent's Developer token merges, pushes to the default branch
+starts. The replay of the refusals on a real instance, first asked before
+the release, is waived (see below). If the agent's Developer token merges, pushes to the default branch
 or changes a protection, work stops: the role-based design is wrong.
 
 **One key, absent means `github`.** Asking every inheritor to add
@@ -189,7 +202,8 @@ reads another ADR's ruling.
 
 - [Exit `0` on an unmeasured check shows as `pass` in ontrack] → the output
   line says so. A third state belongs in ontrack, and is not in this change.
-- [The documentation is not the instance] → the section 2 gate.
+- [The documentation is not the instance] → the section 2 gate, on a
+  disposable CE. No other instance is measured: see the waiver.
 - [Repository admins and the maintainer's account still bypass everything]
   → ADR-0026 says so, as it does for GitHub's bypass list.
 - [`origin/HEAD` does not exist in a GitLab job, and ADR-0006 and ADR-0015

@@ -182,8 +182,13 @@ With `own` on GitLab, these rules replace the four above, rule 4 aside:
 
 Set the default branch as ADR-0022 says. A Maintainer can change its
 protection and an instance administrator can do anything: neither is held
-by these rules. **Not measured:** group access tokens, service accounts,
-deploy keys, and the web interface.
+by these rules. **Try it on your instance before you rely on it**: in a
+project made for that, with the agent's token, try to merge a green merge
+request, push to the default branch, and change its protection. All three
+are refused, and a Maintainer then merges the same merge request. If one
+goes through, the role does not hold there: rule ADR-0026 without it, and
+say so. **Not measured:** any instance but a disposable one, group access
+tokens, service accounts, deploy keys, and the web interface.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays.

@@ -182,8 +182,8 @@ has not observed the rule's behaviour in a queue.
 **What ontrack-engineering fixes with `forge.vendor: gitlab`.** The five rules
 above hold. Read merge request for pull request, a job of `.gitlab-ci.yml`
 for a workflow job, and protected branch for ruleset. Where this ADR says
-GitHub, this section replaces it. Measured on GitLab CE 19.6.2 on 2026-11-30, through its
-API and `git push`, not through its web interface:
+GitHub, this section replaces it. Measured on a disposable GitLab CE 19.6.2
+on 2026-11-30, through its API and `git push`, not through its web interface:
 
 1. **`blocking` is two settings**, in the project's merge checks: "Pipelines
    must succeed" on, and "Skipped pipelines are considered successful" off.
@@ -203,9 +203,10 @@ API and `git push`, not through its web interface:
    are not protected, and does not receive the others.
 
 Rule 3 pins an image by digest, and whatever `.gitlab-ci.yml` includes from
-another project by commit SHA. **Not measured:** what a merge request from a
-fork receives (rule 5 stays with review), merge methods other than these
-two, and any setting of the instance or the group above the project.
+another project by commit SHA. **Not measured:** these settings
+on any other instance, a group or an instance rule above the project, what a
+merge request from a fork receives (rule 5 stays with review), and merge
+methods other than these two.
 
 A job has **no `origin/HEAD`, and no `origin/main` either**: its checkout
 holds only the branch under test. A check that compares with the default
