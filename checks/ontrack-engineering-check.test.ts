@@ -2240,7 +2240,8 @@ test('forge.vendor: read only from an accepted ADR-0011', () => {
 });
 
 test('forge.vendor: the shipped schema', () => {
-  const full = own('ADR-0011-forge-and-ci.md');
+  // Without the key, whatever this repository rules.
+  const full = own('ADR-0011-forge-and-ci.md').replace(/^    vendor: .*\n/m, '');
   const check = (text: string) => runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0011-forge-and-ci.md': text } }), ['ADR-0001'], { PATH: barePath });
   const withVendor = (v: string) => full.replace(/^  forge:$/m, `  forge:\n    vendor: ${v}`);
   assert.match(withVendor('gitlab'), /vendor: gitlab/);
