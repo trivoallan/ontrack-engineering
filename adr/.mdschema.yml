@@ -64,8 +64,10 @@ frontmatter:
     - { name: "traits.branching.merge", enum: [squash, merge-commit, rebase], optional: true }
     - { name: "traits.branching.prefixes", type: array, optional: true }
     # ADR-0011
+    - { name: "traits.forge.vendor", enum: [github, gitlab], optional: true }
     - { name: "traits.forge.gate", enum: [blocking, informative, none], optional: true }
     - { name: "traits.forge.audit", type: string, optional: true }
+    - { name: "traits.forge.integration", enum: [queue, up-to-date, none], optional: true }
     # ADR-0012
     - { name: "traits.delivery.target", enum: [container, platform, package, none], optional: true }
     - { name: "traits.delivery.environments", type: array, optional: true }
@@ -76,7 +78,7 @@ frontmatter:
     # ADR-0013
     - { name: "traits.frontend.framework", type: string, optional: true }
     # ADR-0014
-    - { name: "traits.tracking.tool", enum: [github-issues, linear, jira, none], optional: true }
+    - { name: "traits.tracking.tool", enum: [github-issues, gitlab-issues, linear, jira, none], optional: true }
     - { name: "traits.tracking.project", type: string, optional: true }
     # ADR-0015
     - { name: "traits.secrets.storage", type: string, optional: true }
@@ -110,6 +112,11 @@ frontmatter:
     - { name: "traits.tools.manager", enum: [mise, aqua, script, none], optional: true }
     # ADR-0026
     - { name: "traits.agent.identity", enum: [maintainer, own], optional: true }
+    # ADR-0027
+    - { name: "traits.infrastructure.tool", type: string, optional: true }
+    - { name: "traits.infrastructure.source", type: string, optional: true }
+    - { name: "traits.infrastructure.state", type: string, optional: true }
+    - { name: "traits.infrastructure.apply", enum: [manual, merge], optional: true }
 structure:
   - heading:
       pattern: "^# .+"

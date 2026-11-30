@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -306,7 +306,7 @@ test('wiring: arc42 under another root', () => {
 });
 
 test('wiring: gate states its ceiling', () => {
-  const r = run(wired({ adrs: { 'ADR-0011-forge-and-ci.md': '  forge:\n    gate: blocking\n    audit: none' }, files: { '.github/workflows/ci.yml': 'on: push\n' } }), 'ADR-0011');
+  const r = run(wired({ adrs: { 'ADR-0011-forge-and-ci.md': '  forge:\n    gate: blocking\n    audit: none\n    integration: none' }, files: { '.github/workflows/ci.yml': 'on: push\n' } }), 'ADR-0011');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ruleset .* is not verified/);
 });
@@ -524,12 +524,14 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
   return () => readFileSync(join(dir, `.fake-${name}.log`), 'utf8');
 }
 
-// GITHUB_HEAD_REF cleared so a CI run of these tests does not leak into them.
+// The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '' };
+
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
 
 const runWith = (cwd: string, args: string[], env: Record<string, string> = {}) =>
-  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '', ...env } });
+  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH, ...env } });
 
 const branchingAdr = (prefixes: string) => ({ 'ADR-0009-branching.md': `  branching:\n    model: github-flow\n    merge: squash\n    prefixes: ${prefixes}` });
 const secretsAdr = (guard: string) => ({ 'ADR-0015-secrets.md': `  secrets:\n    storage: keychain\n    guard: ${guard}` });
@@ -585,6 +587,22 @@ test('ADR-0009: pull request in CI', () => {
   const dir = branched({ adrs: branchingAdr('[fix]') });
   git(dir, 'switch', '-q', '--detach');
   const r = runWith(dir, ['ADR-0009'], { GITHUB_HEAD_REF: 'fix/dead-link' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /fix\/dead-link/);
+});
+
+test('ADR-0009: merge request pipeline in GitLab', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  git(dir, 'switch', '-q', '--detach');
+  const r = runWith(dir, ['ADR-0009'], { CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'oops', CI_COMMIT_BRANCH: 'fix/other' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /branch oops is not/);
+});
+
+test('ADR-0009: branch pipeline in GitLab', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  git(dir, 'switch', '-q', '--detach');
+  const r = runWith(dir, ['ADR-0009'], { CI_COMMIT_BRANCH: 'fix/dead-link' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /fix\/dead-link/);
 });
@@ -719,9 +737,29 @@ test('ADR-0009: prefixes not set', () => {
 test('ADR-0015: gitleaks status passed through, --from honoured', () => {
   const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
   const log = stub(dir, 'gitleaks', '.tools');
+  git(dir, 'branch', 'develop');
   const r = runWith(dir, ['ADR-0015', '--from', 'develop'], { PATH: onTools(dir), FAKE_EXIT_git: '1' });
   assert.equal(r.status, 1);
   assert.match(log(), /--log-opts=develop\.\.HEAD/);
+});
+
+test('ADR-0015: no origin/HEAD', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015'], { PATH: onTools(dir) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^ADR-0015: secrets\.guard is gitleaks, but origin\/HEAD is not a commit here/m);
+  assert.match(r.stderr, /--from/);
+  assert.ok(!existsSync(join(dir, '.fake-gitleaks.log')), 'gitleaks ran');
+});
+
+test('ADR-0015: --from names no commit', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015', '--from', 'origin/nope'], { PATH: onTools(dir) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /but origin\/nope is not a commit here/);
 });
 
 test('ADR-0015: guard none', () => {
@@ -773,6 +811,15 @@ test('ADR-0015 with gitleaks: leak in a branch commit, redacted', realGitleaks, 
 test('ADR-0015 with gitleaks: leak before the base', realGitleaks, () => {
   const r = runWith(branched({ adrs: secretsAdr('gitleaks'), files: { id_rsa: privateKey() }, branch: 'feat/x', commits: [{ 'a.txt': 'hello\n' }] }), ['ADR-0015']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('ADR-0015 with gitleaks: a leak without its base is not a pass', realGitleaks, () => {
+  const key = privateKey();
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x', commits: [{ id_rsa: key }] });
+  git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  const r = runWith(dir, ['ADR-0015']);
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, keyLine(key));
 });
 
 // ADR-0016
@@ -917,7 +964,7 @@ test('ADR-0022: merge denied', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ADR-0022: review\.by is maintainer, \.claude\/settings\.json denies Bash\(gh pr merge:\*\)/);
   assert.match(r.stdout, /denies Bash\(gh pr review:\*\)/);
-  assert.match(r.stdout, /^ADR-0022: ruleset not read outside CI$/m);
+  assert.match(r.stdout, /^ADR-0022: ruleset not read outside GitHub Actions$/m);
 });
 
 test('ADR-0022: space form of the rule passes', () => {
@@ -1409,8 +1456,8 @@ test('ADR-0023: package.json not JSON', () => {
 
 // --- ADR-0011: forge.audit runs zizmor on the committed workflows
 
-const forgeAdr = (gate: string, audit: string): Files => ({ 'ADR-0011-forge-and-ci.md': `  forge:\n    gate: ${gate}\n    audit: ${audit}` });
-const pinned = 'on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0\n        with:\n          persist-credentials: false\n      - run: echo hi\n';
+const forgeAdr = (gate: string, audit: string, integration = 'none'): Files => ({ 'ADR-0011-forge-and-ci.md': `  forge:\n    gate: ${gate}\n    audit: ${audit}\n    integration: ${integration}` });
+const pinned = 'on:\n  pull_request:\n  push:\n    branches: [main]\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0\n        with:\n          persist-credentials: false\n      - run: echo hi\n';
 const tagged = pinned.replace('@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0', '@v4');
 
 // A zizmor stand-in: logs its arguments, prints a version, exits $FAKE_ZIZMOR_EXIT.
@@ -1444,7 +1491,7 @@ test('ADR-0011: a zizmor finding fails the check', () => {
 });
 
 test('ADR-0011: leftover forge.review', () => {
-  const adrs = { 'ADR-0011-forge-and-ci.md': '  forge:\n    gate: blocking\n    audit: none\n    review: author' };
+  const adrs = { 'ADR-0011-forge-and-ci.md': '  forge:\n    gate: blocking\n    audit: none\n    integration: none\n    review: author' };
   const r = runWith(wired({ adrs, files: { '.github/workflows/ci.yml': pinned } }), ['ADR-0011'], { PATH: barePath });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /^ADR-0011: forge\.review moved to ADR-0022 review\.by; rule on it there and remove it here$/m);
@@ -1480,6 +1527,145 @@ test('ADR-0011: gate and audit both fail, both reported', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /forge\.gate is blocking, but no tracked file matches/);
   assert.match(r.stderr, /forge\.audit is not set/);
+});
+
+// --- ADR-0011: forge.integration, in the repository and, in CI, in the default branch's rules
+
+const wf = (on: string, jobs = '  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n') => `on:\n${on}\npermissions: {}\njobs:\n${jobs}`;
+const queued = wf('  pull_request:\n  merge_group:');
+const codeql = (on: string) => wf(on, '  analyze:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: github/codeql-action/analyze@abc # v4\n');
+const integrate = (integration: string, files: Files, gate = 'blocking', extra: Files = {}) =>
+  wired({ adrs: { ...forgeAdr(gate, 'none', integration), ...extra }, files });
+// GITHUB_ACTIONS cleared: these tests run in CI, where it is true.
+const local11 = (cwd: string) => runWith(cwd, ['ADR-0011'], { GITHUB_ACTIONS: '' });
+function ci11(cwd: string, rules: object[]) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.rules.json'), JSON.stringify(rules));
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in */rules/branches/*) cat "${join(cwd, '.rules.json')}";; *) echo main;; esac\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0011'], { PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+}
+const queueRule = (merge_method = 'SQUASH', grouping_strategy = 'ALLGREEN') => ({ type: 'merge_queue', parameters: { merge_method, grouping_strategy } });
+const requires = (strict: boolean, ...contexts: string[]) =>
+  ({ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: strict, required_status_checks: contexts.map((context) => ({ context })) } });
+
+test('ADR-0011: integration not set', () => {
+  const r = local11(integrate('', { '.github/workflows/ci.yml': queued }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /forge\.integration is not set/);
+  assert.match(r.stdout, /forge\.audit is none, nothing to check/);
+  assert.match(r.stdout, /ruleset that makes the pipeline required is not verified/);
+});
+
+test('ADR-0011: integration unknown value', () => {
+  const r = local11(integrate('merge-queue', { '.github/workflows/ci.yml': queued }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /forge\.integration has an unknown value: merge-queue/);
+});
+
+test('ADR-0011: queue without a gate', () => {
+  const r = local11(integrate('queue', { '.github/workflows/ci.yml': queued }, 'informative'));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /forge\.integration is queue, but queue requires forge\.gate: blocking, and forge\.gate is informative/);
+});
+
+test('ADR-0011: queue with no merge_group workflow', () => {
+  const r = local11(integrate('queue', { '.github/workflows/ci.yml': wf('  pull_request:') }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no committed workflow runs on merge_group, so the queue would wait for checks that never run/);
+});
+
+test('ADR-0011: queue triggers read in flow and block-list forms', () => {
+  for (const ci of ['on: [pull_request, merge_group]\njobs:\n  test:\n    runs-on: x\n', 'on:\n  - pull_request\n  - merge_group\njobs:\n  test:\n    runs-on: x\n']) {
+    const r = local11(integrate('queue', { '.github/workflows/ci.yml': ci }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /forge\.integration is queue, \.github\/workflows\/ci\.yml run\(s\) on merge_group/);
+    assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
+  }
+});
+
+test('ADR-0011: CodeQL left out of the queue', () => {
+  const r = local11(integrate('queue', { '.github/workflows/ci.yml': queued, '.github/workflows/codeql.yml': codeql('  pull_request:') }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /\.github\/workflows\/codeql\.yml uploads code scanning results and does not run on merge_group/);
+  assert.equal(local11(integrate('queue', { '.github/workflows/codeql.yml': codeql('  pull_request:\n  merge_group:') })).status, 0);
+});
+
+test('ADR-0011: none with a push workflow', () => {
+  const r = local11(integrate('none', { '.github/workflows/ci.yml': wf('  push:\n    branches:\n      - main') }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /forge\.integration is none, \.github\/workflows\/ci\.yml runs on a push to main/);
+});
+
+test('ADR-0011: none without a push workflow', () => {
+  const r = local11(integrate('none', { '.github/workflows/ci.yml': wf('  pull_request:'), '.github/workflows/b.yml': wf('  push:\n    branches: [release]') }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no committed workflow runs on a push to main, so a broken main would go unseen/);
+});
+
+test('ADR-0011: none with no pipeline has nothing to check', () => {
+  const r = local11(integrate('none', {}, 'none'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /forge\.integration is none, and forge\.gate is none: no pipeline, nothing to check/);
+});
+
+test('ADR-0011: up-to-date outside GitHub Actions', () => {
+  const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
+});
+
+test('ADR-0011: up-to-date strict in CI', () => {
+  const r = ci11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }), [requires(true, 'test')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /the required status checks on main are strict/);
+});
+
+test('ADR-0011: up-to-date not strict in CI', () => {
+  const dir = integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') });
+  const r = ci11(dir, [requires(false, 'test')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the required status checks on main are not strict, so a branch need not be up to date to merge/);
+  assert.match(ci11(dir, []).stderr, /no ruleset requires status checks on main/);
+});
+
+const squashing = branchingAdr('[feat, fix]');
+
+test('ADR-0011: queue ruleset complete in CI', () => {
+  const named = wf('  pull_request:\n  merge_group:', '  unit:\n    name: test\n    runs-on: x\n');
+  const r = ci11(integrate('queue', { '.github/workflows/ci.yml': named }, 'blocking', squashing), [queueRule(), requires(false, 'test', 'other-app')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /the merge queue on main uses SQUASH and ALLGREEN/);
+  assert.match(r.stdout, /required check other-app comes from no committed job, not checked/);
+});
+
+test('ADR-0011: queue merges another way in CI', () => {
+  const r = ci11(integrate('queue', { '.github/workflows/ci.yml': queued }, 'blocking', squashing), [queueRule('MERGE')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /merges with MERGE, where branching\.merge squash needs SQUASH/);
+});
+
+test('ADR-0011: HEADGREEN refused in CI', () => {
+  const r = ci11(integrate('queue', { '.github/workflows/ci.yml': queued }, 'blocking', squashing), [queueRule('SQUASH', 'HEADGREEN')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /groups with HEADGREEN, so a pull request whose own checks fail could land; use ALLGREEN/);
+});
+
+test('ADR-0011: required check without merge_group in CI', () => {
+  const files = { '.github/workflows/ci.yml': wf('  pull_request:'), '.github/workflows/q.yml': wf('  merge_group:', '  other:\n    runs-on: x\n') };
+  const r = ci11(integrate('queue', files, 'blocking', squashing), [queueRule(), requires(false, 'test')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the required check test comes from \.github\/workflows\/ci\.yml, which does not run on merge_group/);
+});
+
+test('ADR-0011: no queue rule in CI, merge method not ruled', () => {
+  const dir = integrate('queue', { '.github/workflows/ci.yml': queued });
+  const r = ci11(dir, []);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no ruleset requires a merge queue on main/);
+  const unruled = ci11(dir, [queueRule('REBASE')]);
+  assert.equal(unruled.status, 0, unruled.stderr);
+  assert.match(unruled.stdout, /no ADR-0009 in this repository, so the queue's merge method is not compared/);
 });
 
 // Against the real zizmor, when it is on the PATH.
@@ -1575,7 +1761,33 @@ test('ruling: a local ADR supersedes the package\'s', () => {
   const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  updates:\n    bot: none', 'supersedes: [trivoallan/ADR-0018-dependencies]\n') };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /not exempt: ADR-0018 is superseded by local\/ADR-0003-updates/);
+  assert.match(r.stderr, /not exempt: ADR-0018 is superseded by local\/ADR-0003-updates, which does not rule dependencies\.updater/);
+});
+
+test('ruling: read from the local ADR that supersedes the package\'s', () => {
+  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: dependabot', 'supersedes: [trivoallan/ADR-0018-dependencies]\n') };
+  const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('renovate') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /dependabot\/x is a tool branch/);
+});
+
+test('ruling: read from the last ADR of a supersession chain', () => {
+  const files = {
+    'docs/adr/local/ADR-0003-a.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: renovate', 'supersedes: [trivoallan/ADR-0018-dependencies]\n'),
+    'docs/adr/local/ADR-0004-b.md': adrText('ADR-0004', 'accepted', '  dependencies:\n    updater: dependabot', 'supersedes: [ADR-0003]\n'),
+  };
+  const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('renovate') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('ruling: a supersession cycle ends', () => {
+  const files = {
+    'docs/adr/local/ADR-0003-a.md': adrText('ADR-0003', 'accepted', '  x:\n    y: z', 'supersedes: [trivoallan/ADR-0018-dependencies, ADR-0004]\n'),
+    'docs/adr/local/ADR-0004-b.md': adrText('ADR-0004', 'accepted', '  x:\n    y: z', 'supersedes: [ADR-0003]\n'),
+  };
+  const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /does not rule dependencies\.updater/);
 });
 
 test('ruling: a block list, by adr value, from the same directory', () => {
@@ -1683,7 +1895,7 @@ test('ADR-0025: a superseded ADR names no tool', () => {
   fakeMise(dir);
   const r = runWith(dir, ['ADR-0025'], { PATH: onTools(dir) });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /ADR-0015 is superseded by local\/ADR-0003-secrets, names no tool here/);
+  assert.match(r.stdout, /ADR-0015 is superseded by local\/ADR-0003-secrets, which does not rule secrets\.\w+, names no tool here/);
 });
 
 test('ADR-0025: script lists without verifying', () => {
@@ -1755,6 +1967,45 @@ test('ADR-0001: another format has nothing to check', () => {
   assert.match(r.stdout, /format is madr, nothing to check/);
 });
 
+test('ADR-0001: a flat local ADR is refused with the git mv, and stays put', () => {
+  const dir = wired({ adrs: {}, files: { ...adr1, 'docs/adr/ADR-0001-question-banks.md': '---\nstatus: accepted\n---\n' } });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /git mv docs\/adr\/ADR-0001-question-banks\.md docs\/adr\/local\//);
+  assert.ok(existsSync(join(dir, 'docs/adr/ADR-0001-question-banks.md')));
+});
+
+test('ADR-0001: the commands printed for flat ADRs run as they are', () => {
+  for (const local of [{}, { 'docs/adr/local/ADR-0003-c.md': '---\nstatus: accepted\n---\n' }] as Files[]) {
+    const dir = wired({ adrs: {}, files: { ...adr1, ...local, 'docs/adr/ADR-0001-a.md': 'x\n', 'docs/adr/ADR-0002-b.md': 'x\n' } });
+    const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+    const commands = r.stdout.split('\n').filter((l) => l.startsWith('  ')).join('\n');
+    const sh = spawnSync('sh', ['-e', '-c', commands], { cwd: dir, encoding: 'utf8' });
+    assert.equal(sh.status, 0, sh.stderr);
+    for (const f of ['ADR-0001-a.md', 'ADR-0002-b.md']) assert.ok(existsSync(join(dir, 'docs/adr/local', f)), f);
+  }
+});
+
+test('ADR-0001: a flat ADR is refused whatever the format', () => {
+  const dir = wired({
+    adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },
+    files: { 'docs/adr/ADR-0002-x.md': '---\nstatus: accepted\n---\n' },
+  });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /docs\/adr\/ADR-0002-x\.md/);
+});
+
+test('ADR-0001: local/ and other pages in docs/adr/ pass the location step', () => {
+  const dir = wired({
+    adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },
+    files: { 'docs/adr/local/ADR-0001-own.md': '---\nstatus: accepted\n---\n', 'docs/adr/README.md': '# ADRs\n' },
+  });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /format is madr, nothing to check/);
+});
+
 test('ADR-0001: format not set', () => {
   const r = runWith(wired({ adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format:' } }), ['ADR-0001'], { PATH: barePath });
   assert.notEqual(r.status, 0);
@@ -1769,7 +2020,240 @@ test('installed, another ADR is named <namespace>/<number>', () => {
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
   symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
-  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '' } });
+  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH } });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no aliased\/ADR-0018 in docs\/adr\/\*\/ rules dependencies\.updater/);
+});
+
+// ADR-0027: two rows, a relative source, and no tracked state file.
+const infra = (tool = 'terraform', source = 'infrastructure/terraform') =>
+  ({ 'ADR-0027-infrastructure.md': `  infrastructure:\n    tool: ${tool}\n    source: ${source}\n    state: terraform-cloud\n    apply: manual` });
+const tf = { 'infrastructure/terraform/main.tf': 'x\n', 'infrastructure/terraform/.terraform.lock.hcl': 'x\n' };
+
+test('ADR-0027: ruled and wired', () => {
+  const r = run(wired({ adrs: infra(), files: tf }), 'ADR-0027');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /infrastructure\.tool is terraform, found infrastructure\/terraform\/\.terraform\.lock\.hcl/);
+  assert.match(r.stdout, /infrastructure\.source is infrastructure\/terraform, found infrastructure\/terraform\//);
+  assert.match(r.stdout, /infrastructure\.state is terraform-cloud, nothing to check/);
+  assert.match(r.stdout, /infrastructure\.apply is manual, nothing to check/);
+  assert.match(r.stdout, /^ADR-0027: no state file is tracked$/m);
+});
+
+test('ADR-0027: opentofu lock file, another tool has nothing to check', () => {
+  assert.equal(run(wired({ adrs: infra('opentofu'), files: tf }), 'ADR-0027').status, 0);
+  const r = run(wired({ adrs: infra('pulumi', 'infra'), files: { 'infra/Pulumi.yaml': 'x\n' } }), 'ADR-0027');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /infrastructure\.tool is pulumi, nothing to check/);
+});
+
+test('ADR-0027: missing lock file', () => {
+  const r = run(wired({ adrs: infra(), files: { 'infrastructure/terraform/main.tf': 'x\n' } }), 'ADR-0027');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /infrastructure\.tool is terraform, but no tracked file matches \*\*\/\.terraform\.lock\.hcl/);
+});
+
+test('ADR-0027: state file tracked', () => {
+  const r = run(wired({ adrs: infra(), files: { ...tf, 'infrastructure/terraform/terraform.tfstate': '{}\n' } }), 'ADR-0027');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^ADR-0027: infrastructure\/terraform\/terraform\.tfstate is tracked, but the state does not enter the repository/m);
+  assert.match(r.stderr, /ADR-0015/);
+});
+
+test('ADR-0027: state backup tracked with another tool', () => {
+  const r = run(wired({ adrs: infra('pulumi', 'infra'), files: { 'infra/Pulumi.yaml': 'x\n', 'old/terraform.tfstate.backup': '{}\n' } }), 'ADR-0027');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /old\/terraform\.tfstate\.backup is tracked/);
+});
+
+test('ADR-0027: untracked state file does not fail', () => {
+  const r = run(wired({ adrs: infra(), files: tf, untracked: { 'infrastructure/terraform/terraform.tfstate': '{}\n' } }), 'ADR-0027');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('ADR-0027: source is a URL', () => {
+  const r = run(wired({ adrs: infra('terraform', 'https://github.com/acme/infra'), files: tf }), 'ADR-0027');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /infrastructure\.source is https:\/\/github\.com\/acme\/infra, but it is not a relative path/);
+});
+
+test('ADR-0027: several faults in one run', () => {
+  const r = run(wired({ adrs: infra('terraform', 'nowhere'), files: { ...tf, 'a.tfstate': '{}\n' } }), 'ADR-0027');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /infrastructure\.source is nowhere, but no tracked file under nowhere\//);
+  assert.match(r.stderr, /a\.tfstate is tracked/);
+});
+
+// --- forge.vendor: the checks on a GitLab forge
+
+const onGitLab = (gate = 'blocking', audit = 'none', integration = 'up-to-date', vendor = 'gitlab'): Files => ({
+  'ADR-0011-forge-and-ci.md': `  forge:\n    vendor: ${vendor}\n    gate: ${gate}\n    audit: ${audit}\n    integration: ${integration}`,
+});
+const gitlabCi = { '.gitlab-ci.yml': 'test:\n  script: [true]\n' };
+// Not a line may say that a setting of the forge was found.
+const readsNoSetting = (r: { stdout: string }) => assert.doesNotMatch(r.stdout, /ruleset on|are strict|merge queue on/);
+
+test('forge.vendor: absent reads as github', () => {
+  const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /forge\.gate is blocking, found \.github\/workflows\/ci\.yml/);
+});
+
+test('forge.vendor: github is the same as absent', () => {
+  const r = local11(wired({ adrs: onGitLab('blocking', 'none', 'up-to-date', 'github'), files: gitlabCi }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no tracked file matches \.github\/workflows/);
+});
+
+test('forge.vendor: an unknown, empty or list value fails', () => {
+  for (const vendor of ['gitea', '', '[gitlab]']) {
+    const r = local11(wired({ adrs: onGitLab('blocking', 'none', 'up-to-date', vendor), files: { '.github/workflows/ci.yml': wf('  pull_request:') } }));
+    assert.notEqual(r.status, 0, vendor);
+    assert.match(r.stderr, /ADR-0011: forge\.vendor is .*github.*gitlab/, vendor);
+  }
+});
+
+test('forge.vendor gitlab: the gate reads .gitlab-ci.yml at the root', () => {
+  for (const gate of ['blocking', 'informative']) {
+    const r = local11(wired({ adrs: onGitLab(gate, 'none', 'none'), files: gitlabCi }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /found \.gitlab-ci\.yml; "Pipelines must succeed" is not verified/);
+    readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: no pipeline file', () => {
+  for (const files of [{}, { 'sub/.gitlab-ci.yml': 'x\n' }, { '.github/workflows/ci.yml': wf('  pull_request:') }] as Files[]) {
+    const r = local11(wired({ adrs: onGitLab(), files }));
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /no tracked file matches \.gitlab-ci\.yml/);
+  }
+});
+
+test('forge.vendor gitlab: queue is refused', () => {
+  const r = local11(wired({ adrs: onGitLab('blocking', 'none', 'queue'), files: gitlabCi }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /merge trains are not in Community Edition/);
+});
+
+test('forge.vendor gitlab: zizmor is refused and not run', () => {
+  const dir = wired({ adrs: onGitLab('blocking', 'zizmor'), files: { ...gitlabCi, '.github/workflows/ci.yml': wf('  pull_request:') } });
+  stub(dir, 'zizmor', '.tools');
+  const r = runWith(dir, ['ADR-0011'], { PATH: onTools(dir), GITHUB_ACTIONS: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /zizmor reads GitHub Actions workflows only/);
+  assert.ok(!existsSync(join(dir, '.fake-zizmor.log')), 'zizmor ran');
+});
+
+test('forge.vendor gitlab: integration is not read, even in GitHub Actions', () => {
+  for (const integration of ['up-to-date', 'none']) {
+    const r = runWith(wired({ adrs: onGitLab('blocking', 'none', integration), files: gitlabCi }), ['ADR-0011'], { PATH: barePath, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /merge settings and triggers are not read on GitLab/);
+    readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: up-to-date still requires a blocking gate', () => {
+  const r = local11(wired({ adrs: onGitLab('informative'), files: gitlabCi }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /up-to-date requires forge\.gate: blocking/);
+});
+
+test('forge.vendor gitlab: the gh denies do not count', () => {
+  const files = settings({ deny: ['Bash(gh pr merge:*)', 'Bash(gh pr review:*)'] });
+  const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', '[claude-code]') }, files }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no Bash\(glab mr approve entry/);
+  assert.match(r.stderr, /no Bash\(glab mr merge entry/);
+  assert.match(r.stderr, /no Bash\(glab mr accept entry/);
+});
+
+test('forge.vendor gitlab: the glab denies of each host', () => {
+  const hook = (command: string) => ({ type: 'command', command: `grep -q '${command}' && exit 2 || exit 0` });
+  const cases: [string, Files][] = [
+    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr accept:*)', 'Bash(glab mr approve:*)'] })],
+    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *'), ocDeny('glab mr accept *')])],
+    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge'), hook('glab mr accept')] }] } }) }],
+  ];
+  for (const [host, files] of cases) {
+    const dir = wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', `[${host}]`) }, files });
+    // No gh on this PATH: reading GitHub's ruleset would fail.
+    const r = runWith(dir, ['ADR-0022'], { PATH: barePath, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+    assert.equal(r.status, 0, `${host}: ${r.stderr}`);
+    assert.match(r.stdout, /^ADR-0022: protected branches are not read on GitLab$/m);
+    readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: a deny on merge alone leaves its alias open', () => {
+  const hook = (command: string) => ({ type: 'command', command: `grep -q '${command}' && exit 2 || exit 0` });
+  const cases: [string, Files][] = [
+    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr approve:*)'] })],
+    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *')])],
+    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge')] }] } }) }],
+  ];
+  for (const [host, files] of cases) {
+    const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', `[${host}]`) }, files }));
+    assert.notEqual(r.status, 0, host);
+    assert.match(r.stderr, /glab mr accept/, host);
+  }
+});
+
+test('forge.vendor gitlab: peer needs only the approve deny', () => {
+  const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('peer', '1', '[claude-code]') }, files: settings({ deny: ['Bash(glab mr approve:*)'] }) }));
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('forge.vendor gitlab: a row that reads only .github/ is not measured', () => {
+  const cases: [string, Files, string][] = [
+    ['ADR-0024', { 'ADR-0024-code-scanning.md': '  code_scanning:\n    tool: semgrep\n    fail_on: high' }, 'code_scanning.tool is semgrep'],
+    ['ADR-0024', { 'ADR-0024-code-scanning.md': '  code_scanning:\n    tool: codeql\n    fail_on: high' }, 'code_scanning.tool is codeql'],
+    ['ADR-0021', { 'ADR-0021-build-provenance.md': '  supply_chain:\n    build_level: 2' }, 'supply_chain.build_level is 2'],
+    ['ADR-0018', deps('dependabot', 'patch'), 'dependencies.updater is dependabot'],
+    ['ADR-0018', deps('dependabot', 'patch'), 'dependencies.automerge is patch'],
+    ['ADR-0012', delivery('release-please', 'none', 'none'), 'delivery.release_tool is release-please'],
+  ];
+  for (const [number, adrs, what] of cases) {
+    const r = run(wired({ adrs: { ...onGitLab(), ...adrs } }), number);
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`);
+    assert.ok(r.stdout.includes(`${number}: ${what}, not measured on GitLab, not checked`), r.stdout);
+  }
+});
+
+test('forge.vendor gitlab: a row that holds on any forge still fails', () => {
+  for (const [number, adrs] of [['ADR-0018', deps('renovate', 'none')], ['ADR-0012', delivery('none', 'container', 'none')]] as [string, Files][]) {
+    const r = run(wired({ adrs: { ...onGitLab(), ...adrs } }), number);
+    assert.notEqual(r.status, 0, number);
+  }
+});
+
+test('forge.vendor: read only from an accepted ADR-0011', () => {
+  for (const status of ['rejected', 'proposed']) {
+    const files = { 'docs/adr/trivoallan/ADR-0011-forge-and-ci.md': adrText('ADR-0011', status, status === 'rejected' ? '' : '  forge:\n    vendor: gitlab') };
+    const dir = wired({ adrs: reviewAdr('maintainer', '0', '[]'), files });
+    const r = runWith(dir, ['ADR-0022'], { GITHUB_ACTIONS: '', GITLAB_CI: 'true' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^ADR-0022: ruleset not read outside GitHub Actions$/m, status);
+    assert.notEqual(run(wired({ adrs: deps('dependabot'), files }), 'ADR-0018').status, 0, status);
+  }
+});
+
+test('forge.vendor: the shipped schema', () => {
+  // Without the key, whatever this repository rules.
+  const full = own('ADR-0011-forge-and-ci.md').replace(/^    vendor: .*\n/m, '');
+  const check = (text: string) => runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0011-forge-and-ci.md': text } }), ['ADR-0001'], { PATH: barePath });
+  const withVendor = (v: string) => full.replace(/^  forge:$/m, `  forge:\n    vendor: ${v}`);
+  assert.match(withVendor('gitlab'), /vendor: gitlab/);
+  for (const text of [full, withVendor('github'), withVendor('gitlab')]) assert.equal(check(text).status, 0, check(text).stdout);
+  const bad = check(withVendor('gitea'));
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stdout + bad.stderr, /forge\.vendor/);
+});
+
+test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
+  const text = own('ADR-0014-work-tracking.md').replace('tool: github-issues', 'tool: gitlab-issues').replace(/project: .*/, 'project: group/subgroup/project');
+  assert.match(text, /tool: gitlab-issues/);
+  const r = runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0014-work-tracking.md': text } }), ['ADR-0001'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
 });

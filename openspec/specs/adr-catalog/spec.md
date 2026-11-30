@@ -37,17 +37,18 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0024 | code-scanning | proposed |
 | ADR-0025 | tools | proposed |
 | ADR-0026 | agent-identity | proposed |
+| ADR-0027 | infrastructure | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
-- **THEN** they are exactly the twenty-six files in the table, with the slugs shown
+- **THEN** they are exactly the twenty-seven files in the table, with the slugs shown
 
 #### Scenario: No other track is named
 - **WHEN** `adr/` is searched for the name of the track these ADRs were first adapted from, or for one of its decision numbers
 - **THEN** none is found
 
 ### Requirement: ADR-0001 describes the ruling mechanics
-ADR-0001 SHALL ship `accepted`, at `revision: 4`, with the trait
+ADR-0001 SHALL ship `accepted`, at `revision: 5`, with the trait
 `record-architecture-decisions.format` set to `nygard` (the template of
 `/pm-skills:develop-adr`), and with
 `check: npx --no-install ontrack-engineering-check ADR-0001`. Its Decision
@@ -63,17 +64,22 @@ reaches that repository's copy through `ontrack plan`, which reports the ADR
 line. Its rule 7 SHALL state that the schema ontrack-engineering ships is run by
 ADR-0001's own check on every ruled copy, that it refuses a half-ruled ADR,
 and that nothing is copied or installed by hand; it SHALL name no `npx`
-command and no release binary. Its Revisions list SHALL hold a
-`Revision 4:` entry saying rule 7 changed and that there is nothing to
-rule on again.
+command and no release binary. Its rule 2 SHALL state that a repository's
+own ADRs live in `docs/adr/local/`, numbered apart from any package's, that
+ontrack names them `local/<name>`, and that ADR-0001's check refuses an ADR
+file placed directly in `docs/adr/`; its rule 9 SHALL send a departure to
+`docs/adr/local/`. Its Revisions list SHALL hold a `Revision 4:` entry saying
+rule 7 changed and that there is nothing to rule on again, and a
+`Revision 5:` entry saying that no key changed and that a repository moves
+any ADR file in `docs/adr/` into `docs/adr/local/`.
 
 #### Scenario: Consequences name no other track
 - **WHEN** the Consequences of ADR-0001 are read
 - **THEN** they name no other track and no source line
 
 #### Scenario: Revised once for the new rules
-- **WHEN** a repository that imported ADR-0001 at revision 3 runs `ontrack plan` after this change
-- **THEN** ADR-0001 is reported `revised` from revision 3 to 4
+- **WHEN** a repository that imported ADR-0001 at revision 4 runs `ontrack plan` after this change
+- **THEN** ADR-0001 is reported `revised` from revision 4 to 5
 
 #### Scenario: Check rules stated
 - **WHEN** ADR-0001's Decision is read
@@ -82,6 +88,14 @@ rule on again.
 #### Scenario: Rule 7 runs through the check
 - **WHEN** ADR-0001's rule 7 is read
 - **THEN** it says `ontrack-engineering-check ADR-0001` runs the schema and refuses a half-ruled ADR, and names neither `npx @jackchuka/mdschema` nor a copy of `.mdschema.yml`
+
+#### Scenario: Own ADRs have their own directory
+- **WHEN** ADR-0001's rules 2 and 9 are read
+- **THEN** they place the repository's own ADRs in `docs/adr/local/` and no longer say they live in `docs/adr/` itself
+
+#### Scenario: Revision 5 tells what to move
+- **WHEN** ADR-0001's Revisions list is read
+- **THEN** its `Revision 5:` entry says no key changed and names the move into `docs/adr/local/`
 
 ### Requirement: Traits carried over unchanged
 ADR-0002, ADR-0005, ADR-0006, ADR-0007 and ADR-0009 SHALL ask
@@ -119,16 +133,18 @@ The remaining ADRs among ADR-0003 to ADR-0014 SHALL ask their traits as follows:
   and `public`, with a `docs.tool` enum of `starlight`, `docusaurus`,
   `mkdocs` and `none`, and an
   `audience` enum of `single-user`, `team` and `public`.
-- ADR-0011 SHALL assume GitHub as the forge, SHALL NOT ask `forge.vendor`,
-  and SHALL ask `forge.gate` and, from revision 2, `forge.audit`.
+- ADR-0011 SHALL ask `forge.gate`, from revision 2 `forge.audit`, and from
+  revision 6 `forge.vendor` (`github`, `gitlab`), an absent `forge.vendor`
+  reading as `github`.
 - ADR-0012 SHALL ask `delivery.target` (`container`, `platform`, `package`,
   `none`), plus `delivery.environments`,
   `delivery.release_tool` (recommended `release-please`), `delivery.registry`
   and `deployment.manifests`.
 - ADR-0013 SHALL ask `frontend.framework` as a free string, recommending
   `astro`, with no WCS theme trait.
-- ADR-0014 SHALL ask `tracking.tool` (`github-issues`, `linear`, `jira`,
-  `none`), recommending `github-issues`, and `tracking.project`, not a Jira
+- ADR-0014 SHALL ask `tracking.tool` (`github-issues`,
+  `gitlab-issues`, `linear`, `jira`, `none`), recommending `github-issues`
+  on GitHub and `gitlab-issues` on GitLab, and `tracking.project`, not a Jira
   project key, and SHALL place its `Issue served` line in the first
   artefact of a change as ADR-0016 defines it.
 - ADR-0016 SHALL ask `changes.framework` (`openspec`, `none`), recommending
@@ -141,12 +157,16 @@ The remaining ADRs among ADR-0003 to ADR-0014 SHALL ask their traits as follows:
 - **THEN** ADR-0003 has only `architecture.pattern` and ADR-0010 has `architecture.document`, `architecture.model` and `architecture.diagrams`
 
 #### Scenario: No enterprise vocabulary
-- **WHEN** the shipped ADRs are searched for `gitlab`, `aresis`, `wcs`, `caas` or `paas` as trait keys or enum values
+- **WHEN** the shipped ADRs are searched for `aresis`, `wcs`, `caas` or `paas` as trait keys or enum values
 - **THEN** none is found
 
 #### Scenario: GitHub assumed
-- **WHEN** the `traits:` block of ADR-0011 is read
-- **THEN** it contains `forge.gate` and `forge.audit`, and no `forge.vendor`
+- **WHEN** the `traits:` block of ADR-0011 is read as shipped
+- **THEN** it contains `forge.vendor`, `forge.gate`, `forge.audit` and `forge.integration`, all empty
+
+#### Scenario: GitLab issues accepted
+- **WHEN** a ruled ADR-0014 holds `tracking.tool: gitlab-issues` and `tracking.project: group/subgroup/project`
+- **THEN** the schema accepts it, and ADR-0014 gives `group/subgroup/project#123` as the form of a reference
 
 ### Requirement: ADR-0017 asks which agent host the repository uses
 ADR-0017 SHALL ask `agent.hosts`, a list whose values are `claude-code`,
@@ -745,7 +765,7 @@ ruleset requires, as a whole number:
 
 ADR-0022 SHALL say that this number is the repository's own choice, and
 that it changes nothing the agent does. Its Context SHALL NOT assume the size of the repository's team. ADR-0022 SHALL
-be at revision 2, with a `Revision 2:` entry. That entry SHALL say that
+hold a `Revision 2:` entry. That entry SHALL say that
 `review.merge_by` and ADR-0011's `forge.review` are replaced by
 `review.by` and `review.approvals`, and SHALL give the mapping:
 - `forge.review: author` with `merge_by: person` becomes `maintainer` with `approvals: 0`;
@@ -785,7 +805,7 @@ ADR-0017's `agent.hosts`, it SHALL show the deny entries each value needs:
   `maintainer`, `gh pr merge *`, placed last in the `permissions` array of
   `opencode.json`, since opencode applies the last rule that matches.
 
-ADR-0022 SHALL be at `revision: 3`. Its `Revision 3:` entry SHALL say that
+ADR-0022 SHALL hold a `Revision 3:` entry, which SHALL say that
 the denies are required on each host of `agent.hosts`, and that the keys are
 unchanged. It SHALL keep
 `check: npx --no-install governance-check ADR-0022`. Its how-to-rule block
@@ -801,7 +821,7 @@ rule, and that this is the exception ADR-0022 allows. ADR-0018's
 
 #### Scenario: Two traits, revision 2
 - **WHEN** ADR-0022's frontmatter is read as shipped
-- **THEN** its `traits:` block holds exactly `review.by` and `review.approvals`, both with empty values, with `status: proposed` and `revision: 3`
+- **THEN** its `traits:` block holds exactly `review.by` and `review.approvals`, both with empty values, with `status: proposed` and `revision: 4`
 
 #### Scenario: Approvals follow where the review happens
 - **WHEN** ADR-0022's Decision is read
@@ -923,9 +943,10 @@ choose it. Older majors and a version picker SHALL stay out of the key.
 
 ### Requirement: ADR-0026 asks under whose identity the agent acts
 ADR-0026 "Agent identity" SHALL ask, for a repository kept by one person with
-a coding agent, under whose GitHub identity the agent acts, through one trait,
-`agent.identity`, with the values `maintainer` and `own` and the recommended
-value `maintainer`. It SHALL say that `own` is the stronger value and when it
+a coding agent, under whose forge identity the agent acts, through one trait,
+`agent.identity`, with the values `maintainer` and `own`. On GitHub the
+recommended value SHALL be `maintainer`. What `own` means on GitLab is the
+requirement "ADR-0026 on GitLab"; the rest of this requirement is GitHub's. It SHALL say that `own` is the stronger value and when it
 is worth its setup: when the history must tell the agent from the person, or
 when the person's review must be an approval GitHub enforces. When the
 repository rules `own`, its Decision SHALL fix four rules:
@@ -958,7 +979,7 @@ list. Neither SHALL change `revision:`.
 
 #### Scenario: One trait
 - **WHEN** ADR-0026's frontmatter is read as shipped
-- **THEN** it holds `agent.identity` with an empty value, `status: proposed`, `revision: 1` and no `check:` line
+- **THEN** it holds `agent.identity` with an empty value, `status: proposed`, `revision: 2` and no `check:` line
 
 #### Scenario: Agent at a green pull request with its own identity
 - **WHEN** a repository rules `agent.identity: own` and `review.by: peer`, and the agent's pull request is green but unapproved
@@ -1014,3 +1035,233 @@ ADR-0012's `revision:` SHALL NOT move.
 #### Scenario: ADR-0012 points to the rule
 - **WHEN** ADR-0012's definition of done is read
 - **THEN** it names ADR-0016's archive rule for repositories that rule `changes.framework: openspec`
+
+### Requirement: ADR-0011 revision 5 asks what is tested before a change lands
+ADR-0011 SHALL ask a third key, `forge.integration`, which says what is
+tested before a pull request lands on the default branch. Its values are:
+- `queue`: a merge queue tests each pull request on top of the ones ahead of it;
+- `up-to-date`: a pull request must contain the tip of the default branch before it merges;
+- `none`: nothing is tested beyond the pull request's own run.
+
+Its key table SHALL recommend `queue` for a repository owned by an
+organization and `up-to-date` otherwise. It SHALL give the reason: GitHub
+offers merge queues only to public repositories owned by an organization,
+and to private ones on GitHub Enterprise Cloud. It SHALL state:
+- that two pull requests, each green, can leave the default branch red when neither is tested on top of the other;
+- that `queue` and `up-to-date` each make the default branch's content exactly what a pipeline ran on;
+- that `up-to-date` costs a new run of every open pull request each time one merges, a cost that grows with the number of pull requests open in parallel, which a queue avoids;
+- that `queue` and `up-to-date` require `forge.gate: blocking`.
+
+Its Decision SHALL fix, with `queue`:
+1. every workflow that reports a check the default branch requires also runs on `merge_group`, and so does every workflow that uploads code scanning results;
+2. the default branch's ruleset holds a `merge_queue` rule whose `merge_method` follows ADR-0009's `branching.merge` (`squash` gives `SQUASH`, `merge-commit` gives `MERGE`, `rebase` gives `REBASE`), with `grouping_strategy: ALLGREEN`, so that a pull request whose own checks fail never lands;
+3. the other parameters of the rule are left at GitHub's defaults, and a repository that changes them says so in its ADR;
+4. `gh pr merge` adds a pull request to the queue, so ADR-0022's `review.by` governs adding a pull request to the queue exactly as it governs merging one.
+
+With `up-to-date`:
+1. the required status checks rule of the default branch's ruleset is strict;
+2. the agent may bring its own pull request's branch up to date with the default branch, since that is a push and not a merge, and says when the checks are green again.
+
+With `none`, a workflow SHALL run on pushes to the default branch, so that a
+default branch broken by two pull requests is at least seen, unless
+`forge.gate` is `none` and there is no pipeline.
+
+ADR-0011's stage table SHALL say that, with `queue`, the `test`, `scan` and
+`audit` stages also run on `merge_group`. Rule 1, deploy only from the
+default branch, SHALL be unchanged: a merge group runs on a temporary
+branch, not on the default branch. ADR-0011 SHALL hold
+a `Revision 5:` entry. That entry SHALL say that `forge.integration` is a new
+key, give its values and its recommendation, and say that nothing else
+needs a new ruling. Its Alternatives Considered SHALL weigh each of the
+three values. Its how-to-rule block SHALL say what the check reads for
+`forge.integration`, and that it reads the ruleset only in CI. The filled
+frontmatter example SHALL include the key.
+
+#### Scenario: Revision 5
+- **WHEN** ADR-0011 is read straight from ontrack-engineering
+- **THEN** its `traits:` block holds an empty `forge.integration`, with `status: proposed` and `revision: 5` or later
+
+#### Scenario: Consumer reads what to rule on
+- **WHEN** `ontrack plan` reports ADR-0011 `revised` from revision 4 to 5
+- **THEN** its `Revision 5:` entry names `forge.integration` as the one key to rule on
+
+#### Scenario: Repository owned by a user
+- **WHEN** a repository owned by a user account reads the key table
+- **THEN** the recommendation it can apply is `up-to-date`, and the table says why `queue` is not available to it
+
+#### Scenario: Merge method follows branching
+- **WHEN** a repository rules `forge.integration: queue` and ADR-0009's `branching.merge: squash`
+- **THEN** ADR-0011 tells it to set the `merge_queue` rule's `merge_method` to `SQUASH`
+
+#### Scenario: Maintainer and queue
+- **WHEN** a repository rules `forge.integration: queue` and ADR-0022's `review.by: maintainer`, and an agent's pull request is green
+- **THEN** ADR-0011 and ADR-0022 together tell the agent not to add the pull request to the queue, since `gh pr merge` is a merge
+
+#### Scenario: Agent behind the default branch
+- **WHEN** a repository rules `forge.integration: up-to-date` and an agent's green pull request is behind the default branch
+- **THEN** ADR-0011 lets the agent update the branch and tells it to report the new result, not to merge
+
+#### Scenario: Schema accepts the key
+- **WHEN** a ruled ADR-0011 holds `forge.integration: queue`
+- **THEN** the schema in `adr/.mdschema.yml` accepts it and refuses any value other than `queue`, `up-to-date` or `none`
+
+### Requirement: ADR-0027 asks how the repository provisions what it runs on
+ADR-0027 SHALL ask, through four keys, how the repository provisions the
+infrastructure it runs on:
+- `infrastructure.tool`: the provisioning tool, a free value;
+- `infrastructure.source`: the relative path its files live under;
+- `infrastructure.state`: where the state lives, a free value, `local` included;
+- `infrastructure.apply`: `manual` or `merge`.
+
+It SHALL recommend `apply: manual` and state its cost: between the merge
+and the apply the default branch describes infrastructure that does not
+exist yet, and nothing detects a forgotten apply. It SHALL give no
+recommended value for the three other keys.
+
+Its Decision SHALL fix, whatever the repository rules:
+- the state never enters the repository;
+- an agent creates or changes a resource only through the files under `infrastructure.source`, and runs no command that changes the infrastructure or its state unless a person asks for it in the session.
+
+It SHALL say that provisioning is a third act beside the releasing and
+deploying of ADR-0012, and that it does not cover deployment declarations
+(ADR-0012), static analysis of the files (ADR-0024), or infrastructure
+declared in another repository. It SHALL say that the state backend may
+hold the provider tokens, and that with `apply: merge` they live in the
+forge under ADR-0011. It SHALL ask the ruling repository to write, under
+Consequences, what is changed outside the tool and what the tool does not
+manage. It SHALL say that `rejected` means the repository provisions
+nothing.
+
+ADR-0027 SHALL ship with
+`check: npx --no-install ontrack-engineering-check ADR-0027`, and its
+how-to-rule block SHALL say which files the check looks for, that it fails
+on a tracked state file, and that `infrastructure.state` and
+`infrastructure.apply` are not checked.
+
+#### Scenario: Four keys
+- **WHEN** the `traits:` block of ADR-0027 is read
+- **THEN** it holds exactly `infrastructure.tool`, `infrastructure.source`, `infrastructure.state` and `infrastructure.apply`, all empty, with `revision: 1`
+
+#### Scenario: Manual apply recommended with its cost
+- **WHEN** ADR-0027's recommendation table is read
+- **THEN** `infrastructure.apply` recommends `manual`, and the ADR says nothing detects a forgotten apply
+
+#### Scenario: Applying from the pipeline is allowed
+- **WHEN** a repository rules `infrastructure.apply: merge`
+- **THEN** ADR-0027 says the pipeline plans on the pull request and applies on the default branch, and that the provider tokens are then forge secrets under ADR-0011
+
+#### Scenario: An agent needs a new DNS record
+- **WHEN** an agent's change needs a resource that does not exist
+- **THEN** ADR-0027's Decision has it declare the resource under `infrastructure.source`, and neither create it with a provider's CLI or console nor apply the change unasked
+
+#### Scenario: State in the repository
+- **WHEN** ADR-0027's Decision is read
+- **THEN** it says the state never enters the repository, whatever `infrastructure.state` holds, and that `local` means a file on one workstation, untracked
+
+#### Scenario: Partial coverage is written down
+- **WHEN** a repository reads a server as a data source or sets one resource by hand
+- **THEN** ADR-0027's how-to-rule block asks it to say so under Consequences
+
+#### Scenario: A repository that provisions nothing
+- **WHEN** a repository has no infrastructure of its own to declare
+- **THEN** ADR-0027 says to rule `rejected`
+
+#### Scenario: Other ADRs are not revised
+- **WHEN** ADR-0011, ADR-0012, ADR-0015 and ADR-0024 are read after this change
+- **THEN** their `revision` is unchanged
+
+#### Scenario: Original to ontrack-engineering
+- **WHEN** ADR-0027's References are read
+- **THEN** they say it is original to ontrack-engineering and hold the key table
+
+### Requirement: ADR-0016 writes ADRs in the local directory
+ADR-0016 rule 1 SHALL tell the adapted OpenSpec schema to write ADRs in
+`docs/adr/local/`, and SHALL say that the schema reads `docs/adr/` and its
+subdirectories so the ruled copies of a package's ADRs count among the ADRs
+in force. This is a wording fix: ADR-0016's `revision` SHALL NOT change for
+it. Where ADR-0008 and ADR-0010 name `docs/adr/` as the whole decision log,
+they SHALL keep doing so.
+
+#### Scenario: Schema instruction names the local directory
+- **WHEN** ADR-0016 rule 1 is read
+- **THEN** it says ADRs are written in `docs/adr/local/`
+
+#### Scenario: No revision for the wording
+- **WHEN** a repository whose ADR-0016 copy is up to date runs `ontrack plan` after this change
+- **THEN** ADR-0016 is not reported `revised`
+
+### Requirement: ADR-0011 revision 6 asks which forge
+ADR-0011 SHALL ask `forge.vendor`, with the values `github` and `gitlab`,
+and SHALL say that an absent key reads as `github`. It SHALL say that
+`gitlab` covers self-managed Community Edition only, and that `rejected`
+remains the ruling for any other forge. Its five pipeline rules SHALL apply
+on both forges, each stated in the terms of the forge where they differ.
+
+With `gitlab`, its Decision SHALL fix:
+1. `forge.gate: blocking` means "Pipelines must succeed" is on and "Skipped pipelines are considered successful" is off;
+2. `forge.integration: up-to-date` means the merge method is fast-forward or semi-linear, and automatic rebase before merge is off, since it does not rerun the pipeline;
+3. `forge.integration: queue` is not available, since merge trains are a paid feature;
+4. `forge.audit: zizmor` is not available, since zizmor reads GitHub Actions workflows;
+5. deploy variables are protected, so a branch an agent pushes does not receive them.
+
+Every statement about a GitLab feature SHALL carry the GitLab version and
+date it was measured on. ADR-0011 SHALL be at `revision: 6`, with a
+`Revision 6:` entry that says a GitHub repository has nothing to rule on,
+and that a repository that
+ruled it `rejected` because its forge is GitLab may rule it again.
+
+#### Scenario: GitHub inheritor
+- **WHEN** `ontrack plan` reports ADR-0011 `revised` to 6 in a repository on GitHub
+- **THEN** its `Revision 6:` entry says nothing needs a new ruling
+
+#### Scenario: GitLab repository that rejected it
+- **WHEN** a repository on GitLab ruled ADR-0011 `rejected` at revision 5, and `ontrack plan` reports it `revised`
+- **THEN** the `Revision 6:` entry tells it that it may rule again with `forge.vendor: gitlab`
+
+#### Scenario: Schema accepts the key
+- **WHEN** a ruled ADR-0011 holds `forge.vendor: gitlab`
+- **THEN** the schema accepts it, refuses any value other than `github` or `gitlab`, and accepts an ADR without the key
+
+#### Scenario: Portable rules kept
+- **WHEN** a repository on GitLab rules `forge.vendor: gitlab`
+- **THEN** ADR-0011's five pipeline rules apply to it
+
+### Requirement: ADR-0022 on GitLab
+ADR-0022 SHALL say that, with `forge.vendor: gitlab`:
+- "Allowed to push and merge" on the default branch is set so that nobody pushes to it, and "Allowed to merge" is Maintainers;
+- with `maintainer`, the agent's Developer role makes GitLab refuse its merge, which ADR-0026's `own` requires;
+- with `peer`, Community Edition does not require approvals, so the approval is a convention nothing enforces;
+- the deny entries for each host name `glab mr approve` and, with `maintainer`, `glab mr merge` and its alias `glab mr accept`, in place of the `gh` commands.
+
+It SHALL be at `revision: 4`, with a `Revision 4:` entry that says a
+GitHub repository has nothing to rule on, and that a repository that
+ruled it `rejected` because its forge is GitLab may rule it again.
+
+#### Scenario: Peer on Community Edition
+- **WHEN** a repository with `forge.vendor: gitlab` reads what `review.by: peer` gives it
+- **THEN** ADR-0022 says that GitLab enforces no approval there
+
+#### Scenario: Denies on GitLab
+- **WHEN** a repository with `forge.vendor: gitlab` and `review.by: maintainer` reads the entries for `claude-code`
+- **THEN** they deny `glab mr approve`, `glab mr merge` and `glab mr accept`
+
+### Requirement: ADR-0026 on GitLab
+With `forge.vendor: gitlab`, ADR-0026 SHALL recommend `own` with ADR-0022
+`review.by: maintainer` and `review.approvals: 0`, and SHALL say why the
+recommendation differs from GitHub's: Community Edition requires no
+approval, so the role is the only thing that refuses the agent's merge. It
+SHALL fix that:
+1. the agent acts under a project access token with the Developer role, never Maintainer;
+2. the maintainer's token, `glab` session and SSH key are out of reach of the session that runs the agent, without which the role protects nothing;
+3. the agent merges nothing, and the maintainer's merge is the review.
+
+It SHALL be at `revision: 2`, with a `Revision 2:` entry that says a GitHub
+repository has nothing to rule on.
+
+#### Scenario: Agent at a green merge request
+- **WHEN** a repository rules `forge.vendor: gitlab`, `agent.identity: own` and `review.by: maintainer`, and the agent's merge request is green
+- **THEN** ADR-0026 says GitLab refuses the agent's merge and a Maintainer merges
+
+#### Scenario: Agent holds the maintainer's credentials
+- **WHEN** a repository on GitLab rules `agent.identity: maintainer`
+- **THEN** ADR-0026 says nothing on the forge keeps the agent from merging
