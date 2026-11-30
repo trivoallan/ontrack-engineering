@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.9.0...v0.9.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* require a pull request and up-to-date branches on main ([#181](https://github.com/trivoallan/ontrack-engineering/issues/181)) ([aea321a](https://github.com/trivoallan/ontrack-engineering/commit/aea321a5df49a07e6cc2b85e86af00f6d01c5163))
+
 ## [0.9.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.2...v0.9.0) (2026-11-30)
 
 
