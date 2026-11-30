@@ -18,11 +18,17 @@ With `gitlab`, its Decision SHALL fix:
 
 Every statement about a GitLab feature SHALL carry the GitLab version and
 date it was measured on. ADR-0011 SHALL be at `revision: 6`, with a
-`Revision 6:` entry that says a GitHub repository has nothing to rule on.
+`Revision 6:` entry that says a GitHub repository has nothing to rule on,
+and that a repository that
+ruled it `rejected` because its forge is GitLab may rule it again.
 
 #### Scenario: GitHub inheritor
 - **WHEN** `ontrack plan` reports ADR-0011 `revised` to 6 in a repository on GitHub
 - **THEN** its `Revision 6:` entry says nothing needs a new ruling
+
+#### Scenario: GitLab repository that rejected it
+- **WHEN** a repository on GitLab ruled ADR-0011 `rejected` at revision 5, and `ontrack plan` reports it `revised`
+- **THEN** the `Revision 6:` entry tells it that it may rule again with `forge.vendor: gitlab`
 
 #### Scenario: Schema accepts the key
 - **WHEN** a ruled ADR-0011 holds `forge.vendor: gitlab`
@@ -39,8 +45,9 @@ ADR-0022 SHALL say that, with `forge.vendor: gitlab`:
 - with `peer`, Community Edition does not require approvals, so the approval is a convention nothing enforces;
 - the deny entries for each host name `glab mr approve` and, with `maintainer`, `glab mr merge`, in place of the `gh` commands.
 
-It SHALL be at `revision: 4`, with a `Revision 4:` entry that says a GitHub
-repository has nothing to rule on.
+It SHALL be at `revision: 4`, with a `Revision 4:` entry that says a
+GitHub repository has nothing to rule on, and that a repository that
+ruled it `rejected` because its forge is GitLab may rule it again.
 
 #### Scenario: Peer on Community Edition
 - **WHEN** a repository with `forge.vendor: gitlab` reads what `review.by: peer` gives it

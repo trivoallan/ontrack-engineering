@@ -95,6 +95,45 @@ a local clone of that shape, not in a job: `--from origin/main` alone fails,
 `git fetch origin main:refs/remotes/origin/main` either one works and the
 committed key is found.
 
+## Cold import (task 2.4)
+
+Catalog 0.8.1 in a private repository on a self-managed GitLab 19.3.6, on
+2026-11-30: a merge request pipeline and a branch pipeline, shallow clone,
+detached checkout, Kubernetes executor. Both gave the same result for every
+check. 12 conventions are ruled `accepted`, 15 `rejected`. The repository is
+ruled by this catalog's author, so this shows the fit, not the demand.
+
+| ADR | In the pipeline | Verdict |
+| --- | --- | --- |
+| 0001, 0009, 0023 | pass, having read something | holds |
+| 0010, 0012, 0025 | pass, and name the keys with nothing to check | holds |
+| 0002, 0004, 0014, 0026 | accepted, no check | holds, not verified |
+| 0006 | fails without its base, passes after `git fetch` and `--from` | holds, with the remedy |
+| 0016 | fails: `openspec` is not in the job's image | not concluded |
+| 0011, 0022, 0024 | rejected because they assume GitHub | blocks |
+| 0005, 0007, 0015, 0017, 0018, 0019, 0020, 0027 | rejected, "not in place" | not caused by GitLab |
+| 0003, 0008, 0013, 0021 | rejected, does not apply | not caused by GitLab |
+
+No check lies. Missing: a local ADR rewrites part of ADR-0011's rules
+(pinned images, pull secret), and ADR-0011's rejection records that an agent
+cannot know whether a red pipeline blocks the merge, which is what
+`forge.gate` rules. ADR-0026 is accepted as `maintainer`, and records that
+nothing technical keeps an agent from merging.
+
+What it does not show:
+
+- ADR-0015 is rejected, so its check did not run in this pipeline.
+- The edition, CE or EE, does not appear in the job.
+- No evidence for `gitlab-issues`: this repository tracks its work elsewhere.
+  It stays in scope by decision, unmeasured.
+- The refusals of task 5.2 were not replayed.
+
+**A rejected ADR can be ruled again.** Measured with ontrack 0.7.0: when the
+track's `revision` rises, `ontrack plan` reports a `rejected` copy as
+`revised`, and `ontrack review` asks to rule it again, starting from the
+track's new text. So a GitLab repository needs no superseding ADR, but the
+Revisions entry has to tell it that it is concerned.
+
 ## Goals / Non-Goals
 
 **Goals:**
