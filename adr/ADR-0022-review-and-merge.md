@@ -268,7 +268,8 @@ runs it from your repository's root:
   through `gh api`, and fails unless they require a pull request with
   exactly `review.approvals` approvals and, with `peer`, dismiss stale
   approvals and require approval of the most recent push. Pass the job's
-  token as `GH_TOKEN`. Outside CI it says it did not read the ruleset.
+  token as `GH_TOKEN`. Outside GitHub Actions it says it did not read the
+  ruleset.
   It reads rulesets, not classic branch protection.
 - **It cannot see the bypass list**: reading it needs admin rights. Its
   output says the bypass list is not verified.
