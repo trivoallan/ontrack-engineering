@@ -88,6 +88,13 @@ the check exits `0` when its base does not exist ("0 commits scanned"), and
 exits `1`. Fixed in its own pull request, #169: the check now fails, and names
 `--from`.
 
+**Naming the base is not enough in a GitLab job.** `origin/main` is absent
+there too: the job holds only the branch it tests. Measured on 2026-11-30 in
+a local clone of that shape, not in a job: `--from origin/main` alone fails,
+`git remote set-head origin -a` alone fails, and after
+`git fetch origin main:refs/remotes/origin/main` either one works and the
+committed key is found.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -147,8 +154,10 @@ reads another ADR's ruling.
 - [Repository admins and the maintainer's account still bypass everything]
   → ADR-0026 says so, as it does for GitHub's bypass list.
 - [`origin/HEAD` does not exist in a GitLab job, and ADR-0006 and ADR-0015
-  use it as their base] → measured. Both now fail there until the `check:`
-  line passes `--from`; #169 fixed ADR-0015, which passed without scanning.
+  use it as their base] → measured. #169 fixed ADR-0015, which
+  passed without scanning. The job must fetch the default branch, then pass
+  `--from` or set `origin/HEAD`. ADR-0015's own text names `--from` without
+  the fetch, and is corrected in its own change. ADR-0006 was not run there.
 - [One repository ruled by this catalog's author proves the fit, not the
   demand] → the 2026-12-30 removal date.
 
