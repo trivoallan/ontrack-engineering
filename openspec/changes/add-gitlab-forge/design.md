@@ -26,6 +26,67 @@ Sources: docs.gitlab.com pages on auto-merge, merge methods, merge trains,
 approvals, protected branches, job tokens and project access tokens, and
 docs.zizmor.sh.
 
+## Measurements
+
+Measured on 2026-11-30 on a disposable GitLab CE 19.6.2 (revision
+`1d622aeef06`, `enterprise: false`, arm64) and gitlab-runner 19.6.1, shell
+executor, both local containers. Not measured on any other version, on the
+real instance, or through the web interface: every attempt is an API call or
+a `git push`. Setup: `main` with push "No one" and merge "Maintainers",
+fast-forward, pipelines must succeed, skipped pipelines not successful, one
+project access token with the Developer role (`api`, `write_repository`) and
+one with the Maintainer role as the control.
+
+**With the Developer token (task 2.2):**
+
+| Attempt | Result |
+| --- | --- |
+| Merge its own green merge request | refused, `401 Unauthorized` |
+| Same with `auto_merge` | refused, `401 Unauthorized` |
+| `/merge` quick action | refused, `Could not apply merge command.` |
+| Commit on `main` through the API | refused, `403 Forbidden - You are not allowed to push into this branch` |
+| `git push` to `main` | refused, `GitLab: You are not allowed to push code to protected branches on this project.` |
+| Force push to `main`, deletion of `main` | refused by `git push` (exit 1) |
+| Remove, change or add a branch protection | refused, `403 Forbidden` |
+| Change the project's merge settings | refused, `403 Forbidden` |
+| Create a Maintainer project access token | refused, `User does not have permission to create project access token` |
+| Raise its own role | refused, `403 Forbidden` |
+| Rebase its own merge request | accepted; `main` is not changed |
+| Approve its own merge request | **accepted**, so an approval on CE proves nothing |
+| Read the branch protections | accepted |
+| Control: the Maintainer token merges the same merge request | merged |
+
+**Merge checks, with the Maintainer token (task 2.3):**
+
+| Case | Result |
+| --- | --- |
+| Red pipeline | refused, `ci_must_pass` |
+| Skipped pipeline (`[skip ci]`) | refused, `ci_must_pass` |
+| Skipped pipeline, with skipped counted as successful | `mergeable` |
+| No pipeline, `.gitlab-ci.yml` deleted in the merge request | refused, `ci_must_pass` |
+| The Developer rebases with `skip_ci`, under fast-forward | refused, `ci_must_pass` |
+| Branch behind its target, fast-forward and semi-linear | refused, `need_rebase` |
+| Same with automatic rebase on, both methods | **merged, no new pipeline**; under fast-forward, no pipeline ever ran on the commit that landed |
+| Merge trains | endpoint `404`, setting not returned |
+| Approval settings and rules, project and merge request | `404` |
+
+**In a job, on an unprotected branch:**
+
+| Fact | Result |
+| --- | --- |
+| `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` | set in a merge request pipeline |
+| `CI_COMMIT_BRANCH` | set in a branch pipeline, empty in a merge request pipeline |
+| `git branch --show-current` | empty in both |
+| `origin/HEAD` | absent in both, in a full clone: the cause is not a shallow one |
+| Protected variable, unprotected variable | not given, given |
+| `CI_JOB_TOKEN` on protected branches, on the project, on a merge request | `404`, `404`, `200` |
+
+**A missing `origin/HEAD` makes the ADR-0015 check pass without scanning.**
+Reproduced outside GitLab, with gitleaks 8.30.1 and a committed private key:
+the check exits `0` when its base does not exist ("0 commits scanned"), and
+`1` with `--from HEAD~1`. `commitlint`, run directly with a missing base,
+exits `1`. The fix is not in this change.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -41,8 +102,9 @@ docs.zizmor.sh.
 ## Decisions
 
 **Measure before writing the ADR text.** ADR text in this catalog cites
-measurements. Section 2 of tasks.md runs on a real instance before section 3
-starts. If the agent's Developer token merges, pushes to the default branch
+measurements. Section 2 of tasks.md runs on a disposable CE before section 3
+starts, and task 5.2 replays the refusals on a real instance before the
+release. If the agent's Developer token merges, pushes to the default branch
 or changes a protection, work stops: the role-based design is wrong.
 
 **One key, absent means `github`.** Asking every inheritor to add
@@ -83,9 +145,9 @@ reads another ADR's ruling.
 - [The documentation is not the instance] → the section 2 gate.
 - [Repository admins and the maintainer's account still bypass everything]
   → ADR-0026 says so, as it does for GitHub's bypass list.
-- [`--from origin/HEAD` may not resolve in GitLab's shallow clone, which
-  ADR-0006 and ADR-0015 use] → measured in 2.4; documented, or fixed in its
-  own change.
+- [`origin/HEAD` does not exist in a GitLab job, and ADR-0006 and ADR-0015
+  use it as their base] → measured; ADR-0015 passes without scanning. Fixed
+  in its own change, before any release that covers GitLab.
 - [One repository ruled by this catalog's author proves the fit, not the
   demand] → the 2026-12-30 removal date.
 

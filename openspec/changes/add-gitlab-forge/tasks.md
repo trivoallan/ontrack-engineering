@@ -5,11 +5,11 @@
 - [x] 1.1 In `checks/ontrack-engineering-check.test.ts`, add the two GitLab scenarios of "ADR-0009 check" and change the expected ruleset message of ADR-0011 and ADR-0022 to `outside GitHub Actions`. Verify: `npm test` shows them failing.
 - [x] 1.2 In `checks/ontrack-engineering-check.ts`, read `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` then `CI_COMMIT_BRANCH` after `GITHUB_HEAD_REF` in `branching()`, and fix the message in `branchRules()`. Update the same words in `adr/ADR-0011-forge-and-ci.md` and `adr/ADR-0022-review-and-merge.md`, and the reading order in `adr/ADR-0009-branching.md`, without a revision. Verify: `npm test` passes, and `grep -rn "outside CI" checks adr` prints only lines that do not describe the ruleset read.
 
-## 2. Measure on a real CE instance (gate for section 3)
+## 2. Measure on a disposable CE (gate for section 3)
 
-- [ ] 2.1 A person creates a project access token with the Developer role for the agent, sets push to No one and merge to Maintainers on the default branch, turns "Pipelines must succeed" on and "Skipped pipelines are considered successful" off, and starts the agent's session without their own `glab` session and SSH key. Verify: `glab auth status` and `ssh -T` from that session show no maintainer identity.
-- [ ] 2.2 With the agent's token, on a disposable project of the instance with the same settings, try to merge a green merge request, push to the default branch, and change a branch protection. Verify: three refusals, with GitLab's version, the date and the exact messages recorded in design.md, and no project name or host. **If one succeeds, stop: the role-based design is wrong and this change is revised.**
-- [ ] 2.3 On the same project, confirm that a red pipeline and a skipped one each refuse the merge, that fast-forward refuses a branch behind its target, and whether CE shows merge trains and required approvals. Verify: each result recorded in design.md.
+- [x] 2.1 On a disposable local CE, create a project access token with the Developer role for the agent and one with the Maintainer role as the control, set push to No one and merge to Maintainers on the default branch, turn "Pipelines must succeed" on and "Skipped pipelines are considered successful" off. Verify: the API returns these settings.
+- [x] 2.2 With the Developer token, try to merge a green merge request, push to the default branch, and change a branch protection; merge the same merge request with the Maintainer token. Verify: three refusals and one merge, with GitLab's version, the date and the exact messages recorded in design.md. **If one attempt succeeds, stop: the role-based design is wrong and this change is revised.**
+- [x] 2.3 On the same project, confirm that a red pipeline and a skipped one each refuse the merge, that fast-forward refuses a branch behind its target, and whether CE shows merge trains and required approvals. Verify: each result recorded in design.md.
 - [ ] 2.4 In a throwaway branch of the real repository, import the catalog as it is, and give each ADR one verdict: holds, lies, blocks or missing. Run every shipped check in its pipeline, ADR-0006 and ADR-0015 included, for `origin/HEAD` in a shallow clone. Verify: a table of verdicts in design.md, without the repository's name; a verdict that contradicts the specs updates them before section 3.
 
 ## 3. Vendor in the checks
@@ -29,5 +29,6 @@
 ## 5. Wrap-up
 
 - [ ] 5.1 Run `openspec validate add-gitlab-forge --strict` and `npm test`. Verify: both exit `0`.
-- [ ] 5.2 After the release, run `npx ontrack apply` here, then `npx ontrack check`. Verify: no ADR fails and this repository adds no `forge.vendor`.
-- [ ] 5.3 On 2026-12-30, read whether a GitLab repository has imported the catalog with `forge.vendor: gitlab`. Verify: the answer is recorded in the served issue, with a change that removes the key if it is no.
+- [ ] 5.2 Before the release of sections 3 and 4, on a disposable project of a real instance: a person applies the settings of 2.1, and starts the agent's session without their own `glab` session and SSH key. Replay the three refusals of 2.2. Verify: `glab auth status` and `ssh -T` from that session show no maintainer identity, and design.md holds the three refusals and the version, with no project name or host. **If one attempt succeeds, do not release.**
+- [ ] 5.3 After the release, run `npx ontrack apply` here, then `npx ontrack check`. Verify: no ADR fails and this repository adds no `forge.vendor`.
+- [ ] 5.4 On 2026-12-30, read whether a GitLab repository has imported the catalog with `forge.vendor: gitlab`. Verify: the answer is recorded in the served issue, with a change that removes the key if it is no.
