@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.0...v0.8.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **checks:** fail the secret scan when its base is missing ([#169](https://github.com/trivoallan/ontrack-engineering/issues/169)) ([53369fc](https://github.com/trivoallan/ontrack-engineering/commit/53369fcd9528855f77a9e1c4fbc8f3079f9a50cc))
+* **checks:** read the branch in GitLab CI and name GitHub Actions ([#168](https://github.com/trivoallan/ontrack-engineering/issues/168)) ([53a7a47](https://github.com/trivoallan/ontrack-engineering/commit/53a7a479ae9ceedc1707693d10590d76e20ed6ba))
+
 ## [0.8.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 
