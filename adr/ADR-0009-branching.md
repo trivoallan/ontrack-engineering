@@ -117,7 +117,9 @@ runs it from your repository's root, and it reads the keys you ruled:
 
 - it checks the name of the branch being worked on: `--branch <name>` if
   you append it to the line, else `GITHUB_HEAD_REF` (set on a pull request
-  in GitHub Actions, whose checkout has no branch), else the current branch.
+  in GitHub Actions, whose checkout has no branch), else GitLab CI's
+  `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, then `CI_COMMIT_BRANCH`, else the
+  current branch.
   The name must be `<prefix>/<description-in-kebab-case>` with a prefix from
   `branching.prefixes`;
 - on the default branch, or a checkout with no branch name, it has nothing

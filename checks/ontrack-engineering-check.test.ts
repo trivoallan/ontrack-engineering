@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -524,12 +524,14 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
   return () => readFileSync(join(dir, `.fake-${name}.log`), 'utf8');
 }
 
-// GITHUB_HEAD_REF cleared so a CI run of these tests does not leak into them.
+// The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '' };
+
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
 
 const runWith = (cwd: string, args: string[], env: Record<string, string> = {}) =>
-  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '', ...env } });
+  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH, ...env } });
 
 const branchingAdr = (prefixes: string) => ({ 'ADR-0009-branching.md': `  branching:\n    model: github-flow\n    merge: squash\n    prefixes: ${prefixes}` });
 const secretsAdr = (guard: string) => ({ 'ADR-0015-secrets.md': `  secrets:\n    storage: keychain\n    guard: ${guard}` });
@@ -585,6 +587,22 @@ test('ADR-0009: pull request in CI', () => {
   const dir = branched({ adrs: branchingAdr('[fix]') });
   git(dir, 'switch', '-q', '--detach');
   const r = runWith(dir, ['ADR-0009'], { GITHUB_HEAD_REF: 'fix/dead-link' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /fix\/dead-link/);
+});
+
+test('ADR-0009: merge request pipeline in GitLab', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  git(dir, 'switch', '-q', '--detach');
+  const r = runWith(dir, ['ADR-0009'], { CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'oops', CI_COMMIT_BRANCH: 'fix/other' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /branch oops is not/);
+});
+
+test('ADR-0009: branch pipeline in GitLab', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  git(dir, 'switch', '-q', '--detach');
+  const r = runWith(dir, ['ADR-0009'], { CI_COMMIT_BRANCH: 'fix/dead-link' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /fix\/dead-link/);
 });
@@ -719,9 +737,29 @@ test('ADR-0009: prefixes not set', () => {
 test('ADR-0015: gitleaks status passed through, --from honoured', () => {
   const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
   const log = stub(dir, 'gitleaks', '.tools');
+  git(dir, 'branch', 'develop');
   const r = runWith(dir, ['ADR-0015', '--from', 'develop'], { PATH: onTools(dir), FAKE_EXIT_git: '1' });
   assert.equal(r.status, 1);
   assert.match(log(), /--log-opts=develop\.\.HEAD/);
+});
+
+test('ADR-0015: no origin/HEAD', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015'], { PATH: onTools(dir) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^ADR-0015: secrets\.guard is gitleaks, but origin\/HEAD is not a commit here/m);
+  assert.match(r.stderr, /--from/);
+  assert.ok(!existsSync(join(dir, '.fake-gitleaks.log')), 'gitleaks ran');
+});
+
+test('ADR-0015: --from names no commit', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015', '--from', 'origin/nope'], { PATH: onTools(dir) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /but origin\/nope is not a commit here/);
 });
 
 test('ADR-0015: guard none', () => {
@@ -773,6 +811,15 @@ test('ADR-0015 with gitleaks: leak in a branch commit, redacted', realGitleaks, 
 test('ADR-0015 with gitleaks: leak before the base', realGitleaks, () => {
   const r = runWith(branched({ adrs: secretsAdr('gitleaks'), files: { id_rsa: privateKey() }, branch: 'feat/x', commits: [{ 'a.txt': 'hello\n' }] }), ['ADR-0015']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('ADR-0015 with gitleaks: a leak without its base is not a pass', realGitleaks, () => {
+  const key = privateKey();
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x', commits: [{ id_rsa: key }] });
+  git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  const r = runWith(dir, ['ADR-0015']);
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, keyLine(key));
 });
 
 // ADR-0016
@@ -917,7 +964,7 @@ test('ADR-0022: merge denied', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ADR-0022: review\.by is maintainer, \.claude\/settings\.json denies Bash\(gh pr merge:\*\)/);
   assert.match(r.stdout, /denies Bash\(gh pr review:\*\)/);
-  assert.match(r.stdout, /^ADR-0022: ruleset not read outside CI$/m);
+  assert.match(r.stdout, /^ADR-0022: ruleset not read outside GitHub Actions$/m);
 });
 
 test('ADR-0022: space form of the rule passes', () => {
@@ -1533,7 +1580,7 @@ test('ADR-0011: queue triggers read in flow and block-list forms', () => {
     const r = local11(integrate('queue', { '.github/workflows/ci.yml': ci }));
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /forge\.integration is queue, \.github\/workflows\/ci\.yml run\(s\) on merge_group/);
-    assert.match(r.stdout, /^ADR-0011: ruleset not read outside CI$/m);
+    assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
   }
 });
 
@@ -1562,10 +1609,10 @@ test('ADR-0011: none with no pipeline has nothing to check', () => {
   assert.match(r.stdout, /forge\.integration is none, and forge\.gate is none: no pipeline, nothing to check/);
 });
 
-test('ADR-0011: up-to-date outside CI', () => {
+test('ADR-0011: up-to-date outside GitHub Actions', () => {
   const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^ADR-0011: ruleset not read outside CI$/m);
+  assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
 });
 
 test('ADR-0011: up-to-date strict in CI', () => {
@@ -1920,6 +1967,45 @@ test('ADR-0001: another format has nothing to check', () => {
   assert.match(r.stdout, /format is madr, nothing to check/);
 });
 
+test('ADR-0001: a flat local ADR is refused with the git mv, and stays put', () => {
+  const dir = wired({ adrs: {}, files: { ...adr1, 'docs/adr/ADR-0001-question-banks.md': '---\nstatus: accepted\n---\n' } });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /git mv docs\/adr\/ADR-0001-question-banks\.md docs\/adr\/local\//);
+  assert.ok(existsSync(join(dir, 'docs/adr/ADR-0001-question-banks.md')));
+});
+
+test('ADR-0001: the commands printed for flat ADRs run as they are', () => {
+  for (const local of [{}, { 'docs/adr/local/ADR-0003-c.md': '---\nstatus: accepted\n---\n' }] as Files[]) {
+    const dir = wired({ adrs: {}, files: { ...adr1, ...local, 'docs/adr/ADR-0001-a.md': 'x\n', 'docs/adr/ADR-0002-b.md': 'x\n' } });
+    const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+    const commands = r.stdout.split('\n').filter((l) => l.startsWith('  ')).join('\n');
+    const sh = spawnSync('sh', ['-e', '-c', commands], { cwd: dir, encoding: 'utf8' });
+    assert.equal(sh.status, 0, sh.stderr);
+    for (const f of ['ADR-0001-a.md', 'ADR-0002-b.md']) assert.ok(existsSync(join(dir, 'docs/adr/local', f)), f);
+  }
+});
+
+test('ADR-0001: a flat ADR is refused whatever the format', () => {
+  const dir = wired({
+    adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },
+    files: { 'docs/adr/ADR-0002-x.md': '---\nstatus: accepted\n---\n' },
+  });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /docs\/adr\/ADR-0002-x\.md/);
+});
+
+test('ADR-0001: local/ and other pages in docs/adr/ pass the location step', () => {
+  const dir = wired({
+    adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },
+    files: { 'docs/adr/local/ADR-0001-own.md': '---\nstatus: accepted\n---\n', 'docs/adr/README.md': '# ADRs\n' },
+  });
+  const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /format is madr, nothing to check/);
+});
+
 test('ADR-0001: format not set', () => {
   const r = runWith(wired({ adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format:' } }), ['ADR-0001'], { PATH: barePath });
   assert.notEqual(r.status, 0);
@@ -1934,7 +2020,7 @@ test('installed, another ADR is named <namespace>/<number>', () => {
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
   symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
-  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '' } });
+  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH } });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no aliased\/ADR-0018 in docs\/adr\/\*\/ rules dependencies\.updater/);
 });
@@ -1996,4 +2082,178 @@ test('ADR-0027: several faults in one run', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /infrastructure\.source is nowhere, but no tracked file under nowhere\//);
   assert.match(r.stderr, /a\.tfstate is tracked/);
+});
+
+// --- forge.vendor: the checks on a GitLab forge
+
+const onGitLab = (gate = 'blocking', audit = 'none', integration = 'up-to-date', vendor = 'gitlab'): Files => ({
+  'ADR-0011-forge-and-ci.md': `  forge:\n    vendor: ${vendor}\n    gate: ${gate}\n    audit: ${audit}\n    integration: ${integration}`,
+});
+const gitlabCi = { '.gitlab-ci.yml': 'test:\n  script: [true]\n' };
+// Not a line may say that a setting of the forge was found.
+const readsNoSetting = (r: { stdout: string }) => assert.doesNotMatch(r.stdout, /ruleset on|are strict|merge queue on/);
+
+test('forge.vendor: absent reads as github', () => {
+  const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /forge\.gate is blocking, found \.github\/workflows\/ci\.yml/);
+});
+
+test('forge.vendor: github is the same as absent', () => {
+  const r = local11(wired({ adrs: onGitLab('blocking', 'none', 'up-to-date', 'github'), files: gitlabCi }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no tracked file matches \.github\/workflows/);
+});
+
+test('forge.vendor: an unknown, empty or list value fails', () => {
+  for (const vendor of ['gitea', '', '[gitlab]']) {
+    const r = local11(wired({ adrs: onGitLab('blocking', 'none', 'up-to-date', vendor), files: { '.github/workflows/ci.yml': wf('  pull_request:') } }));
+    assert.notEqual(r.status, 0, vendor);
+    assert.match(r.stderr, /ADR-0011: forge\.vendor is .*github.*gitlab/, vendor);
+  }
+});
+
+test('forge.vendor gitlab: the gate reads .gitlab-ci.yml at the root', () => {
+  for (const gate of ['blocking', 'informative']) {
+    const r = local11(wired({ adrs: onGitLab(gate, 'none', 'none'), files: gitlabCi }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /found \.gitlab-ci\.yml; "Pipelines must succeed" is not verified/);
+    readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: no pipeline file', () => {
+  for (const files of [{}, { 'sub/.gitlab-ci.yml': 'x\n' }, { '.github/workflows/ci.yml': wf('  pull_request:') }] as Files[]) {
+    const r = local11(wired({ adrs: onGitLab(), files }));
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /no tracked file matches \.gitlab-ci\.yml/);
+  }
+});
+
+test('forge.vendor gitlab: queue is refused', () => {
+  const r = local11(wired({ adrs: onGitLab('blocking', 'none', 'queue'), files: gitlabCi }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /merge trains are not in Community Edition/);
+});
+
+test('forge.vendor gitlab: zizmor is refused and not run', () => {
+  const dir = wired({ adrs: onGitLab('blocking', 'zizmor'), files: { ...gitlabCi, '.github/workflows/ci.yml': wf('  pull_request:') } });
+  stub(dir, 'zizmor', '.tools');
+  const r = runWith(dir, ['ADR-0011'], { PATH: onTools(dir), GITHUB_ACTIONS: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /zizmor reads GitHub Actions workflows only/);
+  assert.ok(!existsSync(join(dir, '.fake-zizmor.log')), 'zizmor ran');
+});
+
+test('forge.vendor gitlab: integration is not read, even in GitHub Actions', () => {
+  for (const integration of ['up-to-date', 'none']) {
+    const r = runWith(wired({ adrs: onGitLab('blocking', 'none', integration), files: gitlabCi }), ['ADR-0011'], { PATH: barePath, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /merge settings and triggers are not read on GitLab/);
+    readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: up-to-date still requires a blocking gate', () => {
+  const r = local11(wired({ adrs: onGitLab('informative'), files: gitlabCi }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /up-to-date requires forge\.gate: blocking/);
+});
+
+test('forge.vendor gitlab: the gh denies do not count', () => {
+  const files = settings({ deny: ['Bash(gh pr merge:*)', 'Bash(gh pr review:*)'] });
+  const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', '[claude-code]') }, files }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no Bash\(glab mr approve entry/);
+  assert.match(r.stderr, /no Bash\(glab mr merge entry/);
+  assert.match(r.stderr, /no Bash\(glab mr accept entry/);
+});
+
+test('forge.vendor gitlab: the glab denies of each host', () => {
+  const hook = (command: string) => ({ type: 'command', command: `grep -q '${command}' && exit 2 || exit 0` });
+  const cases: [string, Files][] = [
+    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr accept:*)', 'Bash(glab mr approve:*)'] })],
+    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *'), ocDeny('glab mr accept *')])],
+    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge'), hook('glab mr accept')] }] } }) }],
+  ];
+  for (const [host, files] of cases) {
+    const dir = wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', `[${host}]`) }, files });
+    // No gh on this PATH: reading GitHub's ruleset would fail.
+    const r = runWith(dir, ['ADR-0022'], { PATH: barePath, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+    assert.equal(r.status, 0, `${host}: ${r.stderr}`);
+    assert.match(r.stdout, /^ADR-0022: protected branches are not read on GitLab$/m);
+    readsNoSetting(r);
+  }
+});
+
+test('forge.vendor gitlab: a deny on merge alone leaves its alias open', () => {
+  const hook = (command: string) => ({ type: 'command', command: `grep -q '${command}' && exit 2 || exit 0` });
+  const cases: [string, Files][] = [
+    ['claude-code', settings({ deny: ['Bash(glab mr merge:*)', 'Bash(glab mr approve:*)'] })],
+    ['opencode', opencode([ocDeny('glab mr approve *'), ocDeny('glab mr merge *')])],
+    ['copilot', { '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook('glab mr approve'), hook('glab mr merge')] }] } }) }],
+  ];
+  for (const [host, files] of cases) {
+    const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('maintainer', '0', `[${host}]`) }, files }));
+    assert.notEqual(r.status, 0, host);
+    assert.match(r.stderr, /glab mr accept/, host);
+  }
+});
+
+test('forge.vendor gitlab: peer needs only the approve deny', () => {
+  const r = local(wired({ adrs: { ...onGitLab(), ...reviewAdr('peer', '1', '[claude-code]') }, files: settings({ deny: ['Bash(glab mr approve:*)'] }) }));
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('forge.vendor gitlab: a row that reads only .github/ is not measured', () => {
+  const cases: [string, Files, string][] = [
+    ['ADR-0024', { 'ADR-0024-code-scanning.md': '  code_scanning:\n    tool: semgrep\n    fail_on: high' }, 'code_scanning.tool is semgrep'],
+    ['ADR-0024', { 'ADR-0024-code-scanning.md': '  code_scanning:\n    tool: codeql\n    fail_on: high' }, 'code_scanning.tool is codeql'],
+    ['ADR-0021', { 'ADR-0021-build-provenance.md': '  supply_chain:\n    build_level: 2' }, 'supply_chain.build_level is 2'],
+    ['ADR-0018', deps('dependabot', 'patch'), 'dependencies.updater is dependabot'],
+    ['ADR-0018', deps('dependabot', 'patch'), 'dependencies.automerge is patch'],
+    ['ADR-0012', delivery('release-please', 'none', 'none'), 'delivery.release_tool is release-please'],
+  ];
+  for (const [number, adrs, what] of cases) {
+    const r = run(wired({ adrs: { ...onGitLab(), ...adrs } }), number);
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`);
+    assert.ok(r.stdout.includes(`${number}: ${what}, not measured on GitLab, not checked`), r.stdout);
+  }
+});
+
+test('forge.vendor gitlab: a row that holds on any forge still fails', () => {
+  for (const [number, adrs] of [['ADR-0018', deps('renovate', 'none')], ['ADR-0012', delivery('none', 'container', 'none')]] as [string, Files][]) {
+    const r = run(wired({ adrs: { ...onGitLab(), ...adrs } }), number);
+    assert.notEqual(r.status, 0, number);
+  }
+});
+
+test('forge.vendor: read only from an accepted ADR-0011', () => {
+  for (const status of ['rejected', 'proposed']) {
+    const files = { 'docs/adr/trivoallan/ADR-0011-forge-and-ci.md': adrText('ADR-0011', status, status === 'rejected' ? '' : '  forge:\n    vendor: gitlab') };
+    const dir = wired({ adrs: reviewAdr('maintainer', '0', '[]'), files });
+    const r = runWith(dir, ['ADR-0022'], { GITHUB_ACTIONS: '', GITLAB_CI: 'true' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^ADR-0022: ruleset not read outside GitHub Actions$/m, status);
+    assert.notEqual(run(wired({ adrs: deps('dependabot'), files }), 'ADR-0018').status, 0, status);
+  }
+});
+
+test('forge.vendor: the shipped schema', () => {
+  // Without the key, whatever this repository rules.
+  const full = own('ADR-0011-forge-and-ci.md').replace(/^    vendor: .*\n/m, '');
+  const check = (text: string) => runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0011-forge-and-ci.md': text } }), ['ADR-0001'], { PATH: barePath });
+  const withVendor = (v: string) => full.replace(/^  forge:$/m, `  forge:\n    vendor: ${v}`);
+  assert.match(withVendor('gitlab'), /vendor: gitlab/);
+  for (const text of [full, withVendor('github'), withVendor('gitlab')]) assert.equal(check(text).status, 0, check(text).stdout);
+  const bad = check(withVendor('gitea'));
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stdout + bad.stderr, /forge\.vendor/);
+});
+
+test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
+  const text = own('ADR-0014-work-tracking.md').replace('tool: github-issues', 'tool: gitlab-issues').replace(/project: .*/, 'project: group/subgroup/project');
+  assert.match(text, /tool: gitlab-issues/);
+  const r = runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0014-work-tracking.md': text } }), ['ADR-0001'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
 });
