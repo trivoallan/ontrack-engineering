@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.2...v0.9.0) (2026-11-30)
+
+
+### Features
+
+* **adr:** say what ADR-0011, ADR-0022 and ADR-0026 mean on GitLab CE ([#177](https://github.com/trivoallan/ontrack-engineering/issues/177)) ([13bdd06](https://github.com/trivoallan/ontrack-engineering/commit/13bdd066c45765f99f33270598052393029608a6))
+* **checks:** read forge.vendor and say what is not read on GitLab ([#176](https://github.com/trivoallan/ontrack-engineering/issues/176)) ([b3eac93](https://github.com/trivoallan/ontrack-engineering/commit/b3eac9352cb75ee87a76fef2213a1c32d2ead921))
+
 ## [0.8.2](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.1...v0.8.2) (2026-11-30)
 
 
