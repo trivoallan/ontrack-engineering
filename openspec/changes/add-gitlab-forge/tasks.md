@@ -30,5 +30,5 @@
 
 - [x] 5.1 Run `openspec validate add-gitlab-forge --strict` and `npm test`. Verify: both exit `0`.
 - [x] 5.2 Replay the three refusals of 2.2 on a real instance: **waived by decision on 2026-11-30, not done.** In its place, say in `adr/ADR-0011`, `ADR-0022` and `ADR-0026` that only a disposable instance was measured, and give in ADR-0026 the trial a repository runs before relying on the role. Verify: the three texts say so, without a revision, and design.md records the waiver.
-- [ ] 5.3 After the release, run `npx ontrack apply` here, then `npx ontrack check`. Verify: no ADR fails and this repository rules `forge.vendor: github` when it rules ADR-0011 again (with the key absent, 0.9.0 gave the same results, seen in a clone on 2026-11-30).
+- [x] 5.3 After the release, run `npx ontrack apply` here, then `npx ontrack check`. Verify: no ADR fails and this repository rules `forge.vendor: github` when it rules ADR-0011 again (with the key absent, 0.9.0 gave the same results, seen in a clone on 2026-11-30).
 - [ ] 5.4 On 2026-12-30, read whether a GitLab repository has imported the catalog with `forge.vendor: gitlab`. Verify: the answer is recorded in the served issue, with a change that removes the key if it is no.
