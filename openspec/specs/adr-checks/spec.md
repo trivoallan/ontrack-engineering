@@ -169,6 +169,8 @@ ontrack-engineering SHALL ship these rows. Workflows are the tracked files match
 | ADR-0021 | `supply_chain.build_level = 1`, `2` or `3` | contains | a workflow holds `actions/attest-build-provenance`, `--provenance` or `pypa/gh-action-pypi-publish` |
 | ADR-0024 | `code_scanning.tool = codeql` | contains | a workflow holds `github/codeql-action/analyze` |
 | ADR-0024 | `code_scanning.tool = <any other value but none>` | contains all | one workflow holds the value, and `github/codeql-action/upload-sarif` or `actions/upload-artifact` (ADR-0024 rule 2: the SARIF goes to code scanning, or stays a job artifact where the plan does not allow the upload) |
+| ADR-0027 | `infrastructure.source = <relative path>` | path | a file under that path |
+| ADR-0027 | `infrastructure.tool = terraform` or `opentofu` | exists | a file named `.terraform.lock.hcl`, in any folder |
 
 The arc42 row looks under `docs/architecture/arc42/` whatever ADR-0008's
 `docs.root` says: the architecture document does not move with the user
@@ -178,7 +180,12 @@ ADR-0011 line SHALL say that the ruleset requiring the pipeline is not
 verified. With `dependencies.updater: renovate`, `dependencies.automerge` has
 no row. A `contains all` row passes only when a single file holds, for each
 of its lists, one of that list's strings. `code_scanning.fail_on` has no row: the threshold lives in the
-ruleset and the workflow, which the check does not read.
+ruleset and the workflow, which the check does not read. `infrastructure.state`
+and `infrastructure.apply` have no row: the backend and whoever applies are
+outside the repository's tracked files.
+
+When ADR-0011 rules `forge.vendor: gitlab`, the requirement "Checks on a
+GitLab forge" applies in place of what this one says of GitHub.
 
 #### Scenario: arc42 under another root
 - **WHEN** ADR-0008 has `docs.root: site/` and ADR-0010 has `architecture.document: arc42`
@@ -228,6 +235,14 @@ ruleset and the workflow, which the check does not read.
 - **WHEN** ADR-0024 has `code_scanning.tool: semgrep`, the only `upload-sarif` is in a workflow running Grype, and semgrep runs in another workflow
 - **THEN** the check exits non-zero
 
+#### Scenario: Provider lock file tracked
+- **WHEN** ADR-0027 has `infrastructure.tool: opentofu` and the repository tracks `infrastructure/terraform/.terraform.lock.hcl`
+- **THEN** the `infrastructure.tool` row passes and names that file
+
+#### Scenario: Another provisioning tool
+- **WHEN** ADR-0027 has `infrastructure.tool: pulumi`
+- **THEN** the output says `infrastructure.tool` has nothing to check
+
 ### Requirement: Repository tools
 A check that runs a tool other than commitlint SHALL look the tool up by its
 kind.
@@ -275,8 +290,9 @@ tool exits non-zero.
 
 ### Requirement: ADR-0009 check
 `governance-check ADR-0009` SHALL check one branch name. The name SHALL be
-the value of `--branch <name>` when given, else `GITHUB_HEAD_REF` when it is
-set and not empty, else the repository's current branch. When there is no
+the value of `--branch <name>` when given, else the first that is set and not
+empty of `GITHUB_HEAD_REF`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` and
+`CI_COMMIT_BRANCH`, else the repository's current branch. When there is no
 name, or the name is the default branch (the branch `origin/HEAD` points to,
 or `main` or `master` when `origin/HEAD` is not set), the check SHALL print
 that there is nothing to check and exit `0`. When the name starts with the prefix of a tool the repository's ADRs
@@ -350,6 +366,14 @@ SHALL NOT be checked.
 #### Scenario: Prefixes not set
 - **WHEN** `branching.prefixes` has no value
 - **THEN** the check exits non-zero and standard error says `branching.prefixes` is not set
+
+#### Scenario: Merge request pipeline in GitLab
+- **WHEN** the checkout is detached and `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` is `oops`
+- **THEN** the check reads `oops` and exits non-zero
+
+#### Scenario: Branch pipeline in GitLab
+- **WHEN** the checkout is detached and `CI_COMMIT_BRANCH` is `fix/dead-link`
+- **THEN** the check reads `fix/dead-link` and exits `0`
 
 ### Requirement: ADR-0015 check
 When `secrets.guard` is `gitleaks`, `governance-check ADR-0015` SHALL run
@@ -534,16 +558,19 @@ arrays in that order:
 - `policies` SHALL NOT be read.
 
 **Ruleset part.**
-- Outside GitHub Actions, it SHALL print `ADR-0022: ruleset not read outside CI` and SHALL NOT fail.
+- Outside GitHub Actions, it SHALL print `ADR-0022: ruleset not read outside GitHub Actions` and SHALL NOT fail.
 - In GitHub Actions, it SHALL read through `gh api` the rules active on the repository's default branch, as GitHub reports them. It SHALL fail, naming what is missing, unless the merged `pull_request` rules require:
   - a pull request, with exactly `review.approvals` required approvals;
   - with `peer`, also stale reviews dismissed on push and approval of the most recent push.
 - It SHALL fail and say so when `gh` is missing or the rules cannot be read.
 - It SHALL NOT read the bypass list, and SHALL say in its output that the bypass list is not verified.
 
+When ADR-0011 rules `forge.vendor: gitlab`, the requirement "Checks on a
+GitLab forge" applies in place of what this one says of GitHub.
+
 #### Scenario: Merge denied
 - **WHEN** `review.by` is `maintainer`, `hosts` is `[claude-code]`, the tracked `.claude/settings.json` has `"deny": ["Bash(gh pr merge:*)", "Bash(gh pr review:*)"]` under `permissions`, and the check runs outside CI
-- **THEN** the check names both entries, prints `ADR-0022: ruleset not read outside CI`, and exits `0`
+- **THEN** the check names both entries, prints `ADR-0022: ruleset not read outside GitHub Actions`, and exits `0`
 
 #### Scenario: Maintainer without the review deny
 - **WHEN** `review.by` is `maintainer`, `hosts` is `[claude-code]`, and `permissions.deny` holds only `Bash(gh pr merge:*)`
@@ -707,6 +734,9 @@ does, then read `forge.audit`.
 
 The check SHALL exit non-zero when either key fails, and SHALL report both.
 
+When ADR-0011 rules `forge.vendor: gitlab`, the requirement "Checks on a
+GitLab forge" applies in place of what this one says of GitHub.
+
 #### Scenario: Clean workflows
 - **WHEN** `forge.gate` is `blocking`, `forge.audit` is `zizmor`, and every tracked workflow pins its actions by SHA with job-level write permissions
 - **THEN** the check exits `0` and prints the zizmor version
@@ -815,7 +845,15 @@ such a tool, and exit `0` otherwise.
 - **THEN** the check exits non-zero and says `tools.manager` is not set
 
 ### Requirement: ADR-0001 check
-`governance-check ADR-0001` SHALL read `record-architecture-decisions.format`
+`governance-check ADR-0001` SHALL first list the files placed directly in
+`docs/adr/` whose name matches `ADR-NNNN-*.md`. When there is one or more, it
+SHALL name each one with the `git mv` command that moves it into
+`docs/adr/local/`, exit non-zero, and check nothing else; it SHALL do so
+whatever `record-architecture-decisions.format` holds. It SHALL NOT move any
+file itself. Other files in `docs/adr/`, such as a `README.md`, SHALL NOT
+fail it.
+
+It SHALL then read `record-architecture-decisions.format`
 from ADR-0001. When it is absent or empty, it SHALL exit non-zero and say it
 is not set. When it is a value other than `nygard`, it SHALL print that there
 is nothing to check and exit `0`. With `nygard`, it SHALL select the
@@ -849,6 +887,18 @@ exit `0`. The check SHALL NOT copy the schema into the repository.
 #### Scenario: Decoy binary ignored
 - **WHEN** the repository has `node_modules/.bin/mdschema` that exits `0` and an ADR is half-ruled
 - **THEN** the check still exits non-zero
+
+#### Scenario: Flat local ADR refused
+- **WHEN** the repository holds `docs/adr/ADR-0001-question-banks.md` next to `docs/adr/trivoallan/ADR-0001-record-architecture-decisions.md`
+- **THEN** the check exits non-zero, prints `git mv docs/adr/ADR-0001-question-banks.md docs/adr/local/`, and the file is still where it was
+
+#### Scenario: Flat ADR refused whatever the format
+- **WHEN** `record-architecture-decisions.format` is `madr` and `docs/adr/ADR-0002-x.md` exists
+- **THEN** the check exits non-zero and names that file
+
+#### Scenario: Local directory and other files accepted
+- **WHEN** the repository's own ADRs are in `docs/adr/local/` and `docs/adr/README.md` exists
+- **THEN** the location step does not fail and the check goes on to the format
 
 ### Requirement: Two runtime dependencies
 ontrack-engineering's package SHALL declare exactly two runtime dependencies, each at
@@ -979,3 +1029,177 @@ passes it, and review catches it.
 #### Scenario: Untracked opencode config
 - **WHEN** ADR-0017 has `agent.hosts: [opencode]` and `opencode.json` exists but is not tracked
 - **THEN** the check exits non-zero
+
+### Requirement: ADR-0011 integration check
+`ontrack-engineering-check ADR-0011` SHALL read `forge.integration` after
+`forge.gate` and `forge.audit`, and SHALL report all three before it
+exits. It SHALL exit non-zero when any of them fails.
+- When `forge.integration` is absent or empty, it SHALL fail and say the key is not set.
+- When it is `queue` or `up-to-date` and `forge.gate` is not `blocking`, it SHALL fail and say the value requires `forge.gate: blocking`.
+- With `queue`, it SHALL fail when no tracked workflow under `.github/workflows/` runs on `merge_group`. It SHALL also fail when a tracked workflow that uses `github/codeql-action/upload-sarif` or `github/codeql-action/analyze` does not run on `merge_group`, and name that workflow.
+- With `none`, it SHALL fail when no tracked workflow runs on `push` to the default branch, or on `push` with no branch filter. With `forge.gate: none`, there is no pipeline, and it SHALL print that there is nothing to check.
+- With `up-to-date`, nothing in the repository is checked outside the ruleset.
+
+Inside GitHub Actions, it SHALL read the default branch's rules through
+`gh api`, in the same way the ADR-0022 check does:
+- with `queue`, it SHALL fail when no `merge_queue` rule applies, when its `merge_method` does not match ADR-0009's `branching.merge` as ADR-0011 maps it, or when its `grouping_strategy` is not `ALLGREEN`. It SHALL also fail when a required status check is the name of a job, or of a job's `name:`, in a tracked workflow that does not run on `merge_group`, and name both;
+- with `up-to-date`, it SHALL fail when no `required_status_checks` rule applies, or when none of them is strict;
+- with `none`, it SHALL read no rule.
+
+When ADR-0009 is not accepted, or does not rule `branching.merge`, the
+check SHALL say that it did not compare the merge method, and SHALL NOT
+fail on it. Outside GitHub Actions, it SHALL print
+`ADR-0011: ruleset not read outside GitHub Actions`. When `gh` fails or returns rules
+that are not JSON, it SHALL fail and say why.
+
+When ADR-0011 rules `forge.vendor: gitlab`, the requirement "Checks on a
+GitLab forge" applies in place of what this one says of GitHub.
+
+#### Scenario: Key not set
+- **WHEN** `forge.integration` is empty in an accepted ADR-0011
+- **THEN** the check exits non-zero and says `forge.integration` is not set, and still reports `forge.gate` and `forge.audit`
+
+#### Scenario: Queue without a gate
+- **WHEN** `forge.gate` is `informative` and `forge.integration` is `queue`
+- **THEN** the check exits non-zero and says `queue` requires `forge.gate: blocking`
+
+#### Scenario: Queue with no merge_group workflow
+- **WHEN** `forge.integration` is `queue` and no tracked workflow lists `merge_group` under `on:`
+- **THEN** the check exits non-zero and says a queue would wait for checks that never run
+
+#### Scenario: CodeQL left out of the queue
+- **WHEN** `forge.integration` is `queue` and `codeql.yml` runs `github/codeql-action/analyze` on `pull_request` only
+- **THEN** the check exits non-zero and names `codeql.yml`
+
+#### Scenario: None with a push workflow
+- **WHEN** `forge.integration` is `none` and a tracked workflow runs on `push` to `main`, the default branch
+- **THEN** the check passes `forge.integration`
+
+#### Scenario: None without a push workflow
+- **WHEN** `forge.integration` is `none` and every tracked workflow runs on `pull_request` only
+- **THEN** the check exits non-zero and says a broken default branch would go unseen
+
+#### Scenario: None with no pipeline
+- **WHEN** `forge.gate` is `none` and `forge.integration` is `none`
+- **THEN** the check says there is no pipeline and nothing to check for `forge.integration`
+
+#### Scenario: Queue ruleset complete in CI
+- **WHEN** the check runs in GitHub Actions with `forge.integration: queue` and `branching.merge: squash`, and the rules hold a `merge_queue` rule with `SQUASH` and `ALLGREEN`, and every workflow that reports a required check runs on `merge_group`
+- **THEN** the check passes `forge.integration`
+
+#### Scenario: Queue merges another way in CI
+- **WHEN** the check runs in GitHub Actions with `branching.merge: squash` and the `merge_queue` rule's `merge_method` is `MERGE`
+- **THEN** the check exits non-zero and names both values
+
+#### Scenario: HEADGREEN refused in CI
+- **WHEN** the check runs in GitHub Actions and the `merge_queue` rule's `grouping_strategy` is `HEADGREEN`
+- **THEN** the check exits non-zero and says a failing pull request could land
+
+#### Scenario: Required check without merge_group in CI
+- **WHEN** the check runs in GitHub Actions with `queue`, the rules require the `test` check, and the workflow holding job `test` runs on `pull_request` only
+- **THEN** the check exits non-zero and names `test` and that workflow
+
+#### Scenario: Up-to-date not strict in CI
+- **WHEN** the check runs in GitHub Actions with `forge.integration: up-to-date` and the `required_status_checks` rule has `strict_required_status_checks_policy: false`
+- **THEN** the check exits non-zero and says the branch need not be up to date
+
+#### Scenario: Outside CI
+- **WHEN** the check runs outside GitHub Actions with `forge.integration: up-to-date`
+- **THEN** it prints `ADR-0011: ruleset not read outside GitHub Actions` and passes `forge.integration`
+
+### Requirement: ADR-0027 check
+`ontrack-engineering-check ADR-0027` SHALL apply its `infrastructure.source`
+and `infrastructure.tool` rows, and SHALL also refuse a tracked state file.
+One run SHALL report every fault.
+- When `infrastructure.source` holds `://`, it SHALL fail and say that the value is a relative path, and that infrastructure declared in another repository is ruled there.
+- When a tracked file, in any folder, is named `*.tfstate` or `*.tfstate.backup`, it SHALL fail, name each such file, and say that the state does not enter the repository (ADR-0027 rule 1) and that a state file already pushed holds secrets to revoke (ADR-0015).
+- When no such file is tracked, it SHALL print that no state file is tracked.
+
+The refusal SHALL apply whatever the four keys hold. It SHALL look at
+tracked files only, and SHALL NOT read a file's content. The check MUST NOT
+create, modify or delete any file in the repository.
+
+#### Scenario: Ruled and wired
+- **WHEN** ADR-0027 has `tool: terraform` and `source: infrastructure/terraform`, and the repository tracks `infrastructure/terraform/main.tf` and `infrastructure/terraform/.terraform.lock.hcl` and no state file
+- **THEN** the check exits `0`, names a file for each of the two keys, and says no state file is tracked
+
+#### Scenario: State file tracked
+- **WHEN** the repository tracks `infrastructure/terraform/terraform.tfstate`
+- **THEN** the check exits non-zero and names that file
+
+#### Scenario: State backup tracked with another tool
+- **WHEN** ADR-0027 has `infrastructure.tool: pulumi` and the repository tracks `old/terraform.tfstate.backup`
+- **THEN** the check exits non-zero and names that file
+
+#### Scenario: State file ignored and untracked
+- **WHEN** `terraform.tfstate` exists in the working tree but is not tracked
+- **THEN** the check does not fail on it
+
+#### Scenario: Source is a URL
+- **WHEN** ADR-0027 has `infrastructure.source: https://github.com/acme/infra`
+- **THEN** the check exits non-zero and says the value is a relative path
+
+#### Scenario: Several faults in one run
+- **WHEN** `infrastructure.source` names a folder with no tracked file and a state file is tracked elsewhere
+- **THEN** the check exits non-zero and its output holds both faults
+
+### Requirement: Checks on a GitLab forge
+The checks SHALL read `forge.vendor` from the repository's ADR-0011, in a
+copy read as a ruling. An absent key, or no such copy, SHALL read as
+`github`. When the key is present and is neither `github` nor `gitlab`,
+the ADR-0011 check SHALL fail and name both values.
+
+With `gitlab`:
+- ADR-0011 `forge.gate: blocking` or `informative` SHALL require a tracked `.gitlab-ci.yml` at the root, and SHALL print that "Pipelines must succeed" is not verified;
+- ADR-0011 `forge.audit: zizmor` SHALL fail and say zizmor reads GitHub Actions workflows only;
+- ADR-0011 `forge.integration: queue` SHALL fail and say merge trains are not in Community Edition;
+- ADR-0011 `forge.integration: up-to-date` or `none` SHALL print that the merge settings and triggers are not read on GitLab, `up-to-date` still requiring `forge.gate: blocking`;
+- the ADR-0022 deny part SHALL require `glab mr approve` and, with `maintainer`, `glab mr merge` and its alias `glab mr accept`, in place of the `gh` commands;
+- the ADR-0022 ruleset part SHALL print that protected branches are not read on GitLab, and SHALL NOT call `gh`;
+- a row that reads only files under `.github/` (ADR-0012, ADR-0018, ADR-0021, ADR-0024) SHALL print `<number>: <trait> is <value>, not measured on GitLab, not checked`, and SHALL NOT fail.
+
+No line printed with `gitlab` SHALL say that a forge setting was found.
+
+#### Scenario: Vendor absent
+- **WHEN** an accepted ADR-0011 has no `forge.vendor`
+- **THEN** every check behaves as with `github`
+
+#### Scenario: Unknown vendor
+- **WHEN** ADR-0011 holds `forge.vendor: gitea`
+- **THEN** the ADR-0011 check exits non-zero and names `github` and `gitlab`
+
+#### Scenario: Gate on GitLab
+- **WHEN** `forge.vendor` is `gitlab`, `forge.gate` is `blocking` and `.gitlab-ci.yml` is tracked
+- **THEN** the gate passes and the output says "Pipelines must succeed" is not verified
+
+#### Scenario: No pipeline file on GitLab
+- **WHEN** `forge.vendor` is `gitlab`, `forge.gate` is `blocking` and no `.gitlab-ci.yml` is tracked
+- **THEN** the ADR-0011 check exits non-zero and names `.gitlab-ci.yml`
+
+#### Scenario: Queue on GitLab
+- **WHEN** `forge.vendor` is `gitlab` and `forge.integration` is `queue`
+- **THEN** the ADR-0011 check exits non-zero
+
+#### Scenario: zizmor on GitLab
+- **WHEN** `forge.vendor` is `gitlab` and `forge.audit` is `zizmor`
+- **THEN** the ADR-0011 check exits non-zero and does not run zizmor
+
+#### Scenario: gh denies do not count on GitLab
+- **WHEN** `forge.vendor` is `gitlab`, `review.by` is `maintainer`, and the settings deny only `gh pr review` and `gh pr merge`
+- **THEN** the ADR-0022 check exits non-zero and names `glab mr approve`, `glab mr merge` and `glab mr accept`
+
+#### Scenario: Alias left open
+- **WHEN** `forge.vendor` is `gitlab`, `review.by` is `maintainer`, and the settings deny `glab mr approve` and `glab mr merge` only
+- **THEN** the ADR-0022 check exits non-zero and names `glab mr accept`
+
+#### Scenario: Unmeasured row
+- **WHEN** `forge.vendor` is `gitlab` and ADR-0024 rules `code_scanning.tool: semgrep`
+- **THEN** the output says `not measured on GitLab, not checked` and the check exits `0`
+
+#### Scenario: Row that holds on any forge
+- **WHEN** `forge.vendor` is `gitlab`, ADR-0018 rules `dependencies.updater: renovate` and no Renovate file is tracked
+- **THEN** the ADR-0018 check exits non-zero
+
+#### Scenario: ADR-0011 rejected
+- **WHEN** ADR-0011 is `rejected`
+- **THEN** the checks read the vendor as `github`, and in GitLab CI the ADR-0022 check prints `ruleset not read outside GitHub Actions`

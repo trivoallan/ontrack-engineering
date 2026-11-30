@@ -47,7 +47,8 @@ with its changelog (`delivery.release_tool`) and the notes that come with it
 (`delivery.release_notes`). Deploying puts something in
 service (each environment's trigger). A repository can do one without the
 other: a library releases and never deploys; a service can deploy every
-merge without naming versions.
+merge without naming versions. Provisioning what a service runs on is a
+third act, ruled in [ADR-0027](ADR-0027-infrastructure.md).
 
 **Semantic versioning is not ruled here**: `feat` gives a minor
 version, `fix` and `perf` a patch, a breaking change a major. The commit
@@ -203,6 +204,9 @@ only that the files they imply are committed, not what those files say:
   under it. A URL has nothing to check.
 
 Any other value has nothing to check, and passes.
+
+With ADR-0011's `forge.vendor: gitlab`, `release-please` is not measured: the check says
+so, and passes without reading anything for it.
 
 The Alternatives Considered below were weighed by ontrack-engineering without
 knowing your context. Weighing them against yours is still to do, and it is

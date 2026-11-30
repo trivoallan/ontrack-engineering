@@ -91,8 +91,10 @@ architecture:
 
 ```yaml
 forge:
+  vendor: github
   gate: blocking
   audit: zizmor
+  integration: up-to-date
 ```
 
 ### Delivery (trivoallan/ADR-0012-delivery)
