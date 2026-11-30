@@ -1,0 +1,33 @@
+# Tasks
+
+## 1. Honest checks (its own pull request and release)
+
+- [ ] 1.1 In `checks/ontrack-engineering-check.test.ts`, add the two GitLab scenarios of "ADR-0009 check" and change the expected ruleset message of ADR-0011 and ADR-0022 to `outside GitHub Actions`. Verify: `npm test` shows them failing.
+- [ ] 1.2 In `checks/ontrack-engineering-check.ts`, read `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` then `CI_COMMIT_BRANCH` after `GITHUB_HEAD_REF` in `branching()`, and fix the message in `branchRules()`. Update the same words in `adr/ADR-0011-forge-and-ci.md` and `adr/ADR-0022-review-and-merge.md`, without a revision. Verify: `npm test` passes, and `grep -rn "outside CI" checks adr` prints only lines that do not describe the ruleset read.
+
+## 2. Measure on a real CE instance (gate for section 3)
+
+- [ ] 2.1 A person creates a project access token with the Developer role for the agent, sets push to No one and merge to Maintainers on the default branch, turns "Pipelines must succeed" on and "Skipped pipelines are considered successful" off, and starts the agent's session without their own `glab` session and SSH key. Verify: `glab auth status` and `ssh -T` from that session show no maintainer identity.
+- [ ] 2.2 With the agent's token, on a disposable project of the instance with the same settings, try to merge a green merge request, push to the default branch, and change a branch protection. Verify: three refusals, with GitLab's version, the date and the exact messages recorded in design.md, and no project name or host. **If one succeeds, stop: the role-based design is wrong and this change is revised.**
+- [ ] 2.3 On the same project, confirm that a red pipeline and a skipped one each refuse the merge, that fast-forward refuses a branch behind its target, and whether CE shows merge trains and required approvals. Verify: each result recorded in design.md.
+- [ ] 2.4 In a throwaway branch of the real repository, import the catalog as it is, and give each ADR one verdict: holds, lies, blocks or missing. Run every shipped check in its pipeline, ADR-0006 and ADR-0015 included, for `origin/HEAD` in a shallow clone. Verify: a table of verdicts in design.md, without the repository's name; a verdict that contradicts the specs updates them before section 3.
+
+## 3. Vendor in the checks
+
+- [ ] 3.1 Add tests for each scenario of "Checks on a GitLab forge". Verify: `npm test` shows them failing.
+- [ ] 3.2 Read the vendor with the existing cross-ADR ruling reader, and branch on it in the ADR-0011 check, the ADR-0022 check and the wiring rows. Verify: `npm test` passes, the GitHub tests of section 1 unchanged, and coverage stays at or above `tests.coverage_target`.
+- [ ] 3.3 In `adr/.mdschema.yml`, add `traits.forge.vendor` (`github`, `gitlab`, optional) and `gitlab-issues` to `traits.tracking.tool`. Verify: a test refuses `forge.vendor: gitea`, and accepts an ADR-0011 without the key.
+
+## 4. ADR text
+
+- [ ] 4.1 `adr/ADR-0011-forge-and-ci.md`: `forge.vendor`, the GitLab rules with their measurements, the how-to-rule and its example, the alternatives, `revision: 6` and its entry. Verify: the revision 6 scenarios of the spec hold, and `npm test` passes.
+- [ ] 4.2 `adr/ADR-0022-review-and-merge.md`: the GitLab settings, the `glab` denies for the three hosts, `revision: 4` and its entry. Verify: the "ADR-0022 on GitLab" scenarios hold.
+- [ ] 4.3 `adr/ADR-0026-agent-identity.md`: the GitLab recommendation, its reason and its three rules, `revision: 2` and its entry. Verify: the "ADR-0026 on GitLab" scenarios hold.
+- [ ] 4.4 `adr/ADR-0014-work-tracking.md`: `gitlab-issues` and the reference form, `revision: 2` and its entry. Verify: the "GitLab issues accepted" scenario holds.
+- [ ] 4.5 In `adr/ADR-0018`, `ADR-0021` and `ADR-0024`, and in `adr/ADR-0012` for `release-please`, say in one line of the how-to-rule block that the row is not measured on GitLab. Verify: `git diff` touches no `revision:` line there.
+
+## 5. Wrap-up
+
+- [ ] 5.1 Run `openspec validate add-gitlab-forge --strict` and `npm test`. Verify: both exit `0`.
+- [ ] 5.2 After the release, run `npx ontrack apply` here, then `npx ontrack check`. Verify: no ADR fails and this repository adds no `forge.vendor`.
+- [ ] 5.3 On 2026-12-30, read whether a GitLab repository has imported the catalog with `forge.vendor: gitlab`. Verify: the answer is recorded in the served issue, with a change that removes the key if it is no.
