@@ -1,6 +1,6 @@
 {
   "name": "@trivoallan/ontrack-engineering",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "description": "Engineering conventions your repositories import as ADRs: commits, branching, delivery, supply chain, coding agents. Checked in CI.",
   "license": "MIT-0",
   "keywords": [
