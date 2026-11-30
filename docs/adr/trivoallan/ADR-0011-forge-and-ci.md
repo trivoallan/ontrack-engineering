@@ -3,15 +3,17 @@ adr: ADR-0011
 slug: forge-and-ci
 title: Forge and continuous integration
 status: accepted
-revision: 4
-date: 2026-11-17
+revision: 6
+date: 2026-11-30
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0011
 traits:
   forge:
+    vendor: github
     gate: blocking
     audit: zizmor
+    integration: up-to-date
 ---
 
 # Forge and continuous integration
@@ -22,10 +24,13 @@ Accepted
 
 ## Context
 
-governance assumes **GitHub** as the forge: pull requests, GitHub Actions
-workflows in `.github/workflows/`, secrets in repository or environment
-settings, and branch protection in rulesets. A repository on another forge
-rules this ADR `rejected` and names its forge in the reason.
+ontrack-engineering describes two forges, and `forge.vendor` says which one
+the repository is on. **GitHub** is the one its other ADRs speak of: pull
+requests, GitHub Actions workflows in `.github/workflows/`, secrets in
+repository or environment settings, and branch protection in rulesets.
+**GitLab** means self-managed Community Edition (CE): what it fixes there is
+below, and the paid tiers and gitlab.com are not covered. A repository on
+another forge rules this ADR `rejected` and names its forge in the reason.
 
 While the key is empty, an agent opening a pull request does not know
 whether a red pipeline **blocks the merge** or only **reports**. It either
@@ -39,11 +44,21 @@ real.
 
 **The workflows are code an agent writes, and nothing reads them.** The
 rules below are written for whoever writes a workflow. Measured on
-governance's own workflows with zizmor 1.32.0, five findings slipped past
+ontrack-engineering's own workflows with zizmor 1.32.0, five findings slipped past
 them, among them a template injection and write permissions granted to the
 whole workflow, while every action was correctly pinned. While
 `forge.audit` is empty, an agent does not know whether a tool will read
 what it wrote.
+
+**A green pull request is green against the base it ran on.** The
+pipeline tests a pull request merged with the default branch as it was
+when the run started. Two pull requests can each be green and leave the
+default branch red once both have merged, because neither ran on top of
+the other. GitHub lets a pull request merge without being up to date, so
+nothing tests what lands. This is common when several agent sessions open
+pull requests in parallel. While `forge.integration` is empty, an agent
+does not know whether to bring its branch up to date before saying it is
+green, or whether anything guards the default branch at all.
 
 What a pipeline runs on which branch follows from other ADRs: the branching
 model ([ADR-0009](ADR-0009-branching.md)), the delivery
@@ -52,20 +67,38 @@ model ([ADR-0009](ADR-0009-branching.md)), the delivery
 
 ## Decision
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
+| `forge.vendor` | the forge the repository is on | an agent on GitLab that reads `gh` and rulesets here looks for settings that do not exist. An absent key reads as `github` |
 | `forge.gate` | `blocking` | a check that prevents nothing is not a check, it is a report. Make it real with a ruleset that requires the pipeline's checks on the default branch |
 | `forge.audit` | `zizmor` | it reads workflows for what this ADR's rules forbid: a movable action reference, `pull_request_target`, a template expanded into `run:`, permissions wider than a job needs. actionlint checks that a workflow parses, not that it is safe |
+| `forge.integration` | `queue` when an organization owns the repository, `up-to-date` otherwise | either one makes the default branch hold exactly what a pipeline ran on. A queue does it without asking anyone to update a branch. GitHub offers merge queues only to public repositories owned by an organization, and to private ones on GitHub Enterprise Cloud, so a repository owned by a user rules `up-to-date` |
 
 `none` is how a repository says it has no pipeline at all: keep `traits:`
-and write `none`. `rejected` has one use only, a forge other than GitHub.
+and write `none`. `rejected` has one use only, a forge other than GitHub and
+self-managed GitLab CE.
 
 Who reviews a change to this repository, and who merges it, is
-[ADR-0022](ADR-0022-review-and-merge.md)'s question: `review.by`.
+[ADR-0022](ADR-0022-review-and-merge.md)'s convention: `review.by`.
 
-**What governance fixes, whatever you rule.** Five rules apply to every
+`forge.integration` says what is tested before a pull request lands on
+the default branch:
+
+- `queue`: a merge queue tests each pull request on top of the ones ahead
+  of it, and merges it only when that run is green;
+- `up-to-date`: a pull request must contain the tip of the default branch
+  before it merges, so its own run is the one that counts;
+- `none`: nothing beyond the pull request's own run.
+
+`queue` and `up-to-date` require `forge.gate: blocking`: without a
+required check, there is nothing to integrate. `up-to-date` costs a new
+run of every open pull request each time one merges, and that cost grows
+with the number of pull requests open in parallel. A queue avoids it,
+which is why it is recommended wherever GitHub offers one.
+
+**What ontrack-engineering fixes, whatever you rule.** Five rules apply to every
 workflow job, not only to deployment:
 
 1. **Deploy only from the default branch.** A pushed feature branch deploys
@@ -85,7 +118,7 @@ workflow job, not only to deployment:
    `pull_request_target` checking out the fork's head. Secret-free CI still
    runs on pull requests from forks: what stops is the secret, not the test.
 
-**What governance fixes when you rule `forge.audit: zizmor`:**
+**What ontrack-engineering fixes when you rule `forge.audit: zizmor`:**
 
 1. **A job runs zizmor on every pull request**, through
    `zizmorcore/zizmor-action` pinned by SHA (rule 3). In CI it also runs
@@ -100,8 +133,77 @@ workflow job, not only to deployment:
 3. **Every action is pinned by hash**, GitHub's own (`actions/*`)
    included. zizmor's default policy already requires it.
 
+**What ontrack-engineering fixes for each `forge.integration`:**
+
+- With `queue`:
+  1. **Every workflow that reports a check the default branch requires
+     also runs on `merge_group`**, and so does every workflow that uploads
+     code scanning results. A required check that never runs in the queue
+     blocks every merge.
+  2. **The default branch's ruleset holds a `merge_queue` rule** whose
+     `merge_method` follows [ADR-0009](ADR-0009-branching.md)'s
+     `branching.merge`: `squash` gives `SQUASH`, `merge-commit` gives
+     `MERGE`, and `rebase` gives `REBASE`. Its `grouping_strategy` is
+     `ALLGREEN`. With `HEADGREEN`, a pull request whose own checks fail
+     lands when the last one of its group passes, and `blocking` no longer
+     holds.
+  3. **The other parameters of the rule stay at GitHub's defaults.** These
+     are the group sizes, the concurrency and the timeouts. A repository
+     that changes them says so in its own ADR.
+  4. **`gh pr merge` adds a pull request to the queue.** ADR-0022's
+     `review.by` governs adding a pull request to the queue exactly as it
+     governs merging one: with `maintainer`, the agent does not do it.
+- With `up-to-date`:
+  1. **The default branch's required status checks are strict**
+     (`strict_required_status_checks_policy: true`).
+  2. **The agent may bring its own pull request's branch up to date.**
+     That is a push, not a merge. It then says when the checks are green
+     again, as ADR-0022 rule 1 asks.
+- With `none`, **a workflow runs on pushes to the default branch**. It
+  does not stop the default branch from breaking, but it shows the
+  breakage. With `forge.gate: none` there is no pipeline, and nothing to
+  run.
+
+What GitHub does not document: what the `code_scanning` rule evaluates
+inside a queue. Code scanning's own documentation asks for the
+`merge_group` trigger, which rule 1 for `queue` gives. ontrack-engineering
+has not observed the rule's behaviour in a queue.
+
+**What ontrack-engineering fixes with `forge.vendor: gitlab`.** The five rules
+above hold. Read merge request for pull request, a job of `.gitlab-ci.yml`
+for a workflow job, and protected branch for ruleset. Where this ADR says
+GitHub, this section replaces it. Measured on a disposable GitLab CE 19.6.2
+on 2026-11-30, through its API and `git push`, not through its web interface:
+
+1. **`blocking` is two settings**, in the project's merge checks: "Pipelines
+   must succeed" on, and "Skipped pipelines are considered successful" off.
+   A red pipeline, a skipped one, and a merge request that deletes
+   `.gitlab-ci.yml` are then refused, to a Maintainer too. With the second
+   setting on, a `[skip ci]` commit is enough to make it mergeable.
+2. **`up-to-date` is the fast-forward or semi-linear merge method**, with
+   automatic rebase before merge **off**. Either method refuses a branch
+   behind its target. With automatic rebase on, the merge goes through and
+   no new pipeline runs: the default branch holds what nothing tested.
+3. **`queue` is not available**: merge trains are a paid feature, and the
+   API of CE answers `404` for them.
+4. **`forge.audit: zizmor` is not available**: zizmor reads GitHub Actions
+   workflows. Write another tool, or `none`.
+5. **Deploy variables are protected.** An agent that pushes a branch runs
+   jobs on it. A job on an unprotected branch receives the variables that
+   are not protected, and does not receive the others.
+
+Rule 3 pins an image by digest, and whatever `.gitlab-ci.yml` includes from
+another project by commit SHA. **Not measured:** these settings
+on any other instance, a group or an instance rule above the project, what a
+merge request from a fork receives (rule 5 stays with review), and merge
+methods other than these two.
+
+A job has **no `origin/HEAD`, and no `origin/main` either**: its checkout
+holds only the branch under test. A check that compares with the default
+branch (ADR-0006, ADR-0015) fetches it first, as ADR-0015 shows.
+
 **Secrets are named, never given.** An agent produces the list of secret
-*names* a workflow needs; a person sets the values on GitHub. A token, a
+*names* a workflow needs; a person sets the values on the forge. A token, a
 password or a kubeconfig never goes into a change, a commit or a reply to
 the agent.
 
@@ -109,6 +211,9 @@ the agent.
 silent bypass is not a departure.
 
 **Which jobs exist follows from other ADRs, not from the agent's judgement.**
+With `forge.integration: queue`, the `test`, `scan` and `audit` stages
+also run on `merge_group`. A merge group runs on a temporary branch, not
+on the default branch, so rule 1 keeps it from deploying.
 
 | Stage | Exists when | Its form comes from |
 | --- | --- | --- |
@@ -122,7 +227,7 @@ silent bypass is not a departure.
 | `deploy` | `deployment.manifests` is a relative path; one job per entry of `delivery.environments`, in order, each with its own trigger | the manifests in that path |
 | propose elsewhere | `deployment.manifests` is a URL; this replaces `deploy` | that address |
 
-An absent stage is a full answer: an agent that adds a job in these cases
+An absent stage is a full ruling: an agent that adds a job in these cases
 has invented one. A command named only in an agent instructions file does
 not create a stage. If `deployment.manifests` is neither a relative path to
 an existing directory nor a URL with a scheme, the agent asks and writes
@@ -130,7 +235,7 @@ nothing. The table never writes a job's content.
 
 **Ask before writing, once.** None of the following follows from a trait:
 the names of the registry and cluster credentials, the namespace or the
-platform's service declaration, the apply tool (governance prescribes
+platform's service declaration, the apply tool (ontrack-engineering prescribes
 none), who reviews a change proposed elsewhere, and the service URL. The
 order is: rule ADR-0012, collect these, then write.
 
@@ -158,6 +263,14 @@ Revision 4, ruled on 2026-11-17: `forge.review` is removed from this file.
 Who reviews is ruled in [ADR-0022](ADR-0022-review-and-merge.md), as
 `review.by`.
 
+Revisions 5 and 6, ruled on 2026-11-30. `forge.vendor: github`.
+`forge.integration: up-to-date` adopted as recommended for a repository
+owned by a user. #168 and #169 changed the same file and were merged one
+after the other, and no pipeline ran on the two together before the second
+landed. The ruleset's required checks are not strict on that date: a person
+sets `strict_required_status_checks_policy: true` on GitHub, from
+`.github/rulesets/main.json`, and until then this value is an intention.
+
 ## Consequences
 
 ### Positive
@@ -175,11 +288,13 @@ Who reviews is ruled in [ADR-0022](ADR-0022-review-and-merge.md), as
   or silenced inline.
 - Pinning actions by SHA makes updates a deliberate chore unless ADR-0018's
   tool proposes them.
+- Each merge puts the other open pull requests behind `main`: each is
+  updated, and runs its pipeline again, before it merges.
 
 ### Neutral
 
-- The ruleset is a GitHub setting, outside the repository, and nothing here
-  checks it.
+- The ruleset is a GitHub setting, outside the repository. This ADR's check
+  reads it in GitHub Actions only, and no workflow here runs that check.
 
 ## Alternatives Considered
 
@@ -198,6 +313,25 @@ that is reported gets ignored.
 No pipeline; review is the only control. Tenable for a repository with no
 executable code.
 
+### `forge.integration: queue`
+
+The default branch holds only what a pipeline ran on, and nobody updates
+a branch by hand. Recommended wherever GitHub offers it. The cost is a
+`merge_group` trigger on every required workflow, and a queue that waits
+for its runs before it merges.
+
+### `forge.integration: up-to-date`
+
+The same guarantee, available to every repository. Each merge makes every
+other open pull request out of date, so with N pull requests in parallel,
+landing all of them costs on the order of N² runs instead of N.
+
+### `forge.integration: none`
+
+The cheapest option, and the default branch can turn red with no pull
+request at fault. Tenable when pull requests rarely overlap. The push
+workflow at least shows when it happens.
+
 ### `forge.audit: none`
 
 Nothing reads the workflows but review. Tenable when no workflow exists,
@@ -212,7 +346,7 @@ before pushing.
 
 ### CodeQL's `actions` language
 
-GitHub's code scanning analyses workflows too. Measured on governance's
+GitHub's code scanning analyses workflows too. Measured on ontrack-engineering's
 workflows on 2026-11-15, its 17 queries reported nothing where zizmor found
 five issues.
 
@@ -226,20 +360,28 @@ the check still passes, which is the silent bypass the rules above forbid.
 Rule `rejected` and name the forge. The five rules then no longer apply
 from here; copy those you keep into your own ADR.
 
+### GitLab as a forge to reject
+
+What this ADR asked of a GitLab repository until revision 5. It lost the five
+rules, which hold on any forge, and left an agent unable to know whether a
+red pipeline blocks the merge.
+
 ## References
 
 - Suggested skills: `setup` from `actionlint@melodic-software`, to install and wire actionlint.
-- Adapted from surdesrails [SDR-0010](https://github.com/trivoallan/surdesrails/blob/main/resources/docs/adr/SDR-0010-forge-and-ci.md), revision 2 (GitHub only: `forge.vendor` and the sections for the other forge dropped; the `image` stage follows `delivery.target` instead of `hosting.offer`).
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how governance ADRs are ruled on.
+- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [actionlint](https://github.com/rhysd/actionlint) and [act](https://github.com/nektos/act).
+- GitHub: [managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue), [rules for rulesets](https://docs.github.com/en/rest/repos/rules), [code scanning and `merge_group`](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning). Read on 2026-11-21.
 - zizmor: [audits](https://docs.zizmor.sh/audits/), [usage and ignores](https://docs.zizmor.sh/usage/), [configuration](https://docs.zizmor.sh/configuration/), [zizmorcore/zizmor-action](https://github.com/zizmorcore/zizmor-action). Measured with zizmor 1.32.0 on 2026-11-15.
 
 **The key.**
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
+| `forge.vendor` | the forge the repository is on | `github`, `gitlab` (self-managed CE); absent reads as `github` |
 | `forge.gate` | what a red pipeline prevents | `blocking` (nothing merges on red), `informative` (it reports, review decides), `none` (no pipeline) |
 | `forge.audit` | what reads the workflows for what the rules forbid | `zizmor`, another named tool, or `none` |
+| `forge.integration` | what is tested before a pull request lands on the default branch | `queue` (a merge queue), `up-to-date` (the branch must contain the default branch's tip), `none` (the pull request's own run only) |
 
 **Testing a workflow before pushing**, in three steps, cheapest first. Install
 `actionlint` and `act` as standalone binaries from their GitHub releases,
@@ -252,7 +394,7 @@ checked against the checksum file each project publishes, in
 | 2. the predicted jobs are there | `act -l` (needs no Docker daemon) | at least the jobs the stage table predicts, and none it excludes |
 | 3. they run | `act -P ubuntu-latest=catthehacker/ubuntu:act-latest --env-file /dev/null --secret-file /dev/null --var-file /dev/null` | lint, test and build green; deploy red, since it runs against nothing |
 
-Notes on `act`, measured in surdesrails on 2026-09-20:
+Notes on `act`, measured on 2026-09-20:
 
 - **Always pass `-P`.** Otherwise `act` asks which image to use, and a
   non-interactive run fails with a bare `level=fatal msg=EOF`.
@@ -297,13 +439,16 @@ then check that each hit is bound to the default branch through `on:` and
   elsewhere, environment protections and rulesets.
 - A job that publishes Pages, for example, is a false positive.
 
-**An empty key is not an answer**: both are required. The value is
+**An empty key is not a value**: every key written is required, and only
+`forge.vendor` may be absent. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
 
-**Revisions.** What changed in the question at each revision, and what
-a repository that already ruled must re-answer.
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
 
-- Revision 2: a new key, `forge.audit` (`zizmor`, another tool or `none`, recommended `zizmor`), three rules for `zizmor`, and an `audit` stage. Answer `forge.audit`; nothing else to re-answer.
-- Revision 3: a new key, `forge.review` (`peer`, `author` or `agent`, recommended `peer`), which says who can accept a change, and what `author` leaves beside each value of `forge.gate`. Answer `forge.review`; nothing else to re-answer.
-- Revision 4: `forge.review` moves to [ADR-0022](ADR-0022-review-and-merge.md) as `review.by`, with what it leaves beside each value of `forge.gate`. Answer `review.by` there, then delete `forge.review` from this file: the check fails while it remains.
+- Revision 2: a new key, `forge.audit` (`zizmor`, another tool or `none`, recommended `zizmor`), three rules for `zizmor`, and an `audit` stage. Rule on `forge.audit`; nothing else to rule on again.
+- Revision 3: a new key, `forge.review` (`peer`, `author` or `agent`, recommended `peer`), which says who can accept a change, and what `author` leaves beside each value of `forge.gate`. Rule on `forge.review`; nothing else to rule on again.
+- Revision 4: `forge.review` moves to [ADR-0022](ADR-0022-review-and-merge.md) as `review.by`, with what it leaves beside each value of `forge.gate`. Rule on `review.by` there, then delete `forge.review` from this file: the check fails while it remains.
+- Revision 5: a new key, `forge.integration` (`queue`, `up-to-date` or `none`; recommended `queue` when an organization owns the repository, `up-to-date` otherwise), and what each value fixes. Rule on `forge.integration`; nothing else to rule on again.
+- Revision 6: a new key, `forge.vendor` (`github` or `gitlab`), and what each value of the other keys means on self-managed GitLab CE. An absent key reads as `github`: a repository on GitHub has nothing to rule on. A repository that ruled this ADR `rejected` because its forge is GitLab may rule it again, with `forge.vendor: gitlab`.

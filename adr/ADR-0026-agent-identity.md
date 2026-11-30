@@ -3,7 +3,7 @@ adr: ADR-0026
 slug: agent-identity
 title: Agent identity
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -68,15 +68,15 @@ proposes.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `agent.identity` | `maintainer` | for one person, a second identity, a token kept apart and an approval on every agent pull request cost more to set up and keep than the deny entries ADR-0022 already asks for |
+| `agent.identity` | `maintainer` on GitHub, `own` on GitLab (below) | on GitHub, for one person, a second identity, a token kept apart and an approval on every agent pull request cost more to set up and keep than the deny entries ADR-0022 already asks for |
 
-`own` is the stronger value. It is worth its setup when **the history must
+On GitHub, `own` is the stronger value. It is worth its setup when **the history must
 tell the agent from the person** (an audit, a repository others depend on),
 or when **the person's review must be an approval GitHub enforces** rather
 than a merge the agent host holds the agent back from. Rule `own` for
 either reason, and say which.
 
-**What ontrack-engineering fixes when you rule `own`:**
+**What ontrack-engineering fixes when you rule `own`, on GitHub:**
 
 1. **The agent acts under its own GitHub identity**, a GitHub App or a
    machine account. Its commits, pushes, pull requests and comments are
@@ -156,6 +156,40 @@ as above, and hand it the agent's token.
 the agent where the maintainer's credentials do not exist, as above, and
 hand it the agent's token.
 
+**With [ADR-0011](ADR-0011-forge-and-ci.md)'s `forge.vendor: gitlab`, the
+recommendation is `own`, with ADR-0022 `review.by: maintainer` and
+`review.approvals: 0`.** On GitHub, an agent with the write role can merge,
+so a required approval is what stops it. Self-managed GitLab CE requires no
+approval: **the role is the only thing that refuses the agent's merge**.
+Measured on GitLab CE 19.6.2 on 2026-11-30, a token with the Developer role is
+refused the merge where only Maintainers may merge, and a Maintainer's token
+is not. With `agent.identity: maintainer`, the agent holds a Maintainer's
+credentials, and nothing on the forge keeps it from merging.
+
+With `own` on GitLab, these rules replace the four above, rule 4 aside:
+
+1. **The agent acts under a project access token with the Developer role**,
+   never Maintainer. It can push its branches, open and rebase its merge
+   requests. It can also approve its own merge request, which proves nothing
+   there.
+2. **The maintainer's credentials are out of the agent's reach**: their
+   token, their `glab` session and their SSH key. Without this the role
+   protects nothing. What follows on each agent host above holds, with
+   `glab`'s configuration directory beside `~/.ssh`: for glab 1.86.0 on
+   macOS, `~/Library/Application Support/glab-cli`.
+3. **The agent merges nothing.** It says its merge request is green, and a
+   Maintainer merges: that merge is the review.
+
+Set the default branch as ADR-0022 says. A Maintainer can change its
+protection and an instance administrator can do anything: neither is held
+by these rules. **Try it on your instance before you rely on it**: in a
+project made for that, with the agent's token, try to merge a green merge
+request, push to the default branch, and change its protection. All three
+are refused, and a Maintainer then merges the same merge request. If one
+goes through, the role does not hold there: rule ADR-0026 without it, and
+say so. **Not measured:** any instance but a disposable one, group access
+tokens, service accounts, deploy keys, and the web interface.
+
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays.
 
@@ -187,7 +221,7 @@ adr: ADR-0026
 slug: agent-identity
 title: Agent identity
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-15
 authors: [Your Name]
 supersedes: []
@@ -197,14 +231,16 @@ traits:
 ---
 ```
 
-If you rule `own`, rule ADR-0022 `review.by: peer` with
-`review.approvals: 1` in the same commit.
+If you rule `own` on GitHub, rule ADR-0022 `review.by: peer` with
+`review.approvals: 1` in the same commit. On GitLab, rule it
+`review.by: maintainer` with `review.approvals: 0`.
 
 **There is no check of its own.** The identity and the token's isolation
 live on GitHub and on the maintainer's machine, not in a tracked file.
 ADR-0022's check already reads, in CI, the approvals the ruleset requires;
 it cannot see the bypass list, so the admin role's place in it is not
-verified either.
+verified either. On GitLab, it reads no setting at all: the token's role and
+the branch's protection are not verified.
 
 The Alternatives Considered below were weighed by ontrack-engineering without
 knowing your context. Weighing them against yours is still to do, and it is
@@ -216,8 +252,9 @@ what makes a decision different from an accepted default.
 
 - An agent knows which credentials it is meant to use.
 - With `own`, the history tells the agent's work from the maintainer's.
-- With `own`, GitHub refuses the agent's merge until the maintainer has
-  approved its latest push, whatever the agent host allows.
+- With `own`, the forge refuses the agent's merge, whatever the agent host
+  allows: GitHub until the maintainer has approved its latest push, GitLab
+  always, by its role.
 
 ### Negative
 
@@ -277,8 +314,13 @@ maintainers, as ADR-0022 says.
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `agent.identity` | under whose GitHub identity the agent commits, pushes and opens pull requests | `maintainer`, `own` (then ADR-0022 `review.by: peer`) |
+| `agent.identity` | under whose forge identity the agent commits, pushes and opens pull requests | `maintainer`, `own` (then ADR-0022 `review.by: peer` on GitHub, `maintainer` on GitLab) |
 
 **An empty key is not a value.** The value is written in this file and
 nowhere else; whoever needs it links here. See ADR-0001 for the check
 command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: with ADR-0011's `forge.vendor: gitlab`, the recommended value is `own` with ADR-0022 `review.by: maintainer`, and its rules are the three above. A repository on GitHub has nothing to rule on. A repository on GitLab that ruled `maintainer` rules again, or keeps it and says that nothing on the forge keeps the agent from merging.
