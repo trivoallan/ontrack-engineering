@@ -1975,6 +1975,17 @@ test('ADR-0001: a flat local ADR is refused with the git mv, and stays put', () 
   assert.ok(existsSync(join(dir, 'docs/adr/ADR-0001-question-banks.md')));
 });
 
+test('ADR-0001: the commands printed for flat ADRs run as they are', () => {
+  for (const local of [{}, { 'docs/adr/local/ADR-0003-c.md': '---\nstatus: accepted\n---\n' }] as Files[]) {
+    const dir = wired({ adrs: {}, files: { ...adr1, ...local, 'docs/adr/ADR-0001-a.md': 'x\n', 'docs/adr/ADR-0002-b.md': 'x\n' } });
+    const r = runWith(dir, ['ADR-0001'], { PATH: barePath });
+    const commands = r.stdout.split('\n').filter((l) => l.startsWith('  ')).join('\n');
+    const sh = spawnSync('sh', ['-e', '-c', commands], { cwd: dir, encoding: 'utf8' });
+    assert.equal(sh.status, 0, sh.stderr);
+    for (const f of ['ADR-0001-a.md', 'ADR-0002-b.md']) assert.ok(existsSync(join(dir, 'docs/adr/local', f)), f);
+  }
+});
+
 test('ADR-0001: a flat ADR is refused whatever the format', () => {
   const dir = wired({
     adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' },

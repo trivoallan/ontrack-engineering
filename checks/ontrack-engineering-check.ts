@@ -1076,6 +1076,7 @@ function adrs(root: string, file: string): number {
     .filter((d) => d.isFile() && /^ADR-\d{4}-.*\.md$/.test(d.name)).map((d) => d.name);
   if (flat.length) {
     console.log(`ADR-0001: ${flat.length} ADR(s) directly in docs/adr/; the repository's own ADRs go in docs/adr/local/:`);
+    console.log('  mkdir -p docs/adr/local'); // git mv does not create it
     for (const f of flat) console.log(`  git mv docs/adr/${f} docs/adr/local/`);
     return 1;
   }
