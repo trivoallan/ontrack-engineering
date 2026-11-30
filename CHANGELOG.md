@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.9.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.2...v0.9.0) (2026-11-30)
+
+
+### Features
+
+* **adr:** say what ADR-0011, ADR-0022 and ADR-0026 mean on GitLab CE ([#177](https://github.com/trivoallan/ontrack-engineering/issues/177)) ([13bdd06](https://github.com/trivoallan/ontrack-engineering/commit/13bdd066c45765f99f33270598052393029608a6))
+* **checks:** read forge.vendor and say what is not read on GitLab ([#176](https://github.com/trivoallan/ontrack-engineering/issues/176)) ([b3eac93](https://github.com/trivoallan/ontrack-engineering/commit/b3eac9352cb75ee87a76fef2213a1c32d2ead921))
+
+## [0.8.2](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.1...v0.8.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **checks:** print the mkdir the ADR-0001 git mv needs ([#173](https://github.com/trivoallan/ontrack-engineering/issues/173)) ([852a604](https://github.com/trivoallan/ontrack-engineering/commit/852a604c368edea8b455d250c9ac59266e17ca68))
+
+## [0.8.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.8.0...v0.8.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **checks:** fail the secret scan when its base is missing ([#169](https://github.com/trivoallan/ontrack-engineering/issues/169)) ([53369fc](https://github.com/trivoallan/ontrack-engineering/commit/53369fcd9528855f77a9e1c4fbc8f3079f9a50cc))
+* **checks:** read the branch in GitLab CI and name GitHub Actions ([#168](https://github.com/trivoallan/ontrack-engineering/issues/168)) ([53a7a47](https://github.com/trivoallan/ontrack-engineering/commit/53a7a479ae9ceedc1707693d10590d76e20ed6ba))
+
+## [0.8.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.7.0...v0.8.0) (2026-11-29)
+
+
+### Features
+
+* **adr:** put a repository's own ADRs in docs/adr/local/ ([#164](https://github.com/trivoallan/ontrack-engineering/issues/164)) ([b603abc](https://github.com/trivoallan/ontrack-engineering/commit/b603abc60020a9ffa59c57821f063c70606a2a37))
+
 ## [0.7.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.6.0...v0.7.0) (2026-11-26)
 
 
