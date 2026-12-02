@@ -8,6 +8,9 @@ date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0028
+instructions:
+  - Write the term of the glossary at `writing.glossary`, never a form from the `avoid <language>` column of the language you are writing, in documentation, code comments, commit messages and pull requests.
+  - For a technical term the glossary lacks, follow `writing.loanwords`, and propose an entry in a pull request, which a person accepts.
 traits:
   writing:
     glossary:
