@@ -79,7 +79,7 @@ yet keeps its file with one line saying so, rather than disappearing:
 | `09-architecture-decisions.md` | Architecture Decisions |
 | `10-quality-requirements.md` | Quality Requirements |
 | `11-risks-and-technical-debt.md` | Risks and Technical Debt |
-| `12-glossary.md` | Glossary |
+| `12-glossary.md` | Glossary, a link to [ADR-0028](ADR-0028-writing.md)'s glossary when you rule it |
 
 **Section 9 does not repeat the ADRs.** It links to `docs/adr/`, where the
 decisions live; copying them would give two places to keep in step.

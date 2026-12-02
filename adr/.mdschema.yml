@@ -117,6 +117,9 @@ frontmatter:
     - { name: "traits.infrastructure.source", type: string, optional: true }
     - { name: "traits.infrastructure.state", type: string, optional: true }
     - { name: "traits.infrastructure.apply", enum: [manual, merge], optional: true }
+    # ADR-0028
+    - { name: "traits.writing.glossary", type: string, optional: true }
+    - { name: "traits.writing.loanwords", enum: [keep, translate], optional: true }
 structure:
   - heading:
       pattern: "^# .+"

@@ -27,11 +27,14 @@
   "type": "module",
   "files": [
     "adr/",
-    "dist/ontrack-engineering-check.js"
+    "dist/ontrack-engineering-check.js",
+    "dist/ontrack-engineering-glossary.js",
+    "dist/glossary.js"
   ],
   "bin": {
     "ontrack-engineering-check": "dist/ontrack-engineering-check.js",
-    "governance-check": "dist/ontrack-engineering-check.js"
+    "governance-check": "dist/ontrack-engineering-check.js",
+    "ontrack-engineering-glossary": "dist/ontrack-engineering-glossary.js"
   },
   "engines": {
     "node": ">=22.18"

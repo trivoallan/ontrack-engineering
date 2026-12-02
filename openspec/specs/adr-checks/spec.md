@@ -171,6 +171,7 @@ ontrack-engineering SHALL ship these rows. Workflows are the tracked files match
 | ADR-0024 | `code_scanning.tool = <any other value but none>` | contains all | one workflow holds the value, and `github/codeql-action/upload-sarif` or `actions/upload-artifact` (ADR-0024 rule 2: the SARIF goes to code scanning, or stays a job artifact where the plan does not allow the upload) |
 | ADR-0027 | `infrastructure.source = <relative path>` | path | a file under that path |
 | ADR-0027 | `infrastructure.tool = terraform` or `opentofu` | exists | a file named `.terraform.lock.hcl`, in any folder |
+| ADR-0028 | `writing.glossary = <relative path>` | exists | that file |
 
 The arc42 row looks under `docs/architecture/arc42/` whatever ADR-0008's
 `docs.root` says: the architecture document does not move with the user
@@ -182,7 +183,9 @@ no row. A `contains all` row passes only when a single file holds, for each
 of its lists, one of that list's strings. `code_scanning.fail_on` has no row: the threshold lives in the
 ruleset and the workflow, which the check does not read. `infrastructure.state`
 and `infrastructure.apply` have no row: the backend and whoever applies are
-outside the repository's tracked files.
+outside the repository's tracked files. `writing.glossary: none` and
+`writing.loanwords` have no row: the first names no file, the second rules
+what an agent writes, which no tracked file shows.
 
 When ADR-0011 rules `forge.vendor: gitlab`, the requirement "Checks on a
 GitLab forge" applies in place of what this one says of GitHub.
@@ -242,6 +245,10 @@ GitLab forge" applies in place of what this one says of GitHub.
 #### Scenario: Another provisioning tool
 - **WHEN** ADR-0027 has `infrastructure.tool: pulumi`
 - **THEN** the output says `infrastructure.tool` has nothing to check
+
+#### Scenario: Glossary tracked
+- **WHEN** ADR-0028 has `writing.glossary: docs/glossary.md` and the repository tracks that file
+- **THEN** the `writing.glossary` row passes and names it
 
 ### Requirement: Repository tools
 A check that runs a tool other than commitlint SHALL look the tool up by its
@@ -1203,3 +1210,73 @@ No line printed with `gitlab` SHALL say that a forge setting was found.
 #### Scenario: ADR-0011 rejected
 - **WHEN** ADR-0011 is `rejected`
 - **THEN** the checks read the vendor as `github`, and in GitLab CI the ADR-0022 check prints `ruleset not read outside GitHub Actions`
+
+### Requirement: ADR-0028 check
+`ontrack-engineering-check ADR-0028` SHALL apply its `writing.glossary`
+row and, unless the value is `none`, SHALL also verify the Vale wiring. One
+run SHALL report every fault.
+- It SHALL read the glossary and fail, naming the line, when the file holds no table, when the table has no `avoid` column or no language column, when a term is both a column value of one row and listed under `avoid`, or when a term is listed under `avoid` twice.
+- It SHALL compute the Vale rule the generator writes from that glossary and fail when `.vale/styles/Glossary/Avoid.yml` is not tracked or differs from it, saying to run `ontrack-engineering-glossary`.
+- It SHALL fail when `.vale.ini` is not tracked or does not name the `Glossary` style.
+- It SHALL fail when no workflow uses `vale-cli/vale-action` or `errata-ai/vale-action` with `fail_on_error: true` (the action passes on errors by default) or runs `vale` itself. When ADR-0011 rules `forge.vendor: gitlab`, it SHALL look for `vale` in `.gitlab-ci.yml` instead.
+- It SHALL print that commit messages and pull request bodies are not checked.
+
+The check SHALL NOT run Vale on the repository's prose: CI does. It MUST
+NOT create, modify or delete any file in the repository.
+
+#### Scenario: Ruled and wired
+- **WHEN** ADR-0028 has `glossary: docs/glossary.md`, and the repository tracks the glossary, the generated rule, a `.vale.ini` naming `Glossary`, and a workflow using `vale-cli/vale-action` with `fail_on_error: true`
+- **THEN** the check exits `0`, and says commit messages and pull request bodies are not checked
+
+#### Scenario: Rule out of date
+- **WHEN** an entry was added to the glossary and the generator was not run again
+- **THEN** the check exits non-zero and says to run `ontrack-engineering-glossary`
+
+#### Scenario: Vale not in CI
+- **WHEN** the glossary and the generated rule are tracked but no workflow runs Vale
+- **THEN** the check exits non-zero
+
+#### Scenario: Vale action that does not fail
+- **WHEN** the only workflow running Vale uses `vale-cli/vale-action` without `fail_on_error: true`
+- **THEN** the check exits non-zero
+
+#### Scenario: Contradictory glossary
+- **WHEN** one row has `gate` in its `english` column and another lists `gate` under `avoid`
+- **THEN** the check exits non-zero and names both lines
+
+#### Scenario: No glossary
+- **WHEN** ADR-0028 has `writing.glossary: none`
+- **THEN** the check exits `0` and says `writing.glossary` has nothing to check
+
+#### Scenario: Several faults in one run
+- **WHEN** the rule is out of date and `.vale.ini` is not tracked
+- **THEN** the check exits non-zero and its output holds both faults
+
+### Requirement: Glossary generator
+The package SHALL ship `ontrack-engineering-glossary <glossary path>`,
+which reads the glossary at the path given (the value ADR-0028 rules in
+`writing.glossary`) and writes
+`.vale/styles/Glossary/Avoid.yml`: a Vale `substitution` rule, level
+`error`, case-insensitive, mapping each term, escaped since Vale reads
+swap keys as regular expressions, of an `avoid` cell to the
+row's distinct language values joined with ` or `. Its output SHALL depend
+only on the glossary's content, so that running it twice writes the same
+bytes. It SHALL refuse the glossary faults the ADR-0028 check refuses, and
+write nothing then. It SHALL be shipped as JavaScript under the same terms
+as `ontrack-engineering-check`.
+
+#### Scenario: A term kept in English
+- **WHEN** a row has `gate` in its `english` and `french` columns and `porte, contrôle` under `avoid`
+- **THEN** the rule maps `porte` and `contrôle` to `gate`
+
+#### Scenario: A term translated
+- **WHEN** a row has `container` in `english`, `conteneur` in `french`, and `containeur` under `avoid`
+- **THEN** the rule maps `containeur` to `container or conteneur`
+
+#### Scenario: Stable output
+- **WHEN** the generator runs twice on the same glossary
+- **THEN** both runs write the same bytes
+
+#### Scenario: Faulty glossary
+- **WHEN** the glossary has no `avoid` column
+- **THEN** the generator exits non-zero and writes no file

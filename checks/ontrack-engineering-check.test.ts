@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { privateKey, keyLine, onPath, barePath } from './test-helpers.ts';
+import { parseGlossary, renderRule } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'ontrack-engineering-check.ts');
@@ -89,9 +90,11 @@ test('installed, only the namespace of its alias is read', () => {
 // script until the change that removes it, so imported `check:` lines keep working.
 test('both command names ship the one compiled script', () => {
   const { bin, files } = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { bin: Record<string, string>; files: string[] };
-  assert.deepEqual(Object.keys(bin).sort(), ['governance-check', 'ontrack-engineering-check']);
+  assert.deepEqual(Object.keys(bin).sort(), ['governance-check', 'ontrack-engineering-check', 'ontrack-engineering-glossary']);
   assert.equal(bin['governance-check'], bin['ontrack-engineering-check']);
   assert.ok(files.includes(bin['ontrack-engineering-check']));
+  // ADR-0028's generator ships beside the check, with the module both import.
+  assert.ok(files.includes(bin['ontrack-engineering-glossary']) && files.includes('dist/glossary.js'));
 });
 
 test('no check for that ADR', () => {
@@ -2256,4 +2259,86 @@ test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
   assert.match(text, /tool: gitlab-issues/);
   const r = runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0014-work-tracking.md': text } }), ['ADR-0001'], { PATH: barePath });
   assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+// ADR-0028: the glossary row, the generated rule in sync, .vale.ini, Vale in CI.
+const writing = (glossary = 'docs/glossary.md') =>
+  ({ 'ADR-0028-writing.md': `  writing:\n    glossary: ${glossary}\n    loanwords: keep` });
+const GLOSSARY = '| english | french | avoid | definition |\n| --- | --- | --- | --- |\n| merge request | merge request | requête de fusion | |\n';
+const vale = (glossary = GLOSSARY) => ({
+  'docs/glossary.md': glossary,
+  '.vale/styles/Glossary/Avoid.yml': renderRule(parseGlossary(glossary).swaps, 'docs/glossary.md'),
+  '.vale.ini': 'StylesPath = .vale/styles\nMinAlertLevel = error\n\n[*.{md,mdx}]\nBasedOnStyles = Glossary\n',
+  '.github/workflows/docs.yml': 'jobs:\n  vale:\n    steps:\n      - uses: vale-cli/vale-action@abc # v3\n        with:\n          fail_on_error: true\n',
+});
+
+test('ADR-0028: ruled and wired', () => {
+  const r = run(wired({ adrs: writing(), files: vale() }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /writing\.glossary is docs\/glossary\.md, found docs\/glossary\.md/);
+  assert.match(r.stdout, /writing\.loanwords is keep, nothing to check/);
+  assert.match(r.stdout, /ADR-0028: \.vale\/styles\/Glossary\/Avoid\.yml matches docs\/glossary\.md/);
+  assert.match(r.stdout, /ADR-0028: \.github\/workflows\/docs\.yml runs Vale/);
+  assert.match(r.stdout, /commit messages and pull request bodies are not checked/);
+});
+
+test('ADR-0028: rule out of date', () => {
+  const files = { ...vale(), 'docs/glossary.md': `${GLOSSARY}| fork | fork | bifurcation | |\n` };
+  const r = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /differs from docs\/glossary\.md: run `npx --no-install ontrack-engineering-glossary docs\/glossary\.md`/);
+});
+
+test('ADR-0028: rule not tracked', () => {
+  const { '.vale/styles/Glossary/Avoid.yml': _, ...files } = vale();
+  const r = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /\.vale\/styles\/Glossary\/Avoid\.yml is not tracked/);
+});
+
+test('ADR-0028: Vale not in CI, or not failing', () => {
+  const { '.github/workflows/docs.yml': _, ...files } = vale();
+  const none = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  assert.notEqual(none.status, 0);
+  assert.match(none.stderr, /no workflow runs Vale so that it fails/);
+  const soft = run(wired({ adrs: writing(), files: { ...files, '.github/workflows/docs.yml': 'steps:\n  - uses: vale-cli/vale-action@abc\n' } }), 'ADR-0028');
+  assert.notEqual(soft.status, 0);
+  const cli = run(wired({ adrs: writing(), files: { ...files, '.github/workflows/docs.yml': 'steps:\n  - run: vale docs/\n' } }), 'ADR-0028');
+  assert.equal(cli.status, 0, cli.stderr);
+});
+
+test('ADR-0028: GitLab looks in .gitlab-ci.yml', () => {
+  const { '.github/workflows/docs.yml': _, ...files } = vale();
+  const adrs = { ...writing(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab' };
+  const r = run(wired({ adrs, files: { ...files, '.gitlab-ci.yml': 'vale:\n  script:\n    - vale docs/\n' } }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\.gitlab-ci\.yml runs Vale/);
+});
+
+test('ADR-0028: contradictory glossary', () => {
+  const glossary = '| english | avoid |\n| --- | --- |\n| gate | |\n| door | gate |\n';
+  const r = run(wired({ adrs: writing(), files: vale(glossary) }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /docs\/glossary\.md: line 4: `gate` is listed under avoid, but line 3 uses it/);
+});
+
+test('ADR-0028: no glossary', () => {
+  const r = run(wired({ adrs: writing('none') }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /writing\.glossary is none, nothing to check/);
+});
+
+test('ADR-0028: several faults in one run', () => {
+  const { '.vale.ini': _, ...files } = vale();
+  const r = run(wired({ adrs: writing(), files: { ...files, 'docs/glossary.md': `${GLOSSARY}| fork | fork | bifurcation | |\n` } }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /differs from docs\/glossary\.md/);
+  assert.match(r.stderr, /\.vale\.ini is not tracked/);
+});
+
+test('ADR-0028: glossary not tracked', () => {
+  const { 'docs/glossary.md': _, ...files } = vale();
+  const r = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /writing\.glossary is docs\/glossary\.md, but no tracked file matches docs\/glossary\.md/);
 });
