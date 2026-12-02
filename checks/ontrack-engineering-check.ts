@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { parseGlossary, renderRule, RULE_PATH } from './glossary.ts';
 
 class CheckError extends Error {}
 
@@ -1272,6 +1273,46 @@ function infrastructure(root: string, file: string, opts: Options): number {
   return wired === 0 && !states.length ? 0 : 1;
 }
 
+// ADR-0028: the glossary row, then what a row cannot say: the generated Vale
+// rule matches the glossary, .vale.ini uses it, and CI runs Vale so that it fails.
+const WRITING_ROWS: Entry[] = [
+  { group: 'writing', key: 'glossary', row: (v) => (v === 'none' ? null : { exists: [[v]] }) },
+  // What an agent does with an unlisted term: no tracked file shows it.
+  { group: 'writing', key: 'loanwords', row: () => null },
+];
+// A `vale` command line, in a GitHub step (`run: vale …`) or a GitLab script (`- vale …`).
+const VALE_RUN = /^\s*(?:-\s+)?(?:run:\s*)?vale(?:\s|$)/m;
+const valeFails = (text: string) => VALE_RUN.test(text) || (text.includes('vale-action') && /fail_on_error:\s*["']?true/.test(text));
+
+function writing(root: string, file: string, opts: Options): number {
+  const wired = wiring('ADR-0028', WRITING_ROWS)(root, file, opts);
+  const glossary = readTraits(readFileSync(file, 'utf8'), 'writing')?.glossary;
+  if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired;
+  const files = tracked(root);
+  const faults: string[] = [];
+  const generate = `run \`npx --no-install ontrack-engineering-glossary ${glossary}\``;
+  if (files.includes(glossary)) {
+    const { swaps, errors } = parseGlossary(readFileSync(join(root, glossary), 'utf8'));
+    faults.push(...errors.map((e) => `${glossary}: ${e}`));
+    if (!errors.length) {
+      if (!files.includes(RULE_PATH)) faults.push(`${RULE_PATH} is not tracked: ${generate}, then commit it`);
+      else if (readFileSync(join(root, RULE_PATH), 'utf8') !== renderRule(swaps, glossary)) faults.push(`${RULE_PATH} differs from ${glossary}: ${generate}`);
+      else console.log(`ADR-0028: ${RULE_PATH} matches ${glossary}`);
+    }
+  }
+  if (!files.includes('.vale.ini')) faults.push('.vale.ini is not tracked');
+  else if (!/^BasedOnStyles\s*=.*\bGlossary\b/m.test(readFileSync(join(root, '.vale.ini'), 'utf8'))) faults.push('.vale.ini does not name the Glossary style in BasedOnStyles');
+  const gitlab = onGitLab(root);
+  const ci = matching(files, gitlab ? ['.gitlab-ci.yml'] : WORKFLOWS).find((f) => valeFails(readFileSync(join(root, f), 'utf8')));
+  if (ci) console.log(`ADR-0028: ${ci} runs Vale`);
+  else faults.push(gitlab
+    ? 'no .gitlab-ci.yml runs Vale so that it fails: add a job that runs `vale`'
+    : 'no workflow runs Vale so that it fails: use vale-cli/vale-action with `fail_on_error: true`, or run `vale`');
+  for (const f of faults) console.error(`ADR-0028: ${f}`);
+  console.log('ADR-0028: commit messages and pull request bodies are not checked');
+  return wired === 0 && !faults.length ? 0 : 1;
+}
+
 function docs(root: string, file: string, opts: Options): number {
   const wired = wiring('ADR-0008', DOCS_ROWS)(root, file, opts);
   return channels(root, file) && wired === 0 ? 0 : 1;
@@ -1332,6 +1373,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0022': review,
   'ADR-0008': docs,
   'ADR-0027': infrastructure,
+  'ADR-0028': writing,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,

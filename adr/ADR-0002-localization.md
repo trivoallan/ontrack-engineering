@@ -47,6 +47,8 @@ symbol by anyone who reads the code, including tools; a comment by whoever
 rereads a function in six months; a commit message by whoever walks the
 history in two years. "The same language everywhere" is a value, but it
 is one you choose, and `default` is where you say it.
+Which words to use within a language is
+[ADR-0028](ADR-0028-writing.md)'s.
 
 ## Decision
 

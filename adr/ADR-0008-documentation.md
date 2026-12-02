@@ -53,7 +53,8 @@ documentation only.
 
 **The classification is not decided here.** ontrack-engineering requires
 [Diátaxis](https://diataxis.fr/) (tutorial, how-to guide, explanation,
-reference) and the Google developer documentation style for prose. What is
+reference) and the Google developer documentation style for prose. Which words to use
+is [ADR-0028](ADR-0028-writing.md)'s. What is
 yours is the **tooling**, the **location** and the **audience**.
 
 ## Decision
