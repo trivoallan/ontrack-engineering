@@ -154,6 +154,10 @@ traits:
 
    [*.{md,mdx}]
    BasedOnStyles = Glossary
+
+   # The glossary lists the terms to avoid: Avoid would flag every one.
+   [docs/glossary.md]
+   Glossary.Avoid = NO
    ```
 
 3. Run Vale in a workflow. The action passes on errors unless told
