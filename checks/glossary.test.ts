@@ -96,7 +96,7 @@ test('generator: writes every style', () => {
   assert.equal(r.status, 0, r.stderr);
   for (const [path, content] of renderFiles(parseGlossary(table('| gate | gate | porte | |')), 'glossary.md')) {
     assert.equal(readFileSync(join(d, path), 'utf8'), content);
-    assert.match(r.stdout, new RegExp(`wrote ${path.replace(/\./g, '\\.')}`));
+    assert.match(r.stdout, new RegExp(`wrote ${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   }
 });
 
