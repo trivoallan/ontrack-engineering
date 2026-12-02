@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.9.1...v0.10.0) (2026-12-02)
+
+
+### Features
+
+* **adr:** add ADR-0028 Writing, a glossary checked by Vale ([#196](https://github.com/trivoallan/ontrack-engineering/issues/196)) ([0168518](https://github.com/trivoallan/ontrack-engineering/commit/01685189d09126e659091780e89ca963c321bb34))
+* **adr:** instructions for agents in ADR-0002 and ADR-0028 ([#202](https://github.com/trivoallan/ontrack-engineering/issues/202)) ([37b61d4](https://github.com/trivoallan/ontrack-engineering/commit/37b61d450ddba2fae958e6cb93e9c0a7bc5c5f07))
+* **adr:** one Vale style per language in ADR-0028, with French calques and typography ([#200](https://github.com/trivoallan/ontrack-engineering/issues/200)) ([457339b](https://github.com/trivoallan/ontrack-engineering/commit/457339b75d040b815ca1f713b31e3cdb7f3c7de4))
+
 ## [0.9.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.9.0...v0.9.1) (2026-11-30)
 
 
