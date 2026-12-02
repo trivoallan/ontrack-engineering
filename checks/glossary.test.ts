@@ -1,4 +1,4 @@
-// ADR-0028's glossary: the parser, the Vale rule it renders, and the generator.
+// ADR-0028's glossary: the parser, the Vale styles it renders, and the generator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -6,52 +6,72 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseGlossary, renderRule } from './glossary.ts';
+import { parseGlossary, renderFiles } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const generator = join(here, 'ontrack-engineering-glossary.ts');
 
 const table = (...rows: string[]) =>
-  ['# Glossary', '', '| english | french | avoid | definition |', '| --- | --- | --- | --- |', ...rows, ''].join('\n');
+  ['# Glossary', '', '| english | french | avoid french | definition |', '| --- | --- | --- | --- |', ...rows, ''].join('\n');
+const FR = '.vale/styles/GlossaryFrench/';
+const EN = '.vale/styles/GlossaryEnglish/';
 
 test('glossary: a term kept in English', () => {
-  const g = parseGlossary(table('| gate | gate | porte, contrôle | a required check |'));
+  const g = parseGlossary(table("| gate | gate | contrôle d'approbation | a required check |"));
   assert.deepEqual(g.errors, []);
-  assert.deepEqual(g.swaps, [['porte', 'gate'], ['contrôle', 'gate']]);
+  assert.deepEqual(g.swaps, { english: [], french: [["contrôle d'approbation", 'gate']] });
 });
 
-test('glossary: a term translated offers both values', () => {
-  const g = parseGlossary(table('| container | conteneur | containeur | |'));
-  assert.deepEqual(g.swaps, [['containeur', 'container or conteneur']]);
+test('glossary: a term translated', () => {
+  assert.deepEqual(parseGlossary(table('| container | conteneur | containeur | |')).swaps.french, [['containeur', 'conteneur']]);
 });
 
-test('glossary: a row with no avoid term swaps nothing', () => {
-  assert.deepEqual(parseGlossary(table('| commit | commit | | |')).swaps, []);
+test('glossary: a calque', () => {
+  const g = parseGlossary(table('| address an issue | résoudre un problème | adresser un problème | |'));
+  assert.deepEqual(g.swaps.french, [['adresser un problème', 'résoudre un problème']]);
 });
 
-test('glossary: no definition column is fine', () => {
-  const g = parseGlossary('| english | avoid |\n| --- | --- |\n| fork | bifurcation |\n');
+test('glossary: a form avoided in one language may be used in another', () => {
+  const g = parseGlossary(table('| library | bibliothèque | librairie | |', '| bookshop | librairie2 | library | |'));
   assert.deepEqual(g.errors, []);
-  assert.deepEqual(g.swaps, [['bifurcation', 'fork']]);
+  assert.deepEqual(g.swaps.french, [['librairie', 'bibliothèque'], ['library', 'librairie2']]);
+});
+
+test('glossary: one language with no avoid column, no definition column', () => {
+  const g = parseGlossary('| english | french | avoid english |\n| --- | --- | --- |\n| fork | fourche | forking | \n');
+  assert.deepEqual(g.errors, []);
+  assert.deepEqual(g.swaps, { english: [['forking', 'fork']], french: [] });
 });
 
 test('glossary: escaped pipe stays in the cell', () => {
-  const g = parseGlossary(table('| a\\|b | a\\|b | x | |'));
-  assert.deepEqual(g.swaps, [['x', 'a|b']]);
+  assert.deepEqual(parseGlossary(table('| a\\|b | a\\|b | x | |')).swaps.french, [['x', 'a|b']]);
 });
 
 test('glossary: faults name their line', () => {
-  assert.match(parseGlossary('# Nothing here\n').errors.join('\n'), /holds no table/);
-  assert.match(parseGlossary('| english | definition |\n| --- | --- |\n').errors.join('\n'), /no `avoid` column/);
-  assert.match(parseGlossary('| avoid | definition |\n| --- | --- |\n').errors.join('\n'), /no language column/);
-  const both = parseGlossary(table('| gate | gate | | |', '| door | porte | gate | |'));
-  assert.match(both.errors.join('\n'), /line 6: `gate` is listed under avoid, but line 5 uses it/);
-  const twice = parseGlossary(table('| fork | fork | bifurcation | |', '| branch | branche | Bifurcation | |'));
-  assert.match(twice.errors.join('\n'), /line 6: `Bifurcation` is already listed under avoid on line 5/);
+  const errors = (text: string) => parseGlossary(text).errors.join('\n');
+  assert.match(errors('# Nothing here\n'), /holds no table/);
+  assert.match(errors('| english | avoid |\n| --- | --- |\n'), /line 1: the `avoid` column must name its language, as in `avoid french`/);
+  assert.match(errors('| avoid french | definition |\n| --- | --- |\n'), /no language column/);
+  assert.match(errors('| english | avoid german |\n| --- | --- |\n'), /line 1: `avoid german` has no `german` column/);
+  assert.match(errors(table('| gate | | porte | |')), /line 5: lists forms under avoid french but its french cell is empty/);
+  assert.match(errors(table('| gate | gate | | |', '| door | porte | gate | |')), /line 6: `gate` is listed under avoid french, but line 5 uses it in french/);
+  assert.match(errors(table('| fork | fork | bifurcation | |', '| branch | branche | Bifurcation | |')), /line 6: `Bifurcation` is already listed under avoid french on line 5/);
+});
+
+test('glossary: one style per language, typography for French only', () => {
+  const files = renderFiles(parseGlossary(table('| gate | gate | porte | |')), 'docs/glossary.md');
+  assert.deepEqual([...files.keys()], [`${EN}Avoid.yml`, `${FR}Avoid.yml`, `${FR}Typography.yml`]);
+  assert.match(files.get(`${EN}Avoid.yml`)!, /^swap: \{\}$/m);
+  assert.doesNotMatch(files.get(`${EN}Avoid.yml`)!, /porte/);
+  const typo = files.get(`${FR}Typography.yml`)!;
+  assert.match(typo, /^extends: existence$/m);
+  assert.match(typo, /^level: error$/m);
+  assert.match(typo, /^nonword: true$/m);
+  assert.match(typo, /\\x\{00A0\}\\x\{202F\}/);
 });
 
 test('glossary: the rule escapes regular expressions and quotes', () => {
-  const rule = renderRule(parseGlossary(table('| CI/CD | CI/CD | C.I. "x", contrôle d\'approbation | |')).swaps, 'docs/glossary.md');
+  const rule = renderFiles(parseGlossary(table('| CI/CD | CI/CD | C.I. "x", contrôle d\'approbation | |')), 'docs/glossary.md').get(`${FR}Avoid.yml`)!;
   assert.match(rule, /^# Generated by ontrack-engineering-glossary from docs\/glossary\.md/);
   assert.match(rule, /^extends: substitution$/m);
   assert.match(rule, /^level: error$/m);
@@ -62,30 +82,31 @@ test('glossary: the rule escapes regular expressions and quotes', () => {
 
 test('glossary: stable output', () => {
   const text = table('| gate | gate | porte | |', '| fork | fork | bifurcation | |');
-  const render = () => renderRule(parseGlossary(text).swaps, 'docs/glossary.md');
+  const render = () => JSON.stringify([...renderFiles(parseGlossary(text), 'docs/glossary.md')]);
   assert.equal(render(), render());
 });
 
 const dir = () => mkdtempSync(join(tmpdir(), 'gc-glossary-'));
 const gen = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [generator, ...args], { cwd, encoding: 'utf8' });
-const RULE = '.vale/styles/Glossary/Avoid.yml';
 
-test('generator: writes the rule', () => {
+test('generator: writes every style', () => {
   const d = dir();
   writeFileSync(join(d, 'glossary.md'), table('| gate | gate | porte | |'));
   const r = gen(d, 'glossary.md');
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(readFileSync(join(d, RULE), 'utf8'), renderRule([['porte', 'gate']], 'glossary.md'));
-  assert.match(r.stdout, /wrote \.vale\/styles\/Glossary\/Avoid\.yml/);
+  for (const [path, content] of renderFiles(parseGlossary(table('| gate | gate | porte | |')), 'glossary.md')) {
+    assert.equal(readFileSync(join(d, path), 'utf8'), content);
+    assert.match(r.stdout, new RegExp(`wrote ${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  }
 });
 
 test('generator: a faulty glossary writes nothing', () => {
   const d = dir();
-  writeFileSync(join(d, 'glossary.md'), '| english |\n| --- |\n| gate |\n');
+  writeFileSync(join(d, 'glossary.md'), '| english | french | avoid |\n| --- | --- | --- |\n| gate | gate | porte |\n');
   const r = gen(d, 'glossary.md');
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /no `avoid` column/);
-  assert.equal(existsSync(join(d, RULE)), false);
+  assert.match(r.stderr, /as in `avoid french`/);
+  assert.equal(existsSync(join(d, '.vale')), false);
 });
 
 test('generator: usage and missing file', () => {

@@ -1,9 +1,23 @@
-// ADR-0028's glossary: one Markdown table, one column per language, an `avoid`
-// column, an optional `definition` column. Shared by the generator and the check.
+// ADR-0028's glossary: one Markdown table, one column per language, an
+// `avoid <language>` column per language that has forms to avoid, an optional
+// `definition` column. Shared by the generator and the check.
 
-export type Glossary = { swaps: [avoid: string, use: string][]; errors: string[] };
+export type Glossary = { languages: string[]; swaps: Record<string, [avoid: string, use: string][]>; errors: string[] };
 
-export const RULE_PATH = '.vale/styles/Glossary/Avoid.yml';
+export const STYLES = '.vale/styles/';
+export const styleName = (language: string) => `Glossary${language[0].toUpperCase()}${language.slice(1)}`;
+
+// Typography per language, as one Vale `existence` rule. Adding a language is an
+// entry here. `raw` pieces are concatenated into one expression; `nonword`
+// because `tokens` would add word boundaries around punctuation. A space is a
+// plain one, U+00A0 or U+202F: Vale's `\s` does not match the last two.
+const SPACE = '[ \\x{00A0}\\x{202F}]';
+export const TYPOGRAPHY: Record<string, { message: string; raw: string[] }> = {
+  french: {
+    message: "French typography: use « » for quotes and a space before ; : ! ? ('%s').",
+    raw: [`(?<=\\p{L})[;:!?](?=${SPACE}|$)`, `|«(?!${SPACE})`, `|(?<!${SPACE})»`, '|["“”]'],
+  },
+};
 
 // Cells of one table line; `\|` is a pipe inside a cell.
 const cells = (line: string) =>
@@ -15,55 +29,80 @@ const SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
 export function parseGlossary(text: string): Glossary {
   const lines = text.split('\n');
   const start = lines.findIndex((l, i) => l.trim().startsWith('|') && SEPARATOR.test((lines[i + 1] ?? '').trim()));
-  if (start < 0) return { swaps: [], errors: ['the glossary holds no table'] };
-  const header = cells(lines[start]).map((h) => h.toLowerCase());
-  const avoid = header.indexOf('avoid');
-  const languages = header.map((h, i) => (h === 'avoid' || h === 'definition' ? -1 : i)).filter((i) => i >= 0);
+  const none: Glossary = { languages: [], swaps: {}, errors: [] };
+  if (start < 0) return { ...none, errors: ['the glossary holds no table'] };
+  const header = cells(lines[start]).map((h) => h.toLowerCase().replace(/\s+/g, ' '));
+  const at = `line ${start + 1}`;
+  const languages = new Map<string, number>();
+  const avoids = new Map<string, number>();
   const errors: string[] = [];
-  if (avoid < 0) errors.push(`line ${start + 1}: the table has no \`avoid\` column`);
-  if (!languages.length) errors.push(`line ${start + 1}: the table has no language column`);
-  if (errors.length) return { swaps: [], errors };
+  header.forEach((h, i) => {
+    if (h === 'definition') return;
+    if (h === 'avoid') errors.push(`${at}: the \`avoid\` column must name its language, as in \`avoid french\``);
+    else if (h.startsWith('avoid ')) avoids.set(h.slice(6), i);
+    else languages.set(h, i);
+  });
+  if (!languages.size) errors.push(`${at}: the table has no language column`);
+  for (const l of avoids.keys()) if (!languages.has(l)) errors.push(`${at}: \`avoid ${l}\` has no \`${l}\` column`);
+  if (errors.length) return { ...none, errors };
 
-  const rows: { line: number; values: string[]; avoid: string[] }[] = [];
-  for (let i = start + 2; i < lines.length && lines[i].trim().startsWith('|'); i++) {
-    const c = cells(lines[i]);
-    rows.push({
-      line: i + 1,
-      values: [...new Set(languages.map((j) => c[j] ?? '').filter(Boolean))],
-      avoid: (c[avoid] ?? '').split(',').map((t) => t.trim()).filter(Boolean),
-    });
-  }
-  const used = new Map<string, number>();
-  for (const r of rows) for (const v of r.values) if (!used.has(v.toLowerCase())) used.set(v.toLowerCase(), r.line);
-  const listed = new Map<string, number>();
-  const swaps: Glossary['swaps'] = [];
-  for (const r of rows) {
-    for (const t of r.avoid) {
-      const key = t.toLowerCase();
-      if (used.has(key)) errors.push(`line ${r.line}: \`${t}\` is listed under avoid, but line ${used.get(key)} uses it`);
-      else if (listed.has(key)) errors.push(`line ${r.line}: \`${t}\` is already listed under avoid on line ${listed.get(key)}`);
-      else {
-        listed.set(key, r.line);
-        swaps.push([t, r.values.join(' or ')]);
+  const rows: { line: number; c: string[] }[] = [];
+  for (let i = start + 2; i < lines.length && lines[i].trim().startsWith('|'); i++) rows.push({ line: i + 1, c: cells(lines[i]) });
+  const swaps: Glossary['swaps'] = Object.fromEntries([...languages.keys()].map((l) => [l, []]));
+  for (const [l, a] of avoids) {
+    const col = languages.get(l)!;
+    const used = new Map<string, number>();
+    for (const r of rows) if (r.c[col] && !used.has(r.c[col].toLowerCase())) used.set(r.c[col].toLowerCase(), r.line);
+    const listed = new Map<string, number>();
+    for (const r of rows) {
+      const forms = (r.c[a] ?? '').split(',').map((t) => t.trim()).filter(Boolean);
+      if (forms.length && !r.c[col]) errors.push(`line ${r.line}: lists forms under avoid ${l} but its ${l} cell is empty`);
+      for (const t of forms) {
+        const key = t.toLowerCase();
+        if (used.has(key)) errors.push(`line ${r.line}: \`${t}\` is listed under avoid ${l}, but line ${used.get(key)} uses it in ${l}`);
+        else if (listed.has(key)) errors.push(`line ${r.line}: \`${t}\` is already listed under avoid ${l} on line ${listed.get(key)}`);
+        else {
+          listed.set(key, r.line);
+          if (r.c[col]) swaps[l].push([t, r.c[col]]);
+        }
       }
     }
   }
-  return { swaps, errors };
+  return errors.length ? { ...none, errors } : { languages: [...languages.keys()], swaps, errors };
 }
 
 const regex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const quoted = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-// Vale reads swap keys as regular expressions, so each term is escaped.
-export function renderRule(swaps: Glossary['swaps'], source: string): string {
-  return [
-    `# Generated by ontrack-engineering-glossary from ${source}. Do not edit: edit the glossary, then run it again.`,
-    'extends: substitution',
-    `message: "Use '%s' instead of '%s' (glossary)."`,
-    'level: error',
-    'ignorecase: true',
-    swaps.length ? 'swap:' : 'swap: {}',
-    ...swaps.map(([a, u]) => `  ${quoted(regex(a))}: ${quoted(u)}`),
-    '',
-  ].join('\n');
+// The files the generator writes, path to content, in a stable order.
+// Vale reads swap keys as regular expressions, so each form is escaped.
+export function renderFiles(g: Glossary, source: string): Map<string, string> {
+  const head = `# Generated by ontrack-engineering-glossary from ${source}. Do not edit: edit the glossary, then run it again.`;
+  const files = new Map<string, string>();
+  for (const l of [...g.languages].sort()) {
+    const dir = `${STYLES}${styleName(l)}/`;
+    const swaps = g.swaps[l];
+    files.set(`${dir}Avoid.yml`, [
+      head,
+      'extends: substitution',
+      `message: "Use '%s' instead of '%s' (glossary)."`,
+      'level: error',
+      'ignorecase: true',
+      swaps.length ? 'swap:' : 'swap: {}',
+      ...swaps.map(([a, u]) => `  ${quoted(regex(a))}: ${quoted(u)}`),
+      '',
+    ].join('\n'));
+    const t = TYPOGRAPHY[l];
+    if (t) files.set(`${dir}Typography.yml`, [
+      head,
+      'extends: existence',
+      `message: ${quoted(t.message)}`,
+      'level: error',
+      'nonword: true',
+      'raw:',
+      ...t.raw.map((r) => `  - '${r}'`),
+      '',
+    ].join('\n'));
+  }
+  return files;
 }

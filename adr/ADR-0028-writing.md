@@ -48,19 +48,25 @@ where a rule on style is not.
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **An agent writes the glossary's term, never a term from its `avoid`
-   column**, in documentation, code comments, commit messages and pull
-   requests.
+1. **An agent writes the glossary's term, never a form from the `avoid`
+   column of the language it writes in**, in documentation, code comments,
+   commit messages and pull requests.
 2. **An agent that meets a term the glossary lacks may propose an entry**
    in a pull request. A person accepts it.
 3. **[Vale](https://vale.sh/) checks the glossary in CI, and blocks.** Its
-   rule is generated from the `avoid` column, never written by hand.
+   rules are generated from the glossary, one style per language, never
+   written by hand. For a language whose typography the generator knows,
+   the style checks it too.
 
 **The glossary** is one Markdown table: one column per language the
-repository writes in, named as ADR-0002 names it (`english`, `french`), an
-`avoid` column of comma-separated terms, and an optional `definition`
-column. A term kept in English holds the same value in every language
-column.
+repository writes in, named as ADR-0002 names it (`english`, `french`);
+for each language that has forms to avoid, an `avoid <language>` column
+(`avoid french`) of comma-separated forms, each replaced by the row's value
+in that language; and an optional `definition` column. A term kept in
+English holds the same value in every language column. A row may hold a
+phrase: a calque, avoided in one language, with its replacement. The
+glossary is a reference page: a definition says in one sentence what the
+term is, and why an entry was chosen goes in the pull request that adds it.
 
 **With arc42** ([ADR-0010](ADR-0010-architecture-documentation.md)),
 `12-glossary.md` holds a link to this glossary and no entry of its own:
@@ -74,11 +80,14 @@ the repository keeps one glossary.
 | `writing.loanwords` | `keep` | the team already says the English term; a translation the team never uses is a second name to learn. The cost: a reader who does not know the term finds no French one, so the `definition` column explains it |
 
 **A starting glossary.** Copy it to `writing.glossary`, then add and remove
-rows. Its `avoid` forms come from GitLab's French interface. Single common
+rows. The forge terms' `avoid french` forms come from GitLab's French
+interface; the calques are flagged by LanguageTool or Grammalecte (see
+References), each with a French replacement. Single common
 words (« porte », « contrôle », « validation ») are left out: they are right
 in too many sentences for a blocking check. Add them if your texts allow.
+Vale matches each form literally, so an inflected form is one more form.
 
-| english | french | avoid | definition |
+| english | french | avoid french | definition |
 | --- | --- | --- | --- |
 | commit | commit | | a recorded change in the history |
 | epic | epic | épopée, épopées | a group of issues that share a goal |
@@ -88,15 +97,52 @@ in too many sentences for a blocking check. Add them if your texts allow.
 | push | push | poussée, poussées | sending commits to a remote |
 | snippet | snippet | extrait de code, extraits de code | a piece of code shared on its own |
 | webhook | webhook | crochet Web, crochets Web | a call the forge makes when an event happens |
+| address an issue | résoudre un problème | adresser un problème | |
+| make sense | avoir du sens | faire du sens | |
+| put the emphasis on | mettre l'accent sur | mettre l'emphase sur, mettre l’emphase sur | |
+| focus on | se concentrer sur | mettre le focus sur | |
+| assume that | présumer que | assumer que | |
+| capitalize on | tirer parti de | capitaliser sur | |
+| be in charge of | être chargé de | être en charge de, est en charge de, sont en charge de | |
+| update | mettre à jour | mettre à date, mis à date | |
+| to date | jusqu'à présent | jusqu'à date, jusqu’à date | |
+| align with | aligner sur | aligner avec, aligné avec | |
+| legacy code | code hérité | code legacy | |
 
 For more entries, the [CNCF glossary](https://glossary.cncf.io/) and the
 [Kubernetes glossary](https://kubernetes.io/docs/reference/glossary/) exist
 in English and French: the English page gives the term, the French page's
 title is a candidate for `avoid`.
 
-**Not checked:** commit messages and pull request bodies (Vale reads
-files), and the style of sentences. For style, the suggested skills below
-help; no rule is reliable enough to block a pull request.
+**French typography** is the only one the generator knows: guillemets « »
+rather than straight or English quotes, and a space before `;`, `:`, `!`
+and `?`. Any space counts, no-break or not. `.vale.ini` names the style of
+the documentation language ADR-0002 rules; a repository that writes in two
+languages gives each its own section.
+
+**Two optional hooks** give feedback before CI, with Vale pinned by mise
+([ADR-0025](ADR-0025-tools.md)). `git commit --no-verify` skips a hook, so
+CI stays the gate, and the check does not look for them. `pre-commit`
+lints the staged Markdown files, as they are on disk:
+
+```sh
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.md')
+[ -z "$files" ] || vale $files
+```
+
+`commit-msg` is the only place a commit message meets Vale. It drops git's
+comment lines and the Conventional Commits prefix (`fix(adr): `), whose
+colon French typography would flag, and uses the style of the commit
+language ADR-0002 rules, named in `.vale/commit.ini`
+(`StylesPath = styles`, then `[*]` and `BasedOnStyles = GlossaryFrench`):
+
+```sh
+grep -v '^#' "$1" | sed -E '1s/^[a-z]+(\([^)]*\))?!?: //' | vale --config=.vale/commit.ini --ext=.md
+```
+
+**Not checked:** pull request bodies, and the style of sentences beyond the
+listed calques. For style, the suggested skills below help; no rule is
+reliable enough to block a pull request.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays.
@@ -143,22 +189,30 @@ traits:
 
 **Wire Vale**, in the same pull request:
 
-1. Generate the rule, and again after every change to the glossary:
+1. Generate the styles, and again after every change to the glossary:
    `npx --no-install ontrack-engineering-glossary docs/glossary.md`. It
-   writes `.vale/styles/Glossary/Avoid.yml`; commit it.
-2. Commit a `.vale.ini`:
+   writes `.vale/styles/Glossary<Language>/` for each language column
+   (`GlossaryFrench/Avoid.yml` and `Typography.yml`,
+   `GlossaryEnglish/Avoid.yml`); commit them. It deletes nothing: remove a
+   style yourself when its column goes.
+2. Commit a `.vale.ini` naming the documentation language's style:
 
    ```ini
    StylesPath = .vale/styles
    MinAlertLevel = error
 
    [*.{md,mdx}]
-   BasedOnStyles = Glossary
+   BasedOnStyles = GlossaryFrench
 
-   # The glossary lists the terms to avoid: Avoid would flag every one.
+   # The glossary lists the forms to avoid: Avoid would flag every one.
    [docs/glossary.md]
-   Glossary.Avoid = NO
+   GlossaryFrench.Avoid = NO
    ```
+
+   With `docs/en/` and `docs/fr/`, one section each:
+   `[docs/en/**.md]` with `GlossaryEnglish`, `[docs/fr/**.md]` with
+   `GlossaryFrench`. If the typography rule is too noisy for your texts,
+   add `GlossaryFrench.Typography = NO` under the section.
 
 3. Run Vale in a workflow. The action passes on errors unless told
    otherwise; pin it by commit SHA (ADR-0011) and pin Vale's `version`:
@@ -177,12 +231,18 @@ traits:
 runs it from your repository's root. With `writing.glossary` set to a path,
 it fails when:
 
-- the glossary is not tracked, holds no table, has no `avoid` or language
-  column, lists a term under `avoid` twice, or lists under `avoid` a term
-  another row uses;
-- `.vale/styles/Glossary/Avoid.yml` is not tracked or differs from what the
-  generator writes from the glossary;
-- `.vale.ini` is not tracked or does not name the `Glossary` style;
+- the glossary is not tracked, holds no table, has no language column, has
+  a plain `avoid` column or an `avoid <language>` column with no
+  `<language>` column, lists a form twice under one `avoid <language>`,
+  lists a form another row uses in that language, or lists forms on a row
+  whose cell in that language is empty;
+- a style the generator writes is not tracked or differs from what it
+  writes, or a file under `.vale/styles/Glossary*/` is one it does not
+  write;
+- `.vale.ini` is not tracked or does not name the style of the
+  documentation language ADR-0002 rules (`documentation`, else `default`),
+  or the glossary has no column for that language; without that ruling,
+  `.vale.ini` must name one of the generated styles;
 - no workflow runs Vale so that it fails: the action with
   `fail_on_error: true`, or `vale` itself. On GitLab
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
@@ -207,13 +267,14 @@ what makes a decision different from an accepted default.
 
 - The glossary is one more file to keep up, and the rule has to be
   generated again after each edit.
-- An `avoid` term that is right in some sentence blocks it: rephrase, or
-  narrow the term.
+- An `avoid` form that is right in some sentence blocks it: rephrase, or
+  narrow the form.
 
 ### Neutral
 
-- Commit messages, pull request bodies and sentence style are left to the
-  agent and the reviewer.
+- Pull request bodies, commit messages without the optional hook, and
+  sentence style beyond the listed calques are left to the agent and the
+  reviewer.
 
 ## Alternatives Considered
 
@@ -250,7 +311,8 @@ need.
 - [ADR-0008](ADR-0008-documentation.md): the documentation, and its prose style.
 - [ADR-0010](ADR-0010-architecture-documentation.md): arc42's section 12.
 - Vale: [substitution rules](https://docs.vale.sh/checks/substitution), [`.vale.ini`](https://docs.vale.sh/topics/.vale.ini), [vale-action](https://github.com/vale-cli/vale-action).
-- [GitLab's French translation](https://gitlab.com/gitlab-org/gitlab/-/blob/master/locale/fr/gitlab.po), source of the starting `avoid` forms.
+- [GitLab's French translation](https://gitlab.com/gitlab-org/gitlab/-/blob/master/locale/fr/gitlab.po), source of the starting forge terms' `avoid french` forms.
+- [LanguageTool's French style rules](https://github.com/languagetool-org/languagetool/blob/master/languagetool-language-modules/fr/src/main/resources/org/languagetool/rules/fr/style.xml), category `CAT_CALQUES` (rules `ADRESSER_UN_PROBLEME`, `FAIRE_DU_SENS`, `METTRE_L_EMPHASE_SUR`, `METTRE_LE_FOCUS_SUR`, `ASSUMER_QUE`, `CAPITALISER_SUR`, `ETRE_EN_CHARGE`, `METTRE_A_DATE`, `JUSQUA_DATE`, `ALIGNER_AVEC`), and [Grammalecte](https://grammalecte.net/) (`code legacy`): sources of the starting calques. Cited, not copied.
 - Read on 2026-12-02.
 - Suggested skills: `write-for-humans` from `docs-hygiene@melodic-software`; `tighten-your-output` and `mind-your-maxims` from `discipline@melodic-software`, for sentence style.
 
