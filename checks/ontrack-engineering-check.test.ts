@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { privateKey, keyLine, onPath, barePath } from './test-helpers.ts';
-import { parseGlossary, renderRule } from './glossary.ts';
+import { parseGlossary, renderFiles } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'ontrack-engineering-check.ts');
@@ -2261,39 +2261,80 @@ test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
-// ADR-0028: the glossary row, the generated rule in sync, .vale.ini, Vale in CI.
+// ADR-0028: the glossary row, the generated styles in sync, .vale.ini, Vale in CI.
 const writing = (glossary = 'docs/glossary.md') =>
   ({ 'ADR-0028-writing.md': `  writing:\n    glossary: ${glossary}\n    loanwords: keep` });
-const GLOSSARY = '| english | french | avoid | definition |\n| --- | --- | --- | --- |\n| merge request | merge request | requête de fusion | |\n';
-const vale = (glossary = GLOSSARY) => ({
+const french = (key = 'default') => ({ 'ADR-0002-localization.md': `  localization:\n    language:\n      ${key}: french` });
+const GLOSSARY = '| english | french | avoid french | definition |\n| --- | --- | --- | --- |\n| merge request | merge request | requête de fusion | |\n';
+const INI = (style = 'GlossaryFrench') => `StylesPath = .vale/styles\nMinAlertLevel = error\n\n[*.{md,mdx}]\nBasedOnStyles = ${style}\n`;
+const vale = (glossary = GLOSSARY): Record<string, string> => ({
   'docs/glossary.md': glossary,
-  '.vale/styles/Glossary/Avoid.yml': renderRule(parseGlossary(glossary).swaps, 'docs/glossary.md'),
-  '.vale.ini': 'StylesPath = .vale/styles\nMinAlertLevel = error\n\n[*.{md,mdx}]\nBasedOnStyles = Glossary\n',
+  ...Object.fromEntries(renderFiles(parseGlossary(glossary), 'docs/glossary.md')),
+  '.vale.ini': INI(),
   '.github/workflows/docs.yml': 'jobs:\n  vale:\n    steps:\n      - uses: vale-cli/vale-action@abc # v3\n        with:\n          fail_on_error: true\n',
 });
+const FR_AVOID = '.vale/styles/GlossaryFrench/Avoid.yml';
 
 test('ADR-0028: ruled and wired', () => {
-  const r = run(wired({ adrs: writing(), files: vale() }), 'ADR-0028');
+  const r = run(wired({ adrs: { ...writing(), ...french() }, files: vale() }), 'ADR-0028');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /writing\.glossary is docs\/glossary\.md, found docs\/glossary\.md/);
   assert.match(r.stdout, /writing\.loanwords is keep, nothing to check/);
-  assert.match(r.stdout, /ADR-0028: \.vale\/styles\/Glossary\/Avoid\.yml matches docs\/glossary\.md/);
+  assert.match(r.stdout, /ADR-0028: the styles under \.vale\/styles\/ match docs\/glossary\.md/);
   assert.match(r.stdout, /ADR-0028: \.github\/workflows\/docs\.yml runs Vale/);
   assert.match(r.stdout, /commit messages and pull request bodies are not checked/);
 });
 
 test('ADR-0028: rule out of date', () => {
   const files = { ...vale(), 'docs/glossary.md': `${GLOSSARY}| fork | fork | bifurcation | |\n` };
-  const r = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  const r = run(wired({ adrs: { ...writing(), ...french() }, files }), 'ADR-0028');
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /differs from docs\/glossary\.md: run `npx --no-install ontrack-engineering-glossary docs\/glossary\.md`/);
+  assert.match(r.stderr, /GlossaryFrench\/Avoid\.yml differs from docs\/glossary\.md: run `npx --no-install ontrack-engineering-glossary docs\/glossary\.md`/);
 });
 
 test('ADR-0028: rule not tracked', () => {
-  const { '.vale/styles/Glossary/Avoid.yml': _, ...files } = vale();
-  const r = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  const { [FR_AVOID]: _, ...files } = vale();
+  const r = run(wired({ adrs: { ...writing(), ...french() }, files }), 'ADR-0028');
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /\.vale\/styles\/Glossary\/Avoid\.yml is not tracked/);
+  assert.match(r.stderr, /\.vale\/styles\/GlossaryFrench\/Avoid\.yml is not tracked/);
+});
+
+test('ADR-0028: stale style', () => {
+  const files = { ...vale(), '.vale/styles/GlossaryGerman/Avoid.yml': 'swap: {}\n' };
+  const r = run(wired({ adrs: { ...writing(), ...french() }, files }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /\.vale\/styles\/GlossaryGerman\/Avoid\.yml is not generated from docs\/glossary\.md: delete it/);
+});
+
+test('ADR-0028: .vale.ini names another language', () => {
+  const r = run(wired({ adrs: { ...writing(), ...french('documentation') }, files: { ...vale(), '.vale.ini': INI('GlossaryEnglish') } }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /\.vale\.ini does not name GlossaryFrench/);
+});
+
+test('ADR-0028: documentation language with no column', () => {
+  const adrs = { ...writing(), 'ADR-0002-localization.md': '  localization:\n    language:\n      default: german' };
+  const r = run(wired({ adrs, files: vale() }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the glossary has no `german` column/);
+});
+
+test('ADR-0028: ADR-0002 not ruled', () => {
+  const proposed = { 'docs/adr/trivoallan/ADR-0002-localization.md': '---\nadr: ADR-0002\nstatus: proposed\ntraits:\n  localization:\n    language:\n      default:\n---\n' };
+  const ok = run(wired({ adrs: writing(), files: { ...vale(), ...proposed } }), 'ADR-0028');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /ADR-0002 is proposed, not accepted, so \.vale\.ini only has to name a Glossary style/);
+  const none = run(wired({ adrs: writing(), files: { ...vale(), '.vale.ini': INI('Vale') } }), 'ADR-0028');
+  assert.notEqual(none.status, 0);
+  assert.match(none.stdout, /no .*ADR-0002 in this repository/);
+  assert.match(none.stderr, /\.vale\.ini names no Glossary style the generator writes/);
+});
+
+test('ADR-0028: plain avoid column', () => {
+  const glossary = '| english | french | avoid |\n| --- | --- | --- |\n| gate | gate | porte |\n';
+  const r = run(wired({ adrs: { ...writing(), ...french() }, files: { ...vale(), 'docs/glossary.md': glossary } }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /docs\/glossary\.md: line 1: the `avoid` column must name its language, as in `avoid french`/);
 });
 
 test('ADR-0028: Vale not in CI, or not failing', () => {
@@ -2316,10 +2357,16 @@ test('ADR-0028: GitLab looks in .gitlab-ci.yml', () => {
 });
 
 test('ADR-0028: contradictory glossary', () => {
-  const glossary = '| english | avoid |\n| --- | --- |\n| gate | |\n| door | gate |\n';
-  const r = run(wired({ adrs: writing(), files: vale(glossary) }), 'ADR-0028');
+  const glossary = '| english | french | avoid french |\n| --- | --- | --- |\n| gate | gate | |\n| door | porte | gate |\n';
+  const r = run(wired({ adrs: writing(), files: { ...vale(), 'docs/glossary.md': glossary } }), 'ADR-0028');
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /docs\/glossary\.md: line 4: `gate` is listed under avoid, but line 3 uses it/);
+  assert.match(r.stderr, /docs\/glossary\.md: line 4: `gate` is listed under avoid french, but line 3 uses it in french/);
+});
+
+test('ADR-0028: same form, two languages', () => {
+  const glossary = '| english | french | avoid french |\n| --- | --- | --- |\n| library | bibliothèque | |\n| bookshop | librairie | library |\n';
+  const r = run(wired({ adrs: { ...writing(), ...french() }, files: vale(glossary) }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
 });
 
 test('ADR-0028: no glossary', () => {
