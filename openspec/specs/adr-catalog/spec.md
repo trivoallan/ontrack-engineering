@@ -484,8 +484,9 @@ ADR-0009, ADR-0015 and ADR-0016 SHALL each ship with
 `check: npx --no-install ontrack-engineering-check <number>`, at their current
 `revision`. Each how-to-rule block SHALL say that the line runs once the ADR
 is `accepted`, what the check runs for each value, which tool it needs
-installed, and what it does not check: for ADR-0009, `branching.model` and
-`branching.merge`, that a tool branch (`release-please--…`, `releaser-pleaser--…`,
+installed, and what it does not check: for ADR-0009, that in GitHub Actions
+it reads the repository's merge settings against `branching.merge` and
+`branching.model` and needs `GH_TOKEN`, not outside it nor on GitLab, that a tool branch (`release-please--…`, `releaser-pleaser--…`,
 `dependabot/…`, `renovate/…`) has nothing to check only when ADR-0012 or ADR-0018
 names its tool, so ADR-0012 and ADR-0018 are to be ruled with or before it, and that
 `--branch <name>` may be appended; for ADR-0015, `secrets.storage`, that
@@ -503,11 +504,15 @@ runs `openspec validate --all`.
 
 #### Scenario: Unchecked keys named
 - **WHEN** ADR-0009's how-to-rule block is read
-- **THEN** it says `branching.model` and `branching.merge` are not checked
+- **THEN** it says the merge settings are not read outside GitHub Actions nor on GitLab
+
+#### Scenario: Merge settings named
+- **WHEN** ADR-0009's how-to-rule block is read
+- **THEN** it says the check reads the repository's merge settings in GitHub Actions, that the step needs `GH_TOKEN`, and its `revision` is `2`
 
 #### Scenario: Tool branches named
 - **WHEN** ADR-0009's how-to-rule block is read
-- **THEN** it says a branch starting with `release-please--`, `releaser-pleaser--`, `dependabot/` or `renovate/` has nothing to check only when ADR-0012 `delivery.release_tool` or ADR-0018 `dependencies.updater` names that tool, tells the reader to rule those ADRs with or before it, and its `revision` is unchanged
+- **THEN** it says a branch starting with `release-please--`, `releaser-pleaser--`, `dependabot/` or `renovate/` has nothing to check only when ADR-0012 `delivery.release_tool` or ADR-0018 `dependencies.updater` names that tool, and tells the reader to rule those ADRs with or before it
 
 ### Requirement: ADR-0012 asks what accompanies a version
 ADR-0012 SHALL ask `delivery.release_notes`, with the values `changelog`,

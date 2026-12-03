@@ -3,7 +3,7 @@ adr: ADR-0009
 slug: branching
 title: Branching
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -99,7 +99,7 @@ adr: ADR-0009
 slug: branching
 title: Branching
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-14
 authors: [Your Name]
 supersedes: []
@@ -122,17 +122,20 @@ runs it from your repository's root, and it reads the keys you ruled:
   current branch.
   The name must be `<prefix>/<description-in-kebab-case>` with a prefix from
   `branching.prefixes`;
-- on the default branch, or a checkout with no branch name, it has nothing
-  to check, and passes;
+- on the default branch, or a checkout with no branch name, it has no
+  name to check;
 - on a branch opened by the release tool ruled in ADR-0012
   (`release-please--`, `releaser-pleaser--`) or the updater ruled in
-  ADR-0018 (`dependabot/`, `renovate/`), whose name is the tool's, it has
-  nothing to check either, and passes. A branch that no ruling names
+  ADR-0018 (`dependabot/`, `renovate/`), whose name is the tool's, it
+  does not check the name either. A branch that no ruling names
   must follow the prefixes. Rule ADR-0012 and ADR-0018 with (or before) this
-  ADR, or your bots' pull requests fail this check.
-
-It does not check `branching.model` or `branching.merge`: those live in
-your forge's settings, outside the repository.
+  ADR, or your bots' pull requests fail this check;
+- in GitHub Actions, it also reads the repository's settings, which change
+  in the forge's interface with no pull request: the merge method that
+  `branching.merge` names is the only one allowed, and with `github-flow`
+  a merged branch is deleted. Give the step the job's token
+  (`GH_TOKEN: ${{ github.token }}`); read access is enough, on every plan.
+  Outside GitHub Actions, and on GitLab, the settings are not read.
 
 The Alternatives Considered below were weighed by ontrack-engineering without
 knowing your context. Weighing them against yours is still to do, and it is
@@ -209,3 +212,8 @@ Consistency with the eleven types is kept by review.
 **All three keys are required**: an empty key is not a value. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: in GitHub Actions, the check reads the repository's merge settings: only the method of `branching.merge` allowed, and with `github-flow` merged branches deleted. The keys are unchanged: nothing to rule on again; give the ADR-0009 step `GH_TOKEN`, and align the repository's settings if the check fails.
