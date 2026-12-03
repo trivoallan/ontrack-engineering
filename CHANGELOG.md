@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.10.0...v0.11.0) (2026-12-03)
+
+
+### Features
+
+* **adr:** instructions for agents in ADR-0022 ([#204](https://github.com/trivoallan/ontrack-engineering/issues/204)) ([ac66d50](https://github.com/trivoallan/ontrack-engineering/commit/ac66d50a71a9a132458496d74bb5595b357de207)), closes [#203](https://github.com/trivoallan/ontrack-engineering/issues/203)
+
 ## [0.10.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.9.1...v0.10.0) (2026-12-02)
 
 
