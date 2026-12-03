@@ -8,6 +8,10 @@ date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0022
+instructions:
+  - Open a pull request ready for review, not as a draft, say when its checks are green, and never approve a pull request, yours or another's, under any account.
+  - When `review.by` is `maintainer`, merge nothing, even when asked to, not with `gh pr merge`, not with `--auto`, not through the API, not by pushing to the default branch, and give the maintainer the merge command instead.
+  - When `review.by` is `peer`, merge only once GitHub accepts the merge, never by working around the ruleset; when it is `agent`, merge once the checks are green.
 traits:
   review:
     by:
@@ -88,9 +92,12 @@ and it changes nothing the agent does.
    checks are green, and never approves a pull request**, its own or
    another's, under any account. Not as a draft: a draft adds a click and
    no review.
-2. **With `maintainer`, the agent merges nothing.** Not with
-   `gh pr merge`, not by enabling auto-merge (`--auto`), not through the
-   API, not by pushing to the default branch.
+2. **With `maintainer`, the agent merges nothing**, even when the
+   maintainer asks it to. Not with `gh pr merge`, not by enabling
+   auto-merge (`--auto`), not through the API, not by pushing to the
+   default branch. It gives the maintainer the merge command instead: the
+   agent acts under the maintainer's account, so a merge it runs on request
+   cannot be told apart from one it decided.
 3. **With `peer`, the agent may merge once GitHub accepts the merge**, and
    never by working around the ruleset. The ruleset below refuses the
    merge until another account approved the latest push.
