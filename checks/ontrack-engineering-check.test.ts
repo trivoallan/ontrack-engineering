@@ -2146,13 +2146,13 @@ const gitlabCi = { '.gitlab-ci.yml': 'test:\n  script: [true]\n' };
 // Not a line may say that a setting of the forge was found.
 
 // --- ADR-0009 on GitLab: a `curl` on PATH that prints the project, or fails when `project` is null.
-// It records its arguments, so a test can show the token never reaches them.
+// It reads the header on stdin, as curl does, and records its arguments, so a test can show the token never reaches them.
 function gl09(cwd: string, project: object | null, env: Record<string, string> = {}) {
   const bin = join(cwd, '.fake-bin');
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(cwd, '.project.json'), JSON.stringify(project));
   const body = project === null ? 'echo \'{"message":"401 Unauthorized"}\'; exit 22' : `cat "${join(cwd, '.project.json')}"`;
-  writeFileSync(join(bin, 'curl'), `#!/bin/sh\necho "$@" > "${join(cwd, '.argv')}"\n${body}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\ncat > /dev/null\necho "$@" > "${join(cwd, '.argv')}"\n${body}\n`, { mode: 0o755 });
   return runWith(cwd, ['ADR-0009', '--branch', 'feat/x'], {
     PATH: [bin, barePath].join(':'), GITLAB_CI: 'true', GITLAB_TOKEN: 'glpat-secret', CI_API_V4_URL: 'https://gitlab.example/api/v4', CI_PROJECT_ID: '7', ...env,
   });
