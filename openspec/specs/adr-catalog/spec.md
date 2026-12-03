@@ -486,7 +486,9 @@ ADR-0009, ADR-0015 and ADR-0016 SHALL each ship with
 is `accepted`, what the check runs for each value, which tool it needs
 installed, and what it does not check: for ADR-0009, that in GitHub Actions
 it reads the repository's merge settings against `branching.merge` and
-`branching.model` and needs `GH_TOKEN`, not outside it nor on GitLab, that a tool branch (`release-please--…`, `releaser-pleaser--…`,
+`branching.model` and needs `GH_TOKEN`, not outside it; that on GitLab it
+reads them in GitLab CI with a `GITLAB_TOKEN` the project provides, and not
+without it; that a tool branch (`release-please--…`, `releaser-pleaser--…`,
 `dependabot/…`, `renovate/…`) has nothing to check only when ADR-0012 or ADR-0018
 names its tool, so ADR-0012 and ADR-0018 are to be ruled with or before it, and that
 `--branch <name>` may be appended; for ADR-0015, `secrets.storage`, that
@@ -504,7 +506,7 @@ runs `openspec validate --all`.
 
 #### Scenario: Unchecked keys named
 - **WHEN** ADR-0009's how-to-rule block is read
-- **THEN** it says the merge settings are not read outside GitHub Actions nor on GitLab
+- **THEN** it says the merge settings are not read outside CI, nor on GitLab without `GITLAB_TOKEN`
 
 #### Scenario: Merge settings named
 - **WHEN** ADR-0009's how-to-rule block is read
