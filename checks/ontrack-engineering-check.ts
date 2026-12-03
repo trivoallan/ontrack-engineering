@@ -566,7 +566,7 @@ function gitlabMergeSettings(root: string, file: string, text: string): number {
   const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
   if (!CI_API_V4_URL || !CI_PROJECT_ID) throw new CheckError('ADR-0009: CI_API_V4_URL or CI_PROJECT_ID is not set, so the merge settings cannot be read');
   // The token reaches curl on stdin, not on its command line.
-  const r = spawnSync('curl', ['-sS', '--fail-with-body', '-H', '@-', `${CI_API_V4_URL}/projects/${CI_PROJECT_ID}`], { cwd: root, encoding: 'utf8', input: `PRIVATE-TOKEN: ${GITLAB_TOKEN}\n` });
+  const r = spawnSync('curl', ['-sS', '--fail-with-body', '-H', '@-', `${CI_API_V4_URL}/projects/${CI_PROJECT_ID}`], { cwd: root, encoding: 'utf8', input: `Authorization: Bearer ${GITLAB_TOKEN}\n` });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError('ADR-0009: curl is not installed, so the merge settings cannot be read');
   if (r.error) throw r.error;
   if (r.status !== 0) throw new CheckError(`ADR-0009: the GitLab API failed, so the merge settings cannot be read: ${(r.stderr || r.stdout).trim()}`);
