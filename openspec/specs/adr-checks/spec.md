@@ -315,8 +315,21 @@ name SHALL be `<prefix>/<description>`, where `<prefix>` is one of
 digits joined by single hyphens; the check SHALL exit `0` when it is, and
 non-zero otherwise, naming the allowed prefixes and the form. When
 `branching.prefixes` is absent, empty, or not a list, the check SHALL exit
-non-zero and say it is not set. `branching.model` and `branching.merge`
-SHALL NOT be checked.
+non-zero and say it is not set.
+
+The check SHALL also read the repository's merge settings, and SHALL run both
+parts so that one run reports every problem. On GitLab (ADR-0011
+`forge.vendor: gitlab`) it SHALL print `ADR-0009: merge settings are not read on GitLab`;
+outside GitHub Actions it SHALL print
+`ADR-0009: merge settings not read outside GitHub Actions`; in both cases this
+part SHALL NOT fail and SHALL NOT call `gh`. In GitHub Actions it SHALL read
+`mergeCommitAllowed`, `squashMergeAllowed`, `rebaseMergeAllowed` and
+`deleteBranchOnMerge` of `GITHUB_REPOSITORY` through `gh api graphql`, and
+SHALL fail, naming each mismatch, when the method `branching.merge` names
+(`squash`, `merge-commit`, `rebase`) is not allowed, when another is allowed,
+or when `branching.model` is `github-flow` and merged branches are not
+deleted. When `gh` is missing or fails, or `GITHUB_REPOSITORY` is not set, it
+SHALL fail and say the merge settings cannot be read.
 
 #### Scenario: Conforming branch
 - **WHEN** `branching.prefixes` is `[feat, fix, docs]` and the branch is `feat/schema-port`
@@ -340,7 +353,7 @@ SHALL NOT be checked.
 
 #### Scenario: Default branch
 - **WHEN** `origin/HEAD` points to `origin/main` and the current branch is `main`
-- **THEN** the check prints `ADR-0009: main is the default branch, nothing to check` and exits `0`
+- **THEN** the check prints `ADR-0009: main is the default branch, nothing to check` and exits `0` outside GitHub Actions
 
 #### Scenario: Tool branch exempt when its tool is ruled
 - **WHEN** ADR-0012 is accepted with `delivery.release_tool: release-please` and the branch is `release-please--branches--main`
@@ -381,6 +394,22 @@ SHALL NOT be checked.
 #### Scenario: Branch pipeline in GitLab
 - **WHEN** the checkout is detached and `CI_COMMIT_BRANCH` is `fix/dead-link`
 - **THEN** the check reads `fix/dead-link` and exits `0`
+
+#### Scenario: Merge settings match
+- **WHEN** in GitHub Actions `branching.merge` is `squash`, `branching.model` is `github-flow`, and the repository allows only squash merges and deletes merged branches
+- **THEN** the merge-settings part passes
+
+#### Scenario: Merge settings drift
+- **WHEN** in GitHub Actions `branching.merge` is `squash` and the repository also allows merge commits and keeps merged branches
+- **THEN** the check exits non-zero and says `merge-commit is allowed` and that merged branches are not deleted
+
+#### Scenario: Merge settings unreadable
+- **WHEN** in GitHub Actions `gh api graphql` fails
+- **THEN** the check exits non-zero and says the merge settings cannot be read
+
+#### Scenario: Merge settings outside GitHub Actions
+- **WHEN** the check runs outside GitHub Actions
+- **THEN** it prints `ADR-0009: merge settings not read outside GitHub Actions` and does not call `gh`
 
 ### Requirement: ADR-0015 check
 When `secrets.guard` is `gitleaks`, `governance-check ADR-0015` SHALL run

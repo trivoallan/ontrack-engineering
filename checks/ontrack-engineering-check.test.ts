@@ -528,7 +528,8 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
 }
 
 // The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
-const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '' };
+// GITHUB_ACTIONS cleared too: these tests run in CI, and a test that wants it sets it.
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '' };
 
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
@@ -624,10 +625,59 @@ test('ADR-0009: explicit branch wins', () => {
   assert.match(r.stdout, /docs\/readme/);
 });
 
+// A `gh` on PATH that prints the repository's merge settings; `null` makes it fail.
+function ci09(cwd: string, settings: object | null) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.settings.json'), JSON.stringify(settings));
+  const body = settings === null ? 'echo "HTTP 401: Bad credentials" >&2; exit 1' : `cat "${join(cwd, '.settings.json')}"`;
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0009', '--branch', 'feat/x'], { PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+}
+const squashOnly = { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false, deleteBranchOnMerge: true };
+
+test('ADR-0009: merge settings not read outside GitHub Actions', () => {
+  const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009', '--branch', 'feat/x']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ADR-0009: merge settings not read outside GitHub Actions$/m);
+});
+
+test('ADR-0009: merge settings match in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), squashOnly);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /allows only squash merges and deletes merged branches/);
+});
+
+test('ADR-0009: merge settings drift in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), { ...squashOnly, mergeCommitAllowed: true, deleteBranchOnMerge: false });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /branching\.merge is squash .* merge-commit is allowed, merged branches are not deleted/);
+});
+
+test('ADR-0009: squash ruled but squash off in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), { ...squashOnly, squashMergeAllowed: false, rebaseMergeAllowed: true });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /squash is not allowed, rebase is allowed/);
+});
+
+test('ADR-0009: merge settings unreadable in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), null);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /gh api graphql failed, so the merge settings cannot be read: HTTP 401/);
+});
+
+test('ADR-0009: bad branch name and drift both reported', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  const r = ci09(dir, { ...squashOnly, rebaseMergeAllowed: true });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /branch feat\/x is not/);
+  assert.match(r.stderr, /rebase is allowed/);
+});
+
 test('ADR-0009: default branch', () => {
   const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009']);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, 'ADR-0009: main is the default branch, nothing to check\n');
+  assert.equal(r.stdout, 'ADR-0009: main is the default branch, nothing to check\nADR-0009: merge settings not read outside GitHub Actions\n');
 });
 
 test('ADR-0009: default branch without origin/HEAD', () => {
@@ -645,7 +695,7 @@ test('ADR-0009: release tool branch', () => {
   git(dir, 'switch', '-q', '--detach');
   const r = runWith(dir, ['ADR-0009'], { GITHUB_HEAD_REF: 'release-please--branches--main--components--ontrack-governance' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, 'ADR-0009: release-please--branches--main--components--ontrack-governance is a tool branch (ADR-0012 delivery.release_tool: release-please), nothing to check\n');
+  assert.equal(r.stdout, 'ADR-0009: release-please--branches--main--components--ontrack-governance is a tool branch (ADR-0012 delivery.release_tool: release-please), nothing to check\nADR-0009: merge settings not read outside GitHub Actions\n');
 });
 
 test('ADR-0009: releaser-pleaser branch', () => {

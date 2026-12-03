@@ -497,7 +497,57 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
 }
 
 function branching(root: string, file: string, { branch }: Options): number {
-  const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file, readFileSync(file, 'utf8'));
+  const text = readFileSync(file, 'utf8');
+  const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file, text);
+  // Both parts run, so one run shows every problem.
+  const named = branchName(root, prefixes, branch);
+  const set = mergeSettings(root, file, text);
+  return named || set;
+}
+
+// The merge methods each value of branching.merge leaves on; the other two are off.
+const MERGE_FIELDS = { squash: 'squashMergeAllowed', 'merge-commit': 'mergeCommitAllowed', rebase: 'rebaseMergeAllowed' } as const;
+const Merging = z.object({ model: z.enum(['github-flow', 'trunk-based', 'gitflow']), merge: z.enum(['squash', 'merge-commit', 'rebase']) });
+
+// Revision 2: the forge's merge settings match branching.merge (and, with github-flow, a merged
+// branch is deleted). Read in GitHub Actions only, as ADR-0022's ruleset: locally, whether gh is
+// signed in would decide the result. GraphQL, as the token of a read-only job sees these fields there.
+function mergeSettings(root: string, file: string, text: string): number {
+  if (onGitLab(root)) {
+    console.log('ADR-0009: merge settings are not read on GitLab');
+    return 0;
+  }
+  if (process.env.GITHUB_ACTIONS !== 'true') {
+    console.log('ADR-0009: merge settings not read outside GitHub Actions');
+    return 0;
+  }
+  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
+  const [owner, name] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
+  if (!owner || !name) throw new CheckError('ADR-0009: GITHUB_REPOSITORY is not set, so the merge settings cannot be read');
+  const query = 'query($owner:String!,$name:String!){repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge}}';
+  const r = spawnSync('gh', ['api', 'graphql', '-f', `query=${query}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '--jq', '.data.repository'], { cwd: root, encoding: 'utf8' });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError('ADR-0009: gh is not installed, so the merge settings cannot be read');
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new CheckError(`ADR-0009: gh api graphql failed, so the merge settings cannot be read: ${r.stderr.trim()}`);
+  let repo: Record<string, unknown>;
+  try {
+    repo = JSON.parse(r.stdout);
+  } catch {
+    throw new CheckError('ADR-0009: gh api returned merge settings that are not JSON');
+  }
+  const wrong = Object.entries(MERGE_FIELDS)
+    .filter(([method, field]) => (repo?.[field] === true) !== (method === merge))
+    .map(([method, field]) => `${method} is ${repo?.[field] === true ? 'allowed' : 'not allowed'}`);
+  if (model === 'github-flow' && repo?.deleteBranchOnMerge !== true) wrong.push('merged branches are not deleted');
+  if (!wrong.length) {
+    console.log(`ADR-0009: the repository allows only ${merge} merges${model === 'github-flow' ? ' and deletes merged branches' : ''}, as branching rules`);
+    return 0;
+  }
+  console.error(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the repository settings ${wrong.join(', ')}`);
+  return 1;
+}
+
+function branchName(root: string, prefixes: string[], branch?: string): number {
   // GitHub Actions (pull request) and GitLab CI check out a detached HEAD; the branch is in the
   // environment. A tag pipeline sets none of these: nothing to check.
   const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
