@@ -135,7 +135,17 @@ runs it from your repository's root, and it reads the keys you ruled:
   `branching.merge` names is the only one allowed, and with `github-flow`
   a merged branch is deleted. Give the step the job's token
   (`GH_TOKEN: ${{ github.token }}`); read access is enough, on every plan.
-  Outside GitHub Actions, and on GitLab, the settings are not read.
+  Outside GitHub Actions, the settings are not read;
+- on GitLab (ADR-0011 `forge.vendor: gitlab`), it reads the project's
+  settings in GitLab CI, through the API with `curl`: `squash` wants
+  `squash_option: always` (`merge_method` is free, so a merge commit may
+  follow the squash), `merge-commit` wants `never` with `merge_method: merge`,
+  `rebase` wants `never` with `ff`; with `github-flow`, merged branches are
+  deleted. The job token cannot read these settings: give the job a
+  `GITLAB_TOKEN` variable, masked and protected, holding a project access
+  token with `read_api`; if the check says the API did not return the
+  settings, raise the token's role. Without it, or outside GitLab CI, the
+  settings are not read.
 
 The Alternatives Considered below were weighed by ontrack-engineering without
 knowing your context. Weighing them against yours is still to do, and it is
@@ -216,4 +226,4 @@ ADR-0001 for the check command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: in GitHub Actions, the check reads the repository's merge settings: only the method of `branching.merge` allowed, and with `github-flow` merged branches deleted. The keys are unchanged: nothing to rule on again; give the ADR-0009 step `GH_TOKEN`, and align the repository's settings if the check fails.
+- Revision 2: in CI, the check reads the forge's merge settings: on GitHub, only the method of `branching.merge` allowed; on GitLab, `squash_option` and `merge_method` as `branching.merge` maps them; with `github-flow`, merged branches deleted. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0009 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the settings read. Align the settings if the check fails.

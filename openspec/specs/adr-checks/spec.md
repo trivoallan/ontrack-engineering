@@ -319,7 +319,16 @@ non-zero and say it is not set.
 
 The check SHALL also read the repository's merge settings, and SHALL run both
 parts so that one run reports every problem. On GitLab (ADR-0011
-`forge.vendor: gitlab`) it SHALL print `ADR-0009: merge settings are not read on GitLab`;
+`forge.vendor: gitlab`) it SHALL read the project's settings only in GitLab
+CI and when `GITLAB_TOKEN` is set, printing that they are not read otherwise
+and not failing. It SHALL read `merge_method`, `squash_option` and
+`remove_source_branch_after_merge` from `$CI_API_V4_URL/projects/$CI_PROJECT_ID`
+with `curl`, the token passed on stdin and never on the command line, and
+SHALL fail, naming each mismatch, when `squash_option` is not `always` for
+`squash` or not `never` otherwise, when `merge_method` is not `merge` for
+`merge-commit` or not `ff` for `rebase`, or when `branching.model` is
+`github-flow` and merged branches are not deleted. When the API fails or
+does not return the three fields, it SHALL fail and say so. On GitHub,
 outside GitHub Actions it SHALL print
 `ADR-0009: merge settings not read outside GitHub Actions`; in both cases this
 part SHALL NOT fail and SHALL NOT call `gh`. In GitHub Actions it SHALL read
@@ -410,6 +419,18 @@ SHALL fail and say the merge settings cannot be read.
 #### Scenario: Merge settings outside GitHub Actions
 - **WHEN** the check runs outside GitHub Actions
 - **THEN** it prints `ADR-0009: merge settings not read outside GitHub Actions` and does not call `gh`
+
+#### Scenario: GitLab merge settings match
+- **WHEN** in GitLab CI with `GITLAB_TOKEN` set, `branching.merge` is `squash`, `branching.model` is `github-flow`, and the project has `squash_option: always` and deletes merged branches
+- **THEN** the merge-settings part passes, and the token is not on `curl`'s command line
+
+#### Scenario: GitLab merge settings drift
+- **WHEN** in GitLab CI `branching.merge` is `squash` and the project has `squash_option: default_on`
+- **THEN** the check exits non-zero and says `squash_option is default_on, not always`
+
+#### Scenario: GitLab without a token
+- **WHEN** in GitLab CI `GITLAB_TOKEN` is not set
+- **THEN** the check prints that the merge settings are not read and does not fail
 
 ### Requirement: ADR-0015 check
 When `secrets.guard` is `gitleaks`, `governance-check ADR-0015` SHALL run

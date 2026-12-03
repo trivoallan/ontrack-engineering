@@ -513,10 +513,7 @@ const Merging = z.object({ model: z.enum(['github-flow', 'trunk-based', 'gitflow
 // branch is deleted). Read in GitHub Actions only, as ADR-0022's ruleset: locally, whether gh is
 // signed in would decide the result. GraphQL, as the token of a read-only job sees these fields there.
 function mergeSettings(root: string, file: string, text: string): number {
-  if (onGitLab(root)) {
-    console.log('ADR-0009: merge settings are not read on GitLab');
-    return 0;
-  }
+  if (onGitLab(root)) return gitlabMergeSettings(root, file, text);
   if (process.env.GITHUB_ACTIONS !== 'true') {
     console.log('ADR-0009: merge settings not read outside GitHub Actions');
     return 0;
@@ -544,6 +541,53 @@ function mergeSettings(root: string, file: string, text: string): number {
     return 0;
   }
   console.error(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the repository settings ${wrong.join(', ')}`);
+  return 1;
+}
+
+// On GitLab, read in GitLab CI only, with a GITLAB_TOKEN the project provides (a project access
+// token with read_api): the job token cannot read the project's settings. Without it, not read.
+// ponytail: squash checks squash_option only; merge_method is free, so a merge commit may follow the squash.
+const GITLAB_MERGE: Record<string, { squash: string; method?: string[] }> = {
+  squash: { squash: 'always' },
+  'merge-commit': { squash: 'never', method: ['merge'] },
+  rebase: { squash: 'never', method: ['ff'] },
+};
+
+function gitlabMergeSettings(root: string, file: string, text: string): number {
+  const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL, CI_PROJECT_ID } = process.env;
+  if (GITLAB_CI !== 'true') {
+    console.log('ADR-0009: merge settings not read outside GitLab CI');
+    return 0;
+  }
+  if (!GITLAB_TOKEN) {
+    console.log('ADR-0009: merge settings not read, GITLAB_TOKEN is not set');
+    return 0;
+  }
+  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
+  if (!CI_API_V4_URL || !CI_PROJECT_ID) throw new CheckError('ADR-0009: CI_API_V4_URL or CI_PROJECT_ID is not set, so the merge settings cannot be read');
+  // The token reaches curl on stdin, not on its command line.
+  const r = spawnSync('curl', ['-sS', '--fail-with-body', '-H', '@-', `${CI_API_V4_URL}/projects/${CI_PROJECT_ID}`], { cwd: root, encoding: 'utf8', input: `PRIVATE-TOKEN: ${GITLAB_TOKEN}\n` });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError('ADR-0009: curl is not installed, so the merge settings cannot be read');
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new CheckError(`ADR-0009: the GitLab API failed, so the merge settings cannot be read: ${(r.stderr || r.stdout).trim()}`);
+  let project: Record<string, unknown>;
+  try {
+    project = JSON.parse(r.stdout);
+  } catch {
+    throw new CheckError('ADR-0009: the GitLab API returned merge settings that are not JSON');
+  }
+  const missing = ['merge_method', 'squash_option', 'remove_source_branch_after_merge'].filter((k) => project?.[k] === undefined);
+  if (missing.length) throw new CheckError(`ADR-0009: the GitLab API did not return ${missing.join(', ')}; GITLAB_TOKEN needs a role that reads the project's settings`);
+  const want = GITLAB_MERGE[merge];
+  const wrong: string[] = [];
+  if (project.squash_option !== want.squash) wrong.push(`squash_option is ${project.squash_option}, not ${want.squash}`);
+  if (want.method && !want.method.includes(String(project.merge_method))) wrong.push(`merge_method is ${project.merge_method}, not ${want.method.join(' or ')}`);
+  if (model === 'github-flow' && project.remove_source_branch_after_merge !== true) wrong.push('merged branches are not deleted');
+  if (!wrong.length) {
+    console.log(`ADR-0009: the project's merge settings follow branching.merge: ${merge}${model === 'github-flow' ? ' and delete merged branches' : ''}`);
+    return 0;
+  }
+  console.error(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the project settings ${wrong.join(', ')}`);
   return 1;
 }
 
