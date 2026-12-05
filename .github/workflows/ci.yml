@@ -71,8 +71,12 @@ jobs:
       # GITHUB_HEAD_REF, as the checkout is detached. The checkout's script, as
       # above, so the tool-branch exemption (release-please--, dependabot/, ...)
       # is the one in this pull request, not the older pinned copy. Not skipped
-      # for Dependabot: its branches are exempt in the check itself.
-      - run: node checks/ontrack-engineering-check.ts ADR-0009
+      # for Dependabot: its branches are exempt in the check itself. It also
+      # reads the repository's merge settings (revision 2), through gh with
+      # this job's read-only token.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node checks/ontrack-engineering-check.ts ADR-0009
       # ADR-0016: the configured schema, openspec's validation, and no change
       # left in openspec/changes/ with every task checked (revision 3: a
       # change is archived in the pull request that checks its last task).

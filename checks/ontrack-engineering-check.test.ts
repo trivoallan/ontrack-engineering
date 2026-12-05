@@ -528,7 +528,8 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
 }
 
 // The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
-const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '' };
+// GITHUB_ACTIONS cleared too: these tests run in CI, and a test that wants it sets it.
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '' };
 
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
@@ -624,10 +625,59 @@ test('ADR-0009: explicit branch wins', () => {
   assert.match(r.stdout, /docs\/readme/);
 });
 
+// A `gh` on PATH that prints the repository's merge settings; `null` makes it fail.
+function ci09(cwd: string, settings: object | null) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.settings.json'), JSON.stringify(settings));
+  const body = settings === null ? 'echo "HTTP 401: Bad credentials" >&2; exit 1' : `cat "${join(cwd, '.settings.json')}"`;
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0009', '--branch', 'feat/x'], { PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+}
+const squashOnly = { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false, deleteBranchOnMerge: true };
+
+test('ADR-0009: merge settings not read outside GitHub Actions', () => {
+  const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009', '--branch', 'feat/x']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ADR-0009: merge settings not read outside GitHub Actions$/m);
+});
+
+test('ADR-0009: merge settings match in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), squashOnly);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /allows only squash merges and deletes merged branches/);
+});
+
+test('ADR-0009: merge settings drift in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), { ...squashOnly, mergeCommitAllowed: true, deleteBranchOnMerge: false });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /branching\.merge is squash .* merge-commit is allowed, merged branches are not deleted/);
+});
+
+test('ADR-0009: squash ruled but squash off in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), { ...squashOnly, squashMergeAllowed: false, rebaseMergeAllowed: true });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /squash is not allowed, rebase is allowed/);
+});
+
+test('ADR-0009: merge settings unreadable in CI', () => {
+  const r = ci09(branched({ adrs: branchingAdr('[feat]') }), null);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /gh api graphql failed, so the merge settings cannot be read: HTTP 401/);
+});
+
+test('ADR-0009: bad branch name and drift both reported', () => {
+  const dir = branched({ adrs: branchingAdr('[fix]') });
+  const r = ci09(dir, { ...squashOnly, rebaseMergeAllowed: true });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /branch feat\/x is not/);
+  assert.match(r.stderr, /rebase is allowed/);
+});
+
 test('ADR-0009: default branch', () => {
   const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009']);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, 'ADR-0009: main is the default branch, nothing to check\n');
+  assert.equal(r.stdout, 'ADR-0009: main is the default branch, nothing to check\nADR-0009: merge settings not read outside GitHub Actions\n');
 });
 
 test('ADR-0009: default branch without origin/HEAD', () => {
@@ -645,7 +695,7 @@ test('ADR-0009: release tool branch', () => {
   git(dir, 'switch', '-q', '--detach');
   const r = runWith(dir, ['ADR-0009'], { GITHUB_HEAD_REF: 'release-please--branches--main--components--ontrack-governance' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, 'ADR-0009: release-please--branches--main--components--ontrack-governance is a tool branch (ADR-0012 delivery.release_tool: release-please), nothing to check\n');
+  assert.equal(r.stdout, 'ADR-0009: release-please--branches--main--components--ontrack-governance is a tool branch (ADR-0012 delivery.release_tool: release-please), nothing to check\nADR-0009: merge settings not read outside GitHub Actions\n');
 });
 
 test('ADR-0009: releaser-pleaser branch', () => {
@@ -2094,6 +2144,64 @@ const onGitLab = (gate = 'blocking', audit = 'none', integration = 'up-to-date',
 });
 const gitlabCi = { '.gitlab-ci.yml': 'test:\n  script: [true]\n' };
 // Not a line may say that a setting of the forge was found.
+
+// --- ADR-0009 on GitLab: a `curl` on PATH that prints the project, or fails when `project` is null.
+// It reads the header on stdin, as curl does, and records its arguments, so a test can show the token never reaches them.
+function gl09(cwd: string, project: object | null, env: Record<string, string> = {}) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.project.json'), JSON.stringify(project));
+  const body = project === null ? 'echo \'{"message":"401 Unauthorized"}\'; exit 22' : `cat "${join(cwd, '.project.json')}"`;
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\ncat > /dev/null\necho "$@" > "${join(cwd, '.argv')}"\n${body}\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0009', '--branch', 'feat/x'], {
+    PATH: [bin, barePath].join(':'), GITLAB_CI: 'true', GITLAB_TOKEN: 'glpat-secret', CI_API_V4_URL: 'https://gitlab.example/api/v4', CI_PROJECT_ID: '7', ...env,
+  });
+}
+const glRepo = () => branched({ adrs: { ...branchingAdr('[feat]'), ...onGitLab() } });
+const glSquash = { merge_method: 'merge', squash_option: 'always', remove_source_branch_after_merge: true };
+
+test('ADR-0009 on GitLab: merge settings not read outside GitLab CI, nor without a token', () => {
+  let r = runWith(glRepo(), ['ADR-0009', '--branch', 'feat/x'], { GITLAB_CI: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ADR-0009: merge settings not read outside GitLab CI$/m);
+  r = gl09(glRepo(), glSquash, { GITLAB_TOKEN: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /merge settings not read, GITLAB_TOKEN is not set/);
+});
+
+test('ADR-0009 on GitLab: merge settings match, token kept off the command line', () => {
+  const dir = glRepo();
+  const r = gl09(dir, glSquash);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /follow branching\.merge: squash and delete merged branches/);
+  const argv = readFileSync(join(dir, '.argv'), 'utf8');
+  assert.match(argv, /https:\/\/gitlab\.example\/api\/v4\/projects\/7/);
+  assert.doesNotMatch(argv, /glpat-secret/);
+});
+
+test('ADR-0009 on GitLab: merge settings drift', () => {
+  const r = gl09(glRepo(), { merge_method: 'merge', squash_option: 'default_on', remove_source_branch_after_merge: false });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /squash_option is default_on, not always, merged branches are not deleted/);
+});
+
+test('ADR-0009 on GitLab: rebase needs fast-forward merges', () => {
+  const dir = branched({ adrs: { 'ADR-0009-branching.md': '  branching:\n    model: trunk-based\n    merge: rebase\n    prefixes: [feat]', ...onGitLab() } });
+  const r = gl09(dir, { merge_method: 'rebase_merge', squash_option: 'never', remove_source_branch_after_merge: false });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /merge_method is rebase_merge, not ff/);
+  assert.doesNotMatch(r.stderr, /not deleted/);
+});
+
+test('ADR-0009 on GitLab: settings unreadable', () => {
+  let r = gl09(glRepo(), null);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /the GitLab API failed, so the merge settings cannot be read: .*401/);
+  r = gl09(glRepo(), { merge_method: 'merge' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /did not return squash_option, remove_source_branch_after_merge/);
+});
+
 const readsNoSetting = (r: { stdout: string }) => assert.doesNotMatch(r.stdout, /ruleset on|are strict|merge queue on/);
 
 test('forge.vendor: absent reads as github', () => {
