@@ -355,10 +355,10 @@ test('wiring: arc42 under another root', () => {
   assert.match(r.stdout, /docs\/architecture\/arc42\/01-x\.md/);
 });
 
-test('wiring: gate states its ceiling', () => {
+test('wiring: the gate says the ruleset is not read locally', () => {
   const r = run(wired({ adrs: { 'ADR-0011-forge-and-ci.md': '  forge:\n    gate: blocking\n    audit: none\n    integration: none' }, files: { '.github/workflows/ci.yml': 'on: push\n' } }), 'ADR-0011');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /ruleset .* is not verified/);
+  assert.match(r.stdout, /^ADR-0011: ruleset not read outside GitHub Actions$/m);
 });
 
 const delivery = (release: string, target: string, manifests: string) => ({
@@ -1574,7 +1574,7 @@ test('ADR-0011: audit runs zizmor offline, without config, on the committed work
   const r = runWith(dir, ['ADR-0011'], { PATH: onTools(dir) });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /zizmor 0\.0\.0-fake/);
-  assert.match(r.stdout, /ruleset that makes the pipeline required is not verified/);
+  assert.match(r.stdout, /ruleset not read outside GitHub Actions/);
   const call = log().split('\n').find((l) => l.startsWith('--offline'))!;
   assert.match(call, /^--offline --no-config --no-progress /);
   assert.match(call, /\.github\/workflows\/ci\.yml/);
@@ -1654,7 +1654,7 @@ test('ADR-0011: integration not set', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /forge\.integration is not set/);
   assert.match(r.stdout, /forge\.audit is none, nothing to check/);
-  assert.match(r.stdout, /ruleset that makes the pipeline required is not verified/);
+  assert.match(r.stdout, /ruleset not read outside GitHub Actions/);
 });
 
 test('ADR-0011: integration unknown value', () => {
@@ -1760,12 +1760,37 @@ test('ADR-0011: required check without merge_group in CI', () => {
 
 test('ADR-0011: no queue rule in CI, merge method not ruled', () => {
   const dir = integrate('queue', { '.github/workflows/ci.yml': queued });
-  const r = ci11(dir, []);
+  const r = ci11(dir, [requires(false, 'test')]);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no ruleset requires a merge queue on main/);
-  const unruled = ci11(dir, [queueRule('REBASE')]);
+  const unruled = ci11(dir, [queueRule('REBASE'), requires(false, 'test')]);
   assert.equal(unruled.status, 0, unruled.stderr);
   assert.match(unruled.stdout, /no ADR-0009 in this repository, so the queue's merge method is not compared/);
+});
+
+test('ADR-0011: gate blocking, in CI, needs a required status check', () => {
+  const dir = integrate('none', { '.github/workflows/ci.yml': pinned });
+  let r = ci11(dir, []);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /forge\.gate is blocking, but no ruleset requires a status check on main/);
+  r = ci11(dir, [requires(false)]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no ruleset requires a status check on main/);
+  r = ci11(dir, [requires(false, 'test', 'lint')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /forge\.gate is blocking, the ruleset on main requires test, lint/);
+});
+
+test('ADR-0011: gate informative reads no rule', () => {
+  const r = ci11(integrate('none', { '.github/workflows/ci.yml': pinned }, 'informative'), []);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /ruleset on/);
+});
+
+test('ADR-0011: the rules are read once for the gate and the integration', () => {
+  const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.match(/ruleset not read outside GitHub Actions/g)?.length, 1);
 });
 
 // Against the real zizmor, when it is on the PATH.
@@ -2319,9 +2344,48 @@ test('forge.vendor gitlab: the gate reads .gitlab-ci.yml at the root', () => {
   for (const gate of ['blocking', 'informative']) {
     const r = local11(wired({ adrs: onGitLab(gate, 'none', 'none'), files: gitlabCi }));
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /found \.gitlab-ci\.yml; "Pipelines must succeed" is not verified/);
+    assert.match(r.stdout, /found \.gitlab-ci\.yml/);
     readsNoSetting(r);
   }
+});
+
+// ADR-0011 on GitLab: the same curl stand-in as ADR-0009's.
+function gl11(cwd: string, project: object | null, env: Record<string, string> = {}) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.project.json'), JSON.stringify(project));
+  const body = project === null ? 'echo \'{"message":"401 Unauthorized"}\'; exit 22' : `cat "${join(cwd, '.project.json')}"`;
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\ncat > /dev/null\n${body}\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0011'], {
+    PATH: [bin, barePath].join(':'), GITLAB_CI: 'true', GITLAB_TOKEN: 'glpat-secret', CI_API_V4_URL: 'https://gitlab.example/api/v4', CI_PROJECT_ID: '7', ...env,
+  });
+}
+
+test('forge.vendor gitlab: gate blocking reads "Pipelines must succeed"', () => {
+  const dir = wired({ adrs: onGitLab('blocking', 'none', 'none'), files: gitlabCi });
+  let r = gl11(dir, { only_allow_merge_if_pipeline_succeeds: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /forge\.gate is blocking, "Pipelines must succeed" is on/);
+  r = gl11(dir, { only_allow_merge_if_pipeline_succeeds: false });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /"Pipelines must succeed" is off in the project's merge checks/);
+  r = gl11(dir, {});
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ADR-0011: the GitLab API did not return only_allow_merge_if_pipeline_succeeds/);
+  r = gl11(dir, null);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ADR-0011: the GitLab API failed, so the merge checks cannot be read/);
+  r = gl11(dir, {}, { GITLAB_TOKEN: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ADR-0011: merge checks not read, GITLAB_TOKEN is not set/);
+  r = local11(dir);
+  assert.match(r.stdout, /ADR-0011: merge checks not read outside GitLab CI/);
+});
+
+test('forge.vendor gitlab: gate informative reads no setting', () => {
+  const r = gl11(wired({ adrs: onGitLab('informative', 'none', 'none'), files: gitlabCi }), null);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /merge checks/);
 });
 
 test('forge.vendor gitlab: no pipeline file', () => {

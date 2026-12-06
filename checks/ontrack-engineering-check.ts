@@ -317,7 +317,7 @@ function githubOnly(row: Row): boolean {
   return paths.length > 0 && paths.every((p) => p.startsWith('.github/'));
 }
 
-const gate: Row = { exists: [WORKFLOWS], note: 'the ruleset that makes the pipeline required is not verified' };
+const gate: Row = { exists: [WORKFLOWS] };
 
 // ADR number -> traits it wires. `row(value, ctx)` returns a row, or null for
 // "nothing to check". ctx: { root, traits: { <group>: { <key>: validated value } } }.
@@ -585,31 +585,38 @@ const GITLAB_MERGE: Record<string, { squash: string; method?: string[] }> = {
   rebase: { squash: 'never', method: ['ff'] },
 };
 
-function gitlabMergeSettings(root: string, file: string, text: string): number {
+// The project's settings, through the GitLab API: null (and why, on stdout) outside GitLab CI or without GITLAB_TOKEN.
+function gitlabProject(root: string, number: string, what: string, keys: string[]): Record<string, unknown> | null {
   const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL, CI_PROJECT_ID } = process.env;
   if (GITLAB_CI !== 'true') {
-    console.log('ADR-0009: merge settings not read outside GitLab CI');
-    return 0;
+    console.log(`${number}: ${what} not read outside GitLab CI`);
+    return null;
   }
   if (!GITLAB_TOKEN) {
-    console.log('ADR-0009: merge settings not read, GITLAB_TOKEN is not set');
-    return 0;
+    console.log(`${number}: ${what} not read, GITLAB_TOKEN is not set`);
+    return null;
   }
-  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
-  if (!CI_API_V4_URL || !CI_PROJECT_ID) throw new CheckError('ADR-0009: CI_API_V4_URL or CI_PROJECT_ID is not set, so the merge settings cannot be read');
+  if (!CI_API_V4_URL || !CI_PROJECT_ID) throw new CheckError(`${number}: CI_API_V4_URL or CI_PROJECT_ID is not set, so the ${what} cannot be read`);
   // The token reaches curl on stdin, not on its command line.
   const r = spawnSync('curl', ['-sS', '--fail-with-body', '-H', '@-', `${CI_API_V4_URL}/projects/${CI_PROJECT_ID}`], { cwd: root, encoding: 'utf8', input: `Authorization: Bearer ${GITLAB_TOKEN}\n` });
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError('ADR-0009: curl is not installed, so the merge settings cannot be read');
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError(`${number}: curl is not installed, so the ${what} cannot be read`);
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new CheckError(`ADR-0009: the GitLab API failed, so the merge settings cannot be read: ${(r.stderr || r.stdout).trim()}`);
+  if (r.status !== 0) throw new CheckError(`${number}: the GitLab API failed, so the ${what} cannot be read: ${(r.stderr || r.stdout).trim()}`);
   let project: Record<string, unknown>;
   try {
     project = JSON.parse(r.stdout);
   } catch {
-    throw new CheckError('ADR-0009: the GitLab API returned merge settings that are not JSON');
+    throw new CheckError(`${number}: the GitLab API returned ${what} that are not JSON`);
   }
-  const missing = ['merge_method', 'squash_option', 'remove_source_branch_after_merge'].filter((k) => project?.[k] === undefined);
-  if (missing.length) throw new CheckError(`ADR-0009: the GitLab API did not return ${missing.join(', ')}; GITLAB_TOKEN needs a role that reads the project's settings`);
+  const missing = keys.filter((k) => project?.[k] === undefined);
+  if (missing.length) throw new CheckError(`${number}: the GitLab API did not return ${missing.join(', ')}; GITLAB_TOKEN needs a role that reads the project's settings`);
+  return project;
+}
+
+function gitlabMergeSettings(root: string, file: string, text: string): number {
+  const project = gitlabProject(root, 'ADR-0009', 'merge settings', ['merge_method', 'squash_option', 'remove_source_branch_after_merge']);
+  if (project === null) return 0;
+  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
   const want = GITLAB_MERGE[merge];
   const wrong: string[] = [];
   if (project.squash_option !== want.squash) wrong.push(`squash_option is ${project.squash_option}, not ${want.squash}`);
@@ -1094,7 +1101,7 @@ function license(root: string, file: string): number {
 // ADR-0011: forge.gate is wiring; forge.audit runs zizmor on what the workflows say.
 // ponytail: an open value, as secrets.guard; only zizmor has something to run.
 const forgeGate = (row: Row) => wiring('ADR-0011', [{ group: 'forge', key: 'gate', row: byValue({ blocking: row, informative: row }) }]);
-const gitlabGate: Row = { exists: [['.gitlab-ci.yml']], note: '"Pipelines must succeed" is not verified' };
+const gitlabGate: Row = { exists: [['.gitlab-ci.yml']] };
 const VENDORS = ['github', 'gitlab'];
 const ForgeAudit = z.object({ audit: one() });
 const ForgeIntegration = z.object({ integration: z.enum(['queue', 'up-to-date', 'none']) });
@@ -1124,11 +1131,45 @@ function forge(root: string, file: string, opts: Options): number {
       return null;
     }
   };
+  // The default branch's rules, read once for the gate and the integration.
+  let cached: ReturnType<typeof branchRules> | undefined;
+  const rules: Rules = (name) => (cached === undefined ? (cached = branchRules(root, 'ADR-0011', name)) : cached);
+  if (readTraits(text, 'forge')?.gate === 'blocking' && !(gitlab ? gitlabGateSetting(root) : gateRules(rules))) failed = true;
   const audit = read(ForgeAudit)?.audit;
   if (audit !== undefined && !forgeAudit(root, audit, gitlab)) failed = true;
   const integration = read(ForgeIntegration)?.integration;
-  if (integration !== undefined && !forgeIntegration(root, text, integration, gitlab)) failed = true;
+  if (integration !== undefined && !forgeIntegration(root, text, integration, gitlab, rules)) failed = true;
   return failed ? 1 : 0;
+}
+
+type Rules = (name: string) => ReturnType<typeof branchRules>;
+
+// Revision 7: with blocking, the default branch's rules require at least one status check.
+function gateRules(rules: Rules): boolean {
+  const name = 'ADR-0011: forge.gate is blocking';
+  const read = rules(name);
+  if (read === null) return true;
+  const contexts = read.rules.filter((r) => r?.type === 'required_status_checks')
+    .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
+  if (!contexts.length) {
+    console.error(`${name}, but no ruleset requires a status check on ${read.branch}, so a red pipeline does not prevent a merge`);
+    return false;
+  }
+  console.log(`${name}, the ruleset on ${read.branch} requires ${contexts.join(', ')}`);
+  return true;
+}
+
+// On GitLab, "Pipelines must succeed", read as ADR-0009 reads the merge settings.
+function gitlabGateSetting(root: string): boolean {
+  const name = 'ADR-0011: forge.gate is blocking';
+  const project = gitlabProject(root, 'ADR-0011', 'merge checks', ['only_allow_merge_if_pipeline_succeeds']);
+  if (project === null) return true;
+  if (project.only_allow_merge_if_pipeline_succeeds !== true) {
+    console.error(`${name}, but "Pipelines must succeed" is off in the project's merge checks`);
+    return false;
+  }
+  console.log(`${name}, "Pipelines must succeed" is on`);
+  return true;
 }
 
 function forgeAudit(root: string, audit: string, gitlab: boolean): boolean {
@@ -1159,7 +1200,7 @@ function forgeAudit(root: string, audit: string, gitlab: boolean): boolean {
 const SCANS = /^\s*-?\s*uses:\s*["']?github\/codeql-action\/(analyze|upload-sarif)@/m;
 const MERGE_METHOD: Record<string, string> = { squash: 'SQUASH', 'merge-commit': 'MERGE', rebase: 'REBASE' };
 
-function forgeIntegration(root: string, adr: string, integration: string, gitlab: boolean): boolean {
+function forgeIntegration(root: string, adr: string, integration: string, gitlab: boolean, branchRulesOf: Rules): boolean {
   const name = `ADR-0011: forge.integration is ${integration}`;
   const fail = (msg: string) => { console.error(`${name}, but ${msg}`); return false; };
   const gateValue = readTraits(adr, 'forge')?.gate;
@@ -1190,7 +1231,7 @@ function forgeIntegration(root: string, adr: string, integration: string, gitlab
     }
     if (ok) console.log(`${name}, ${queued.map(({ f }) => f).join(', ')} run(s) on merge_group`);
   }
-  const rules = branchRules(root, 'ADR-0011', name);
+  const rules = branchRulesOf(name);
   if (rules === null) return ok;
   if (integration === 'up-to-date') {
     const checks = rules.rules.filter((r) => r?.type === 'required_status_checks');

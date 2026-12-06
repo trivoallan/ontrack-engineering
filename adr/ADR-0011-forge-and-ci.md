@@ -3,7 +3,7 @@ adr: ADR-0011
 slug: forge-and-ci
 title: Forge and continuous integration
 status: proposed
-revision: 6
+revision: 7
 date:
 authors: []
 supersedes: []
@@ -286,7 +286,7 @@ adr: ADR-0011
 slug: forge-and-ci
 title: Forge and continuous integration
 status: accepted
-revision: 6
+revision: 7
 date: 2026-11-15
 authors: [Your Name]
 supersedes: []
@@ -306,18 +306,23 @@ runs it from your repository's root. It reads the keys you ruled:
 - `forge.vendor`: absent reads as `github`. An empty key, or a value other
   than `github` and `gitlab`, fails. **With `gitlab`**, the lines below change:
   - `forge.gate: blocking` or `informative` asks for a committed
-    `.gitlab-ci.yml` at the root, and says that "Pipelines must succeed" is
-    not verified;
+    `.gitlab-ci.yml` at the root. With `blocking`, in GitLab CI, it also
+    reads that "Pipelines must succeed" is on, with the `GITLAB_TOKEN`
+    variable [ADR-0009](ADR-0009-branching.md) describes (a project access
+    token with `read_api`). Without it, or outside GitLab CI, the setting is
+    not read;
   - `forge.audit: zizmor` and `forge.integration: queue` fail;
   - `up-to-date` and `none` say that the merge settings and the triggers are
     not read. `up-to-date` still requires `forge.gate: blocking`;
-  - **no setting of GitLab is read**, in CI or elsewhere: the job's token
-    does not give access to the protected branches. A check that passes here
-    has verified a file, never a setting.
+  - no other setting of GitLab is read: the job's token does not give access
+    to the protected branches.
 - `forge.gate`: with `blocking` or `informative`, at least one workflow in
-  `.github/workflows/`. This checks presence only. **It does not verify the
-  ruleset** that makes the pipeline required on the default branch: that is
-  a GitHub setting, outside the repository, and the check's output says so.
+  `.github/workflows/`. With `blocking`, **in GitHub Actions only**, it also
+  reads the default branch's rules through `gh api`, as ADR-0022's check
+  does, and fails unless a ruleset requires at least one status check: that
+  setting changes in the forge's interface, with no pull request. Give the
+  step the job's token (`GH_TOKEN: ${{ github.token }}`); read access is
+  enough. Outside GitHub Actions, it says it did not read the ruleset.
 - `forge.audit`: with `zizmor`, it runs `zizmor --offline --no-config` on
   the committed workflows and fails on any finding no inline ignore covers.
   This one reads what the workflows say. It loads no configuration, so a
@@ -543,3 +548,4 @@ a repository that already ruled must rule on again.
 - Revision 4: `forge.review` moves to [ADR-0022](ADR-0022-review-and-merge.md) as `review.by`, with what it leaves beside each value of `forge.gate`. Rule on `review.by` there, then delete `forge.review` from this file: the check fails while it remains.
 - Revision 5: a new key, `forge.integration` (`queue`, `up-to-date` or `none`; recommended `queue` when an organization owns the repository, `up-to-date` otherwise), and what each value fixes. Rule on `forge.integration`; nothing else to rule on again.
 - Revision 6: a new key, `forge.vendor` (`github` or `gitlab`), and what each value of the other keys means on self-managed GitLab CE. An absent key reads as `github`: a repository on GitHub has nothing to rule on. A repository that ruled this ADR `rejected` because its forge is GitLab may rule it again, with `forge.vendor: gitlab`.
+- Revision 7: with `forge.gate: blocking`, the check reads the forge's setting: in GitHub Actions, that a ruleset requires at least one status check on the default branch; in GitLab CI with a `GITLAB_TOKEN`, that "Pipelines must succeed" is on. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0011 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the setting read. Turn the setting on if the check fails.

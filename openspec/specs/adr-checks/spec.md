@@ -177,8 +177,7 @@ The arc42 row looks under `docs/architecture/arc42/` whatever ADR-0008's
 `docs.root` says: the architecture document does not move with the user
 documentation. A
 `deployment.manifests` value holding `://` is a URL and has no row. The
-ADR-0011 line SHALL say that the ruleset requiring the pipeline is not
-verified. With `dependencies.updater: renovate`, `dependencies.automerge` has
+ADR-0011 rules are read by the requirement "ADR-0011 gate check". With `dependencies.updater: renovate`, `dependencies.automerge` has
 no row. A `contains all` row passes only when a single file holds, for each
 of its lists, one of that list's strings. `code_scanning.fail_on` has no row: with `codeql`, the requirement
 "ADR-0024 code scanning ruleset" reads the ruleset; the workflow's flags
@@ -195,9 +194,9 @@ GitLab forge" applies in place of what this one says of GitHub.
 - **WHEN** ADR-0008 has `docs.root: site/` and ADR-0010 has `architecture.document: arc42`
 - **THEN** the ADR-0010 check looks for the twelve files under `docs/architecture/arc42/`, not `site/architecture/arc42/`
 
-#### Scenario: Gate states its ceiling
-- **WHEN** ADR-0011 has `forge.gate: blocking` and the repository tracks `.github/workflows/ci.yml`
-- **THEN** the check exits `0` and its line says the ruleset is not verified
+#### Scenario: Gate outside CI
+- **WHEN** ADR-0011 has `forge.gate: blocking`, the repository tracks `.github/workflows/ci.yml`, and the check runs outside GitHub Actions
+- **THEN** the check exits `0` and prints `ADR-0011: ruleset not read outside GitHub Actions`
 
 #### Scenario: Manifests elsewhere
 - **WHEN** ADR-0012 has `deployment.manifests: https://github.com/acme/deploy`
@@ -1260,7 +1259,7 @@ copy read as a ruling. An absent key, or no such copy, SHALL read as
 the ADR-0011 check SHALL fail and name both values.
 
 With `gitlab`:
-- ADR-0011 `forge.gate: blocking` or `informative` SHALL require a tracked `.gitlab-ci.yml` at the root, and SHALL print that "Pipelines must succeed" is not verified;
+- ADR-0011 `forge.gate: blocking` or `informative` SHALL require a tracked `.gitlab-ci.yml` at the root. With `blocking`, the check SHALL read "Pipelines must succeed" as the requirement "ADR-0011 gate check" says;
 - ADR-0011 `forge.audit: zizmor` SHALL fail and say zizmor reads GitHub Actions workflows only;
 - ADR-0011 `forge.integration: queue` SHALL fail and say merge trains are not in Community Edition;
 - ADR-0011 `forge.integration: up-to-date` or `none` SHALL print that the merge settings and triggers are not read on GitLab, `up-to-date` still requiring `forge.gate: blocking`;
@@ -1268,7 +1267,9 @@ With `gitlab`:
 - the ADR-0022 ruleset part SHALL print that protected branches are not read on GitLab, and SHALL NOT call `gh`;
 - a row that reads only files under `.github/` (ADR-0012, ADR-0018, ADR-0021, ADR-0024) SHALL print `<number>: <trait> is <value>, not measured on GitLab, not checked`, and SHALL NOT fail.
 
-No line printed with `gitlab` SHALL say that a forge setting was found.
+No line printed with `gitlab` SHALL say that a forge setting was found,
+except the settings read through the GitLab API with `GITLAB_TOKEN` (ADR-0009's
+merge settings, ADR-0011's "Pipelines must succeed").
 
 #### Scenario: Vendor absent
 - **WHEN** an accepted ADR-0011 has no `forge.vendor`
@@ -1280,7 +1281,7 @@ No line printed with `gitlab` SHALL say that a forge setting was found.
 
 #### Scenario: Gate on GitLab
 - **WHEN** `forge.vendor` is `gitlab`, `forge.gate` is `blocking` and `.gitlab-ci.yml` is tracked
-- **THEN** the gate passes and the output says "Pipelines must succeed" is not verified
+- **THEN** the gate passes and, outside GitLab CI, the output says the merge checks are not read
 
 #### Scenario: No pipeline file on GitLab
 - **WHEN** `forge.vendor` is `gitlab`, `forge.gate` is `blocking` and no `.gitlab-ci.yml` is tracked
@@ -1427,3 +1428,40 @@ same terms as `ontrack-engineering-check`.
 #### Scenario: Faulty glossary
 - **WHEN** the glossary has a plain `avoid` column
 - **THEN** the generator exits non-zero and writes no file
+
+### Requirement: ADR-0011 gate check
+With `forge.gate: blocking`, `ontrack-engineering-check ADR-0011` SHALL read
+the forge setting that makes a red pipeline prevent a merge. With
+`informative` or `none` it SHALL read no setting for the gate.
+
+On GitHub, in GitHub Actions, it SHALL read the rules that apply to the
+default branch, as the integration check does, and SHALL fail when no
+`required_status_checks` rule names at least one check, saying no ruleset
+requires a status check on that branch. It SHALL print the checks required
+otherwise. It SHALL read the rules once per run, for the gate and
+`forge.integration` together. Outside GitHub Actions it SHALL print
+`ADR-0011: ruleset not read outside GitHub Actions` once, and SHALL NOT fail.
+
+On GitLab, in GitLab CI and with `GITLAB_TOKEN` set, it SHALL read
+`only_allow_merge_if_pipeline_succeeds` from the project through the API, as
+the ADR-0009 check reads the merge settings, and SHALL fail when it is not
+`true`, saying "Pipelines must succeed" is off. Outside GitLab CI, or without
+`GITLAB_TOKEN`, it SHALL print that the merge checks are not read and SHALL
+NOT fail. When the API fails or does not return the field, it SHALL fail and
+say so.
+
+#### Scenario: No required check
+- **WHEN** `forge.gate` is `blocking` and, in GitHub Actions, the default branch's rules hold no required status check
+- **THEN** the check exits non-zero and says no ruleset requires a status check on the default branch
+
+#### Scenario: Required checks named
+- **WHEN** `forge.gate` is `blocking` and the rules require `test` and `lint`
+- **THEN** the gate passes and the output names `test, lint`
+
+#### Scenario: Informative gate
+- **WHEN** `forge.gate` is `informative`
+- **THEN** no rule and no setting is read for the gate
+
+#### Scenario: Pipelines must succeed off
+- **WHEN** `forge.vendor` is `gitlab`, `forge.gate` is `blocking`, and in GitLab CI the project has `only_allow_merge_if_pipeline_succeeds: false`
+- **THEN** the check exits non-zero and says "Pipelines must succeed" is off
