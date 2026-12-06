@@ -1,7 +1,7 @@
 # adr-checks Specification
 
 ## Purpose
-Defines `governance-check`, the command a ontrack-engineering ADR's `check:` line calls,
+Defines `ontrack-engineering-check`, the command a ontrack-engineering ADR's `check:` line calls,
 so that `ontrack check` can tell a consuming repository when its work departs
 from a decision it ruled.
 

@@ -33,7 +33,6 @@
   ],
   "bin": {
     "ontrack-engineering-check": "dist/ontrack-engineering-check.js",
-    "governance-check": "dist/ontrack-engineering-check.js",
     "ontrack-engineering-glossary": "dist/ontrack-engineering-glossary.js"
   },
   "engines": {

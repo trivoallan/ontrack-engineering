@@ -104,12 +104,10 @@ test('installed, only the namespace of its alias is read', () => {
   assert.doesNotMatch(run().stderr, /several files match|no file matches/);
 });
 
-// npm links every `bin` entry into node_modules/.bin: the old name runs the same
-// script until the change that removes it, so imported `check:` lines keep working.
-test('both command names ship the one compiled script', () => {
+// npm links every `bin` entry into node_modules/.bin; `governance-check` is gone.
+test('the command ships one compiled script', () => {
   const { bin, files } = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { bin: Record<string, string>; files: string[] };
-  assert.deepEqual(Object.keys(bin).sort(), ['governance-check', 'ontrack-engineering-check', 'ontrack-engineering-glossary']);
-  assert.equal(bin['governance-check'], bin['ontrack-engineering-check']);
+  assert.deepEqual(Object.keys(bin).sort(), ['ontrack-engineering-check', 'ontrack-engineering-glossary']);
   assert.ok(files.includes(bin['ontrack-engineering-check']));
   // ADR-0028's generator ships beside the check, with the module both import.
   assert.ok(files.includes(bin['ontrack-engineering-glossary']) && files.includes('dist/glossary.js'));
