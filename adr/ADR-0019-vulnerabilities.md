@@ -3,7 +3,7 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: proposed
-revision: 2
+revision: 3
 date:
 authors: []
 supersedes: []
@@ -72,7 +72,9 @@ licences too.
    that does not exist. That combination is forbidden.
 2. **The scan runs on every pull request and on a schedule** on the default
    branch, at least weekly: the first catches what a change brings in, the
-   second what the database learned since.
+   second what the database learned since. It reads the development
+   dependencies too: they run in CI and on contributors' machines. Syft,
+   which Grype catalogs with, leaves them out of a lockfile by default.
 3. **Only a fixable vulnerability fails the check** (`--only-fixed` for
    Grype). A vulnerability with no fixed version cannot be resolved by a
    change, so blocking on it blocks every change. It is still reported.
@@ -112,12 +114,22 @@ same publisher; ruling `sbom: cyclonedx` with `scanner: grype` means Syft
 writes the SBOM, unless you name another tool in your reason.
 
 **What `grype` looks like in practice.** In the pipeline, on pull requests
-and on a weekly `schedule:`, with `anchore/scan-action` pinned by SHA:
+and on a weekly `schedule:`, with `anchore/sbom-action` and
+`anchore/scan-action` pinned by SHA. Syft writes the SBOM with the
+development dependencies (rule 2), and Grype scans it:
 
 ```yaml
-- uses: anchore/scan-action@<sha> # vX.Y.Z
+- uses: anchore/sbom-action@<sha> # vX.Y.Z
+  env:
+    SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true'
   with:
     path: .
+    format: cyclonedx-json
+    output-file: sbom.cdx.json
+    upload-artifact: false
+- uses: anchore/scan-action@<sha> # vX.Y.Z
+  with:
+    sbom: sbom.cdx.json
     severity-cutoff: critical   # vulnerabilities.fail_on
     only-fixed: true            # rule 3
     fail-build: true
@@ -125,10 +137,11 @@ and on a weekly `schedule:`, with `anchore/scan-action` pinned by SHA:
 ```
 
 The SARIF output can be uploaded to code scanning, so findings below the
-threshold remain visible. Locally, or on a release's SBOM:
+threshold remain visible. Locally, or on a release's SBOM (which leaves
+the development dependencies out: it describes what is shipped):
 
 ```bash
-syft . -o cyclonedx-json=sbom.cdx.json
+SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true syft . -o cyclonedx-json=sbom.cdx.json
 grype sbom:./sbom.cdx.json --fail-on critical --only-fixed
 ```
 
@@ -182,7 +195,7 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: accepted
-revision: 2
+revision: 3
 date: 2026-11-14
 authors: [Your Name]
 supersedes: []
@@ -304,3 +317,4 @@ here. See ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
+- Revision 3: rule 2 scans the development dependencies, and the pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.

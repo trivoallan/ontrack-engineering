@@ -79,5 +79,8 @@
     "@jackchuka/mdschema-linux-x64": "0.16.1",
     "@jackchuka/mdschema-windows-arm64": "0.16.1",
     "@jackchuka/mdschema-windows-x64": "0.16.1"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }
