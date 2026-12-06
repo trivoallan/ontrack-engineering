@@ -473,8 +473,10 @@ each ship with `check: npx --no-install ontrack-engineering-check <number>`, at 
 current `revision`. Each how-to-rule block SHALL say that the line runs once
 the ADR is `accepted`, which files the check looks for, that it checks
 presence only, and that a value it has no row for passes with "nothing to
-check". ADR-0011's SHALL add that the check does not verify the ruleset that
-makes the pipeline required, and, from revision 2, that with
+check". ADR-0011's SHALL add, from revision 7, that with `forge.gate: blocking`
+the check reads in CI the setting that makes the pipeline required (a
+ruleset requiring a status check on GitHub, "Pipelines must succeed" on
+GitLab), and, from revision 2, that with
 `forge.audit: zizmor` the check also runs zizmor on the workflows, so for
 that key it checks content, not presence.
 
@@ -486,9 +488,9 @@ that key it checks content, not presence.
 - **WHEN** ADR-0018's how-to-rule block is read
 - **THEN** it names `.github/dependabot.yml` for `dependabot` and says that `none` has nothing to check
 
-#### Scenario: Gate ceiling stated
+#### Scenario: Gate setting named
 - **WHEN** ADR-0011's how-to-rule block is read
-- **THEN** it says the ruleset is not verified
+- **THEN** it says that with `blocking` the check reads the ruleset in GitHub Actions, and its `revision` is `7`
 
 ### Requirement: ADR-0009, ADR-0015 and ADR-0016 ship their check
 ADR-0009, ADR-0015 and ADR-0016 SHALL each ship with
