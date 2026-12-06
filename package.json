@@ -55,7 +55,7 @@
   },
   "ontrack": {
     "adr": "adr",
-    "namespace": "trivoallan"
+    "namespace": "engineering"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",

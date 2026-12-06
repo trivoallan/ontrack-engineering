@@ -49,7 +49,7 @@ ontrack-engineering SHALL ship exactly these ADRs:
 - **THEN** none is found
 
 ### Requirement: ADR-0001 describes the ruling mechanics
-ADR-0001 SHALL ship `accepted`, at `revision: 5`, with the trait
+ADR-0001 SHALL ship `accepted`, at `revision: 6`, with the trait
 `record-architecture-decisions.format` set to `nygard` (the template of
 `/pm-skills:develop-adr`), and with
 `check: npx --no-install ontrack-engineering-check ADR-0001`. Its Decision
@@ -65,14 +65,20 @@ reaches that repository's copy through `ontrack plan`, which reports the ADR
 line. Its rule 7 SHALL state that the schema ontrack-engineering ships is run by
 ADR-0001's own check on every ruled copy, that it refuses a half-ruled ADR,
 and that nothing is copied or installed by hand; it SHALL name no `npx`
-command and no release binary. Its rule 2 SHALL state that a repository's
+command and no release binary. Its rule 2 SHALL state that ontrack imports the package's ADRs into
+`docs/adr/<alias>/`, the alias the package is installed under, `engineering`
+recommended, and that a repository's
 own ADRs live in `docs/adr/local/`, numbered apart from any package's, that
 ontrack names them `local/<name>`, and that ADR-0001's check refuses an ADR
 file placed directly in `docs/adr/`; its rule 9 SHALL send a departure to
 `docs/adr/local/`. Its Revisions list SHALL hold a `Revision 4:` entry saying
 rule 7 changed and that there is nothing to rule on again, and a
 `Revision 5:` entry saying that no key changed and that a repository moves
-any ADR file in `docs/adr/` into `docs/adr/local/`.
+any ADR file in `docs/adr/` into `docs/adr/local/`. Its rule 4 SHALL let a
+ruled ADR receive, besides its `status` and its `check:` line, a link target
+or a `supersedes:` entry rewritten to the new path of a moved file, with no
+other character changed, and its Revisions list SHALL hold a `Revision 6:`
+entry saying no key changed.
 
 #### Scenario: Consequences name no other track
 - **WHEN** the Consequences of ADR-0001 are read
@@ -97,6 +103,14 @@ any ADR file in `docs/adr/` into `docs/adr/local/`.
 #### Scenario: Revision 5 tells what to move
 - **WHEN** ADR-0001's Revisions list is read
 - **THEN** its `Revision 5:` entry says no key changed and names the move into `docs/adr/local/`
+
+#### Scenario: Folder named after the alias
+- **WHEN** ADR-0001's rule 2 is read
+- **THEN** it says the ADRs are imported into `docs/adr/<alias>/`, recommends `engineering`, and does not name `docs/adr/trivoallan/`
+
+#### Scenario: References follow a moved file
+- **WHEN** ADR-0001's rule 4 is read
+- **THEN** it lets a ruled ADR receive a link target or a `supersedes:` entry rewritten to a moved file's new path, and nothing else beyond its `status` and `check:` line
 
 ### Requirement: Traits carried over unchanged
 ADR-0002, ADR-0005, ADR-0006, ADR-0007 and ADR-0009 SHALL ask
