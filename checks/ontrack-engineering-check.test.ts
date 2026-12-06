@@ -49,6 +49,24 @@ function check(cwd: string, ...args: string[]) {
 
 const commitlint = (scopes: string) => `    scopes: ${scopes}\n    tool: commitlint`;
 
+test('ADR-0006: a new repository with no origin lints every commit', () => {
+  const dir = repo({ traits: commitlint('[]'), messages: ['bad message', 'feat: fine'] });
+  git(dir, 'update-ref', '-d', 'refs/remotes/origin/HEAD');
+  const r = check(dir);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout, /no origin remote yet, so every commit is read/);
+  assert.match(r.stdout + r.stderr, /bad message/);
+});
+
+test('ADR-0006: origin without origin/HEAD says how to set it', () => {
+  const dir = repo({ traits: commitlint('[]'), messages: ['feat: fine'] });
+  git(dir, 'remote', 'add', 'origin', 'https://example.invalid/r.git');
+  git(dir, 'update-ref', '-d', 'refs/remotes/origin/HEAD');
+  const r = check(dir);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ADR-0006: commits\.tool is commitlint, but origin\/HEAD is not a commit here.*git remote set-head origin --auto.*--from/);
+});
+
 test('ADR missing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gc-test-'));
   const r = check(dir);
@@ -854,6 +872,16 @@ test('ADR-0015: no origin/HEAD', () => {
   assert.ok(!existsSync(join(dir, '.fake-gitleaks.log')), 'gitleaks ran');
 });
 
+test('ADR-0015: a new repository with no origin scans every commit', () => {
+  const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
+  for (const ref of git(dir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/').split('\n').filter(Boolean)) git(dir, 'update-ref', '-d', ref);
+  const log = stub(dir, 'gitleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015'], { PATH: onTools(dir) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ADR-0015: no origin remote yet, so every commit is read/);
+  assert.match(log(), /--log-opts=HEAD /);
+});
+
 test('ADR-0015: --from names no commit', () => {
   const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
   stub(dir, 'gitleaks', '.tools');
@@ -956,6 +984,18 @@ test('ADR-0016: invalid change', () => {
   stub(dir, 'openspec');
   assert.notEqual(runWith(dir, ['ADR-0016'], { FAKE_EXIT_validate: '1' }).status, 0);
   assert.notEqual(runWith(dir, ['ADR-0016'], { FAKE_EXIT_schema: '1' }).status, 0);
+});
+
+test('ADR-0016: a schema openspec does not ship says how to get it', () => {
+  const dir = branched({ adrs: changesAdr('openspec', 'spec-driven-with-adr'), files: openspecFiles('spec-driven-with-adr') });
+  stub(dir, 'openspec');
+  let r = runWith(dir, ['ADR-0016'], { FAKE_EXIT_schema: '1' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /spec-driven-with-adr, which openspec does not ship: copy it into openspec\/schemas\/spec-driven-with-adr\/ as ADR-0016 says, or rule spec-driven/);
+  mkdirSync(join(dir, 'openspec', 'schemas', 'spec-driven-with-adr'), { recursive: true });
+  r = runWith(dir, ['ADR-0016'], { FAKE_EXIT_schema: '1' });
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.stderr, /does not ship/);
 });
 
 const withChanges = (changes: Record<string, string>) => {

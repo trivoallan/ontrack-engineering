@@ -150,8 +150,9 @@ The remaining ADRs among ADR-0003 to ADR-0014 SHALL ask their traits as follows:
   artefact of a change as ADR-0016 defines it.
 - ADR-0016 SHALL ask `changes.framework` (`openspec`, `none`), recommending
   `openspec`, and `changes.schema` (a name `openspec schema validate`
-  accepts, or `none`), recommending `spec-driven-with-adr` copied and
-  adjusted so that its ADRs follow ADR-0001.
+  accepts, or `none`), recommending `spec-driven`, which OpenSpec ships, and
+  naming `spec-driven-with-adr`, copied and adjusted so that its ADRs follow
+  ADR-0001, as the step to take once the repository writes its own ADRs.
 
 #### Scenario: Architecture split in two
 - **WHEN** the `traits:` blocks of ADR-0003 and ADR-0010 are read
@@ -168,6 +169,10 @@ The remaining ADRs among ADR-0003 to ADR-0014 SHALL ask their traits as follows:
 #### Scenario: GitLab issues accepted
 - **WHEN** a ruled ADR-0014 holds `tracking.tool: gitlab-issues` and `tracking.project: group/subgroup/project`
 - **THEN** the schema accepts it, and ADR-0014 gives `group/subgroup/project#123` as the form of a reference
+
+#### Scenario: Recommended schema accepted in one step
+- **WHEN** a repository accepts ADR-0016 with the recommended values and writes `schema: spec-driven` in `openspec/config.yaml`
+- **THEN** the ADR-0016 check passes without copying any schema
 
 ### Requirement: ADR-0017 asks which agent host the repository uses
 ADR-0017 SHALL ask `agent.hosts`, a list whose values are `claude-code`,

@@ -52,6 +52,12 @@ SHALL run the repository's installed commitlint on the commits between
 scopes: when `commits.scopes` lists words, a scope outside the list is
 refused; when it is `[]`, any scope is refused. It SHALL exit `0` when every
 commit passes and non-zero otherwise, with commitlint's report on its output.
+When the base is `origin/HEAD` and the repository has neither an `origin`
+remote nor a remote-tracking ref under `refs/remotes/origin/`, as a new
+project has, it SHALL read every commit up to `HEAD` and print that no
+`origin` remote exists yet. When the base is otherwise not a commit, it SHALL
+exit non-zero, name the base, and say to fetch it, to set `origin/HEAD` with
+`git remote set-head origin --auto`, or to pass `--from <ref>`.
 
 #### Scenario: Conforming commits
 - **WHEN** `commits.scopes` is `[api, docs]` and the branch's commits are `feat(api): add x` and `docs: fix typo`
@@ -72,6 +78,10 @@ commit passes and non-zero otherwise, with commitlint's report on its output.
 #### Scenario: commitlint not installed
 - **WHEN** `commits.tool` is `commitlint` and the repository has no `@commitlint/cli` or no `@commitlint/config-conventional`
 - **THEN** the check exits non-zero and standard error names the missing package
+
+#### Scenario: New repository with no remote
+- **WHEN** the repository has no `origin` remote and no `origin/HEAD`, and an early commit's message is not conventional
+- **THEN** the check reads every commit and exits non-zero
 
 ### Requirement: ADR-0006 check without a tool to run
 When ADR-0006's `commits.tool` is `hook` or `none`, `governance-check ADR-0006`
@@ -493,6 +503,12 @@ otherwise. When `secrets.guard` is `none` or another value, it SHALL print
 that there is nothing to check and exit `0`. When `secrets.guard` is absent
 or empty, it SHALL exit non-zero and say it is not set. `secrets.storage`
 SHALL NOT be checked.
+When the base is `origin/HEAD` and the repository has neither an `origin`
+remote nor a remote-tracking ref under `refs/remotes/origin/`, as a new
+project has, it SHALL scan every commit up to `HEAD` and print that no
+`origin` remote exists yet. When the base is otherwise not a commit, it SHALL
+exit non-zero, name the base, and say to fetch it, to set `origin/HEAD` with
+`git remote set-head origin --auto`, or to pass `--from <ref>`.
 
 #### Scenario: No leak
 - **WHEN** `secrets.guard` is `gitleaks` and the branch's commits hold no secret
@@ -510,13 +526,20 @@ SHALL NOT be checked.
 - **WHEN** `secrets.guard` is `none`
 - **THEN** the check prints `ADR-0015: secrets.guard is none, nothing to check` and exits `0`
 
+#### Scenario: New repository scanned whole
+- **WHEN** `secrets.guard` is `gitleaks` and the repository has no `origin` remote and no `origin/HEAD`
+- **THEN** gitleaks scans every commit up to `HEAD`
+
 ### Requirement: ADR-0016 check
 When `changes.framework` is `openspec`, `governance-check ADR-0016` SHALL
 check four things, report each, and exit non-zero when any fails:
 1. `openspec/config.yaml` (or `openspec/config.yml` when it is absent) has a
    `schema:` equal to `changes.schema`; a missing file or a different value
    fails and names both values;
-2. `openspec schema validate <changes.schema>` exits `0`;
+2. `openspec schema validate <changes.schema>` exits `0`; when it does not
+   and `openspec/schemas/<changes.schema>/` does not exist, the check SHALL
+   add that openspec does not ship that schema, and say to copy it there as
+   ADR-0016 says or to rule `spec-driven`;
 3. `openspec validate --all --no-interactive` exits `0`;
 4. no directory directly under `openspec/changes/`, `archive/` excluded,
    holds a `tasks.md` with at least one task and every task checked; each
@@ -566,6 +589,10 @@ not set.
 #### Scenario: Schema none with openspec
 - **WHEN** `changes.framework` is `openspec` and `changes.schema` is `none`
 - **THEN** the check exits non-zero
+
+#### Scenario: Schema not shipped
+- **WHEN** `changes.schema` is `spec-driven-with-adr`, `openspec schema validate` fails, and `openspec/schemas/spec-driven-with-adr/` does not exist
+- **THEN** the check exits non-zero and says to copy the schema into `openspec/schemas/spec-driven-with-adr/` or to rule `spec-driven`
 
 ### Requirement: Shipped as JavaScript
 The package SHALL ship `ontrack-engineering-check` as JavaScript that Node
