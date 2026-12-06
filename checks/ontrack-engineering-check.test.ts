@@ -2129,6 +2129,15 @@ test('ADR-0001: a decoy mdschema does not stand in, nothing is copied', () => {
   assert.equal(git(dir, 'status', '--porcelain'), before);
 });
 
+test('ADR-0001: mdschema comes from the platform package, with no install script', () => {
+  const manifest = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8'));
+  assert.equal(manifest.dependencies['@jackchuka/mdschema'], undefined);
+  const name = `@jackchuka/mdschema-${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}`;
+  assert.ok(manifest.optionalDependencies[name], name);
+  const platform = JSON.parse(readFileSync(join(here, '..', 'node_modules', name, 'package.json'), 'utf8'));
+  assert.deepEqual([platform.os, platform.cpu, platform.scripts], [[process.platform], [process.arch], undefined]);
+});
+
 test('ADR-0001: another format has nothing to check', () => {
   const dir = wired({ adrs: { 'ADR-0001-record-architecture-decisions.md': '  record-architecture-decisions:\n    format: madr' } });
   const r = runWith(dir, ['ADR-0001'], { PATH: barePath });

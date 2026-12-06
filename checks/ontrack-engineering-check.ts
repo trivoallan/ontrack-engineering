@@ -1309,6 +1309,14 @@ function tools(root: string, file: string): number {
 // the repository's ruled copies of this package's ADRs (those beside its ADR-0001).
 const Format = z.object({ format: one() });
 
+// The platform package of mdschema's binary, one of package.json's
+// optionalDependencies, so that no install script runs (#197). The wrapper,
+// @jackchuka/mdschema, picks the same one, then runs a postinstall.
+function mdschemaBinary(platform: string = process.platform, arch: string = process.arch): string {
+  const os = platform === 'win32' ? 'windows' : platform;
+  return `@jackchuka/mdschema-${os}-${arch}/bin/mdschema${platform === 'win32' ? '.exe' : ''}`;
+}
+
 function adrs(root: string, file: string): number {
   // Rule 2: the repository's own ADRs live in docs/adr/local/, whatever the format.
   const base = join(root, 'docs', 'adr');
@@ -1335,11 +1343,16 @@ function adrs(root: string, file: string): number {
     return 0;
   }
   // From this package, never the repository's node_modules/.bin nor PATH.
-  const manifest = createRequire(import.meta.url).resolve('@jackchuka/mdschema/package.json');
-  const cli = join(dirname(manifest), JSON.parse(readFileSync(manifest, 'utf8')).bin.mdschema);
+  let bin: string;
+  try {
+    bin = createRequire(import.meta.url).resolve(mdschemaBinary());
+  } catch {
+    console.error(`${name}, but no mdschema binary is installed for ${process.platform}-${process.arch}: reinstall without --omit=optional, on darwin, linux or win32, arm64 or x64`);
+    return 1;
+  }
   const files = ruled.map((f) => relative(root, f));
   console.log(`${name}, checking ${files.length} ruled ADR(s) against ${relative(root, join(pkg, 'adr', '.mdschema.yml'))}`);
-  const r = spawnSync(process.execPath, [cli, 'check', '--schema', join(pkg, 'adr', '.mdschema.yml'), ...files], { cwd: root, stdio: 'inherit' });
+  const r = spawnSync(bin, ['check', '--schema', join(pkg, 'adr', '.mdschema.yml'), ...files], { cwd: root, stdio: 'inherit' });
   if (r.error) throw r.error;
   return r.status ?? 1;
 }

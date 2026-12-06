@@ -23,6 +23,11 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+    # #197: mdschema's six platform binaries are one tool at one version;
+    # the ADR-0001 check needs whichever one npm installs.
+    groups:
+      mdschema:
+        patterns: ["@jackchuka/mdschema-*"]
   # Rule 5: .github/workflows/ adds github-actions. Rule 3: these updates
   # move the SHA pins of ADR-0011 and are never merged automatically.
   - package-ecosystem: github-actions
