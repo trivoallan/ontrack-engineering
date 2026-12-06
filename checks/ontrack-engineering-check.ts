@@ -408,6 +408,38 @@ function wiring(number: string, entries: Entry[]): Check {
   };
 }
 
+// ADR-0018: the wiring rows, then, in GitHub Actions, "Allow auto-merge", which `gh pr merge --auto` needs.
+// ponytail: dependabot only; Renovate can merge without GitHub's auto-merge (platformAutomerge: false).
+function dependencies(root: string, file: string, opts: Options): number {
+  const rows = wiring('ADR-0018', WIRING['ADR-0018'])(root, file, opts);
+  const traits = readTraits(readFileSync(file, 'utf8'), 'dependencies');
+  if (traits?.updater !== 'dependabot' || !['patch', 'minor'].includes(String(traits?.automerge)) || onGitLab(root)) return rows;
+  return autoMergeSetting(root, String(traits.automerge)) || rows;
+}
+
+function autoMergeSetting(root: string, automerge: string): number {
+  const name = `ADR-0018: dependencies.automerge is ${automerge}`;
+  if (process.env.GITHUB_ACTIONS !== 'true') {
+    console.log('ADR-0018: "Allow auto-merge" not read outside GitHub Actions');
+    return 0;
+  }
+  const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
+  if (!owner || !repo) throw new CheckError(`${name}, but GITHUB_REPOSITORY is not set, so "Allow auto-merge" cannot be read`);
+  const query = 'query($owner:String!,$name:String!){repository(owner:$owner,name:$name){autoMergeAllowed}}';
+  const r = spawnSync('gh', ['api', 'graphql', '-f', `query=${query}`, '-F', `owner=${owner}`, '-F', `name=${repo}`, '--jq', '.data.repository.autoMergeAllowed'], { cwd: root, encoding: 'utf8' });
+  if (isEnoent(r.error)) throw new CheckError(`${name}, but gh is not installed, so "Allow auto-merge" cannot be read`);
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new CheckError(`${name}, but gh api graphql failed, so "Allow auto-merge" cannot be read: ${r.stderr.trim()}`);
+  const allowed = r.stdout.trim();
+  if (allowed === 'true') {
+    console.log(`${name}, "Allow auto-merge" is on`);
+    return 0;
+  }
+  if (allowed !== 'false') throw new CheckError(`${name}, but gh api graphql did not return autoMergeAllowed`);
+  console.error(`${name}, but "Allow auto-merge" is off in the repository settings, so gh pr merge --auto fails`);
+  return 1;
+}
+
 // --- Checks that run a tool on the branch, as ADR-0006 runs commitlint.
 
 // Traits that name a tool outside the package manager (ADR-0025). The value is the
@@ -1539,6 +1571,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0015': secrets,
   'ADR-0016': changes,
   ...Object.fromEntries(Object.entries(WIRING).map(([n, entries]) => [n, wiring(n, entries)])),
+  'ADR-0018': dependencies, // after WIRING, which also holds ADR-0018
   'ADR-0024': codeScanning, // after WIRING, which also holds ADR-0024
 };
 

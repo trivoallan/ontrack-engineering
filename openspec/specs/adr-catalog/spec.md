@@ -455,6 +455,17 @@ Its Alternatives Considered SHALL state the cost of level `3`.
 - **WHEN** ADR-0021's References are read
 - **THEN** they state that the ADR is original to ontrack-engineering
 
+### Requirement: ADR-0018 names the auto-merge setting
+ADR-0018's how-to-rule block SHALL say that, with `dependabot` and
+`dependencies.automerge` `patch` or `minor`, the check reads in GitHub
+Actions that "Allow auto-merge" is on, that the step needs `GH_TOKEN`, and
+that the setting is not read outside GitHub Actions. ADR-0018 SHALL be at
+revision 2, with a Revisions entry saying nothing is to be ruled on again.
+
+#### Scenario: Setting named
+- **WHEN** ADR-0018's how-to-rule block is read
+- **THEN** it names "Allow auto-merge", `GH_TOKEN`, and its `revision` is `2`
+
 ### Requirement: Wiring ADRs ship their check
 ADR-0008, ADR-0010, ADR-0011, ADR-0012, ADR-0018, ADR-0021 and ADR-0024
 SHALL
