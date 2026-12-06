@@ -115,7 +115,7 @@ change its `adr` and `design` instructions so that:
 1. **ADRs are written in `docs/adr/local/`**, not in a top-level `adr/`
    ([ADR-0001](ADR-0001-record-architecture-decisions.md), rule 2). They
    read `docs/adr/` and its subdirectories, so ontrack-engineering's ruled ADRs in
-   `docs/adr/trivoallan/` count among the ADRs in force.
+   `docs/adr/<namespace>/` count among the ADRs in force.
 2. **They follow ADR-0001's format**: Nygard sections and ADR-0001's
    frontmatter, `supersedes:` included, instead of MADR-short with a
    `Supersedes:` field in the body.
