@@ -109,10 +109,11 @@ traits:
 ## Use it
 
 With [ontrack installed](https://trivoallan.github.io/ontrack/), add the
-track:
+track under the namespace it declares, `ontrack-engineering`, which names
+the folder its ADRs are imported into, `docs/adr/ontrack-engineering/`:
 
 ```bash
-npm i -D trivoallan@npm:@trivoallan/ontrack-engineering
+npm i -D ontrack-engineering@npm:@trivoallan/ontrack-engineering
 ```
 
 Check the package was built by this repository's release workflow with
@@ -126,7 +127,7 @@ Everything after that (`ontrack plan`, `ontrack apply`, what a new
 
 [ontrack](https://github.com/trivoallan/ontrack) imports this track: its
 rulings are in
-[`docs/adr/trivoallan/`](https://github.com/trivoallan/ontrack/tree/main/docs/adr/trivoallan),
+[`docs/adr/ontrack-engineering/`](https://github.com/trivoallan/ontrack/tree/main/docs/adr/ontrack-engineering),
 the rules they produce in its
 [`AGENTS.md`](https://github.com/trivoallan/ontrack/blob/main/AGENTS.md),
 and its architecture in arc42 and LikeC4 under
