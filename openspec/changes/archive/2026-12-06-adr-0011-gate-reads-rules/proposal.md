@@ -27,6 +27,7 @@ None.
 ### Modified Capabilities
 
 - `adr-checks`: the ADR-0011 check reads the gate's setting.
+- `adr-catalog`: ADR-0011's how-to-rule block says so.
 
 ## Impact
 
