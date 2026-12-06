@@ -3,11 +3,13 @@ adr: ADR-0024
 slug: code-scanning
 title: Code scanning
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0024
+instructions:
+  - Never turn a failing code scan green by silencing it: no dismissed alert, no excluded path, no removed query or rule, no lower `code_scanning.fail_on`. Fix the code, tests included. When the finding is a false positive, propose the exclusion with its reason, in a pull request of its own, and leave it to a person to dismiss or merge, whatever `review.by` says.
 traits:
   code_scanning:
     tool:
@@ -104,10 +106,12 @@ outside input. Any tool that writes SARIF is a value too.
 5. **Narrowing the scan is a person's call.** Dismissing an alert,
    excluding a path (`paths-ignore`, `paths`, a tool's ignore file) and
    removing a query or rule (`query-filters`, a narrower suite) all
-   silence a finding. The agent fixes the code, or proposes one of these
-   with its reason, and a person dismisses it, or approves or merges it as
-   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says, as
-   ADR-0019 rule 4 has for an ignore rule.
+   silence a finding, and so does lowering `fail_on` or skipping the job
+   (`continue-on-error`, `|| true`, an `if:` that skips it). The agent
+   fixes the code, or proposes one of these with its reason, in a pull
+   request of its own, and a person dismisses it, or approves and merges
+   it, whatever [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by`
+   says, as ADR-0019 rule 4 has for an ignore rule.
 
 **What `codeql` looks like in practice:**
 
@@ -175,7 +179,7 @@ adr: ADR-0024
 slug: code-scanning
 title: Code scanning
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-15
 authors: [Your Name]
 supersedes: []
@@ -298,3 +302,8 @@ ADRs were split to avoid.
 **An empty key is not a value.** The value is written in this file and
 nowhere else; whoever needs it links here. See ADR-0001 for the check
 command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: rule 5 leaves narrowing the scan to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names a lower `fail_on`, `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.

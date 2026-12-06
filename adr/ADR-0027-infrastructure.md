@@ -3,11 +3,16 @@ adr: ADR-0027
 slug: infrastructure
 title: Infrastructure
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0027
+instructions:
+  - Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never create or change a resource with a provider's CLI, API or console.
+  - Run no command that changes the infrastructure or its state, not `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`, even when asked to; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open.
+  - When a change is ready to apply, save the plan and give the person the command that applies it; when `infrastructure.apply` is `manual`, say that it is still to apply.
+  - Never commit the state that `infrastructure.state` holds; a state file already pushed is a leaked secret.
 traits:
   infrastructure:
     tool:
@@ -79,11 +84,19 @@ is a secret in the repository ([ADR-0015](ADR-0015-secrets.md)).
    It lives where `infrastructure.state` says. A state file already pushed
    is handled as a leaked secret: revoke what it holds (ADR-0015).
 2. **An agent changes infrastructure only through the files under
-   `infrastructure.source`.** It creates or changes no resource with a
-   provider's CLI, API or console. It runs no command that changes the
-   infrastructure or its state (`apply`, `destroy`, `import`, `state mv`,
-   `state rm`, `taint`) unless a person asks for it in the session, for
-   that change. Reading stays open to it: `validate`, `fmt`, `plan`.
+   `infrastructure.source`, even when a person asks it to do otherwise.**
+   It creates or changes no resource with a provider's CLI, API or
+   console. It runs no command that changes the infrastructure or its
+   state (`apply`, `destroy`, `import`, `state mv`, `state rm`, `taint`).
+   It moves, imports or forgets a resource with `moved`, `import` and
+   `removed` blocks (`import` since Terraform 1.5, `removed` since
+   Terraform 1.7 and OpenTofu 1.7). Reading stays open to it: `validate`,
+   `fmt`, `plan`. When a change is ready to apply, it saves the plan
+   (`plan -out=tfplan`) and gives the person the command that applies
+   that plan (`apply tfplan`), so the person applies exactly the plan
+   they read. It acts under the person's provider credentials, so an apply
+   it runs on request cannot be told apart from one it decided, as
+   [ADR-0022](ADR-0022-review-and-merge.md) says for a merge.
 
 **What ontrack-engineering recommends, and why.**
 
@@ -152,7 +165,7 @@ adr: ADR-0027
 slug: infrastructure
 title: Infrastructure
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-22
 authors: [Your Name]
 supersedes: []
@@ -279,3 +292,8 @@ that you gave a value, never that the value is right. All four keys are
 required: an empty key is not a value. The value is written in this file
 and nowhere else; whoever needs it links here. See ADR-0001 for the check
 command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: rule 2 no longer lets a person ask the agent to apply: the agent saves the plan and gives the command, and moves, imports or forgets a resource with `moved`, `import` and `removed` blocks. The keys are unchanged: nothing to rule on again; a repository on a Terraform older than 1.7 cannot write `removed` blocks and forgets a resource by hand.
