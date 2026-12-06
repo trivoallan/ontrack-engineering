@@ -3,7 +3,7 @@ adr: ADR-0024
 slug: code-scanning
 title: Code scanning
 status: proposed
-revision: 2
+revision: 3
 date:
 authors: []
 supersedes: []
@@ -179,7 +179,7 @@ adr: ADR-0024
 slug: code-scanning
 title: Code scanning
 status: accepted
-revision: 2
+revision: 3
 date: 2026-11-15
 authors: [Your Name]
 supersedes: []
@@ -200,10 +200,16 @@ only that the files they imply are committed, not what those files say:
   tool's name and either `github/codeql-action/upload-sarif` or
   `actions/upload-artifact`, so ADR-0019's SARIF upload alone does not
   count. `none` has nothing to check.
-- `code_scanning.fail_on` must be written, and nothing more: the threshold
-  lives in the ruleset and in the workflow's flags, which the check reads
-  neither of. Neither does it read `tools: linked`, or default setup in
-  your repository's settings.
+- `code_scanning.fail_on` must be written. With `codeql`, **in GitHub
+  Actions only**, the check also reads the default branch's rules through
+  `gh api`, as ADR-0022's check does, and fails unless a ruleset requires
+  CodeQL's code scanning results with a security-alerts threshold of
+  `fail_on` (`critical`, `high_or_higher`, `medium_or_higher`, `all` for
+  `low`). Give the step the job's token (`GH_TOKEN: ${{ github.token }}`).
+  Outside GitHub Actions, it says it did not read the ruleset. With another
+  tool, the threshold lives in the workflow's flags, which it does not
+  read. Neither does it read `tools: linked`, or default setup, which
+  needs admin rights.
 
 With ADR-0011's `forge.vendor: gitlab`, no tool is not measured: the check says
 so, and passes without reading anything.
@@ -232,7 +238,7 @@ what makes a decision different from an accepted default.
 ### Neutral
 
 - The ruleset that makes CodeQL's alerts block is a GitHub setting, outside
-  the repository, and nothing here checks it.
+  the repository: the check reads it in GitHub Actions only.
 
 ## Alternatives Considered
 
@@ -307,3 +313,4 @@ command.
 a repository that already ruled must rule on again.
 
 - Revision 2: rule 5 leaves narrowing the scan to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names a lower `fail_on`, `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
+- Revision 3: with `codeql`, the check reads in GitHub Actions that a ruleset requires CodeQL's code scanning results at the threshold `fail_on` names. The keys are unchanged: nothing to rule on again. Give the ADR-0024 step `GH_TOKEN`, and align the ruleset if the check fails.
