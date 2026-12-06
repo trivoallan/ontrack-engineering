@@ -3,7 +3,7 @@ adr: ADR-0018
 slug: dependencies
 title: Dependencies
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -169,7 +169,7 @@ adr: ADR-0018
 slug: dependencies
 title: Dependencies
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-14
 authors: [Your Name]
 supersedes: []
@@ -183,14 +183,18 @@ traits:
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root. It reads the keys you ruled and checks
-only that the files they imply are committed, not what those files say:
+that the files they imply are committed, not what those files say:
 
 - `dependencies.updater`: with `dependabot`, `.github/dependabot.yml` (or
   `.yaml`); with `renovate`, a `renovate.json`, `renovate.json5`,
   `.renovaterc`, `.renovaterc.json`, or one of the first two under `.github/`;
 - `dependencies.automerge`: with `patch` or `minor` and `dependabot`, a
-  workflow uses `dependabot/fetch-metadata`. With `renovate`, automerge lives
-  in its configuration and has nothing to check.
+  workflow uses `dependabot/fetch-metadata`. **In GitHub Actions**, it also
+  reads that "Allow auto-merge" is on in the repository settings, which
+  `gh pr merge --auto` needs and which changes with no pull request. Give the
+  step the job's token (`GH_TOKEN: ${{ github.token }}`); read access is
+  enough. Outside GitHub Actions, the setting is not read. With `renovate`,
+  automerge lives in its configuration and has nothing to check.
 
 `none` has nothing to check: a `.github/dependabot.yml` left behind after
 ruling `none` is not reported.
@@ -287,3 +291,8 @@ catches it.
 **An empty key is not a value**: both are required. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: with `dependabot` and `dependencies.automerge` `patch` or `minor`, the check reads in GitHub Actions that "Allow auto-merge" is on. The keys are unchanged: nothing to rule on again. Give the ADR-0018 step `GH_TOKEN`, and turn the setting on if the check fails.

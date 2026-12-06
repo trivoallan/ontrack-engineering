@@ -226,7 +226,8 @@ function wired({ adrs, files = {}, untracked = {} }: { adrs: Files; files?: File
   return dir;
 }
 
-const run = (cwd: string, number: string) => spawnSync(process.execPath, [script, number], { cwd, encoding: 'utf8' });
+// GITHUB_ACTIONS cleared: these tests run in CI, where it is true and the checks would read the forge.
+const run = (cwd: string, number: string) => spawnSync(process.execPath, [script, number], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
 const deps = (updater: string, automerge = 'none') =>
   ({ 'ADR-0018-dependencies.md': `  dependencies:\n    updater: ${updater}\n    automerge: ${automerge}` });
 // The twelve arc42 sections under <root>architecture/arc42/, `mdx` of them as .mdx.
@@ -243,6 +244,52 @@ test('wiring: row passes', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /dependencies\.updater is dependabot, found \.github\/dependabot\.yml/);
   assert.match(r.stdout, /dependencies\.automerge is patch, found \.github\/workflows\/automerge\.yml/);
+});
+
+// --- ADR-0018: "Allow auto-merge", read in GitHub Actions. A `gh` on PATH that prints `answer`, or fails.
+const automerged = (automerge = 'patch', updater = 'dependabot') => wired({
+  adrs: deps(updater, automerge),
+  files: { '.github/dependabot.yml': 'version: 2\n', 'renovate.json': '{}\n', '.github/workflows/automerge.yml': 'uses: dependabot/fetch-metadata@abc\n' },
+});
+function ci18(cwd: string, answer: string | null) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n${answer === null ? 'echo "HTTP 403" >&2; exit 1' : `echo "$@" > "${join(cwd, '.argv')}"; echo ${answer}`}\n`, { mode: 0o755 });
+  return spawnSync(process.execPath, [script, 'ADR-0018'], { cwd, encoding: 'utf8', env: { ...process.env, PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' } });
+}
+
+test('ADR-0018: "Allow auto-merge" on', () => {
+  const dir = automerged();
+  const r = ci18(dir, 'true');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /dependencies\.automerge is patch, "Allow auto-merge" is on/);
+  assert.match(readFileSync(join(dir, '.argv'), 'utf8'), /autoMergeAllowed.*owner=o.*name=r/);
+});
+
+test('ADR-0018: "Allow auto-merge" off', () => {
+  const r = ci18(automerged('minor'), 'false');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /dependencies\.automerge is minor, but "Allow auto-merge" is off/);
+});
+
+test('ADR-0018: "Allow auto-merge" unreadable', () => {
+  let r = ci18(automerged(), null);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /gh api graphql failed, so "Allow auto-merge" cannot be read: HTTP 403/);
+  r = ci18(automerged(), 'null');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /did not return autoMergeAllowed/);
+});
+
+test('ADR-0018: "Allow auto-merge" not read locally, nor without automerge, nor with renovate', () => {
+  let r = run(automerged(), 'ADR-0018');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /"Allow auto-merge" not read outside GitHub Actions/);
+  for (const dir of [automerged('none'), automerged('patch', 'renovate')]) {
+    r = ci18(dir, null);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout + r.stderr, /Allow auto-merge/);
+  }
 });
 
 test('wiring: row fails and names what it looked for', () => {
