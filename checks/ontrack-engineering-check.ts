@@ -361,7 +361,7 @@ const WIRING: Record<string, Entry[]> = {
       if (v === 'codeql') return inWorkflow('github/codeql-action/analyze');
       return { containsAll: { in: WORKFLOWS, all: [[v], ['github/codeql-action/upload-sarif', 'actions/upload-artifact']] } };
     } },
-    // The threshold lives in the ruleset and the workflow's settings: validated, not wired.
+    // The threshold lives in the ruleset (read by codeScanning) and the workflow's flags: not wired.
     { group: 'code_scanning', key: 'fail_on', row: () => null },
   ],
 };
@@ -975,6 +975,37 @@ function branchRules(root: string, number: string, name: string): { branch: stri
   return { branch, rules: Array.isArray(rules) ? rules : [] };
 }
 
+// ADR-0024: the wiring rows, then, with CodeQL, the ruleset's "Require code scanning results" threshold.
+// Any other tool blocks through its exit code, in the workflow: not read.
+const SECURITY_THRESHOLD: Record<string, string> = { critical: 'critical', high: 'high_or_higher', medium: 'medium_or_higher', low: 'all' };
+type ScanningTool = { tool?: string; security_alerts_threshold?: string };
+
+function codeScanning(root: string, file: string, opts: Options): number {
+  const rows = wiring('ADR-0024', WIRING['ADR-0024'])(root, file, opts);
+  const traits = readTraits(readFileSync(file, 'utf8'), 'code_scanning');
+  const want = SECURITY_THRESHOLD[String(traits?.fail_on)];
+  if (traits?.tool !== 'codeql' || !want || onGitLab(root)) return rows;
+  const name = `ADR-0024: code_scanning.fail_on is ${traits.fail_on}`;
+  const read = branchRules(root, 'ADR-0024', name);
+  if (read === null) return rows;
+  const codeql = read.rules.filter((r) => r?.type === 'code_scanning')
+    .flatMap((r) => (r.parameters?.code_scanning_tools ?? []) as ScanningTool[])
+    .filter((t) => t.tool === 'CodeQL');
+  if (!codeql.length) {
+    console.error(`${name}, but no ruleset requires code scanning results from CodeQL on ${read.branch}, so an alert does not block a merge`);
+    return 1;
+  }
+  // Several rulesets may each add the rule: a merge must pass all, so the strictest applies.
+  const order = ['none', 'critical', 'high_or_higher', 'medium_or_higher', 'all'];
+  const applied = codeql.map((t) => t.security_alerts_threshold ?? 'none').sort((a, b) => order.indexOf(b) - order.indexOf(a))[0];
+  if (applied !== want) {
+    console.error(`${name}, but the ruleset on ${read.branch} blocks CodeQL security alerts at ${applied}, where ${traits.fail_on} needs ${want}`);
+    return 1;
+  }
+  console.log(`${name}, the ruleset on ${read.branch} blocks CodeQL security alerts at ${want}`);
+  return rows;
+}
+
 function ruleset(root: string, name: string, by: string, approvals: number): boolean {
   const fail = (msg: string) => { console.error(`${name}, but ${msg}`); return false; };
   let read: ReturnType<typeof branchRules>;
@@ -1541,6 +1572,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0016': changes,
   ...Object.fromEntries(Object.entries(WIRING).map(([n, entries]) => [n, wiring(n, entries)])),
   'ADR-0018': dependencies, // after WIRING, which also holds ADR-0018
+  'ADR-0024': codeScanning, // after WIRING, which also holds ADR-0024
 };
 
 // --- Arguments (ADR-0005): parseArgs tokenizes, the schema validates and defaults.

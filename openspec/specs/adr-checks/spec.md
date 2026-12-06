@@ -180,8 +180,9 @@ documentation. A
 ADR-0011 line SHALL say that the ruleset requiring the pipeline is not
 verified. With `dependencies.updater: renovate`, `dependencies.automerge` has
 no row. A `contains all` row passes only when a single file holds, for each
-of its lists, one of that list's strings. `code_scanning.fail_on` has no row: the threshold lives in the
-ruleset and the workflow, which the check does not read. `infrastructure.state`
+of its lists, one of that list's strings. `code_scanning.fail_on` has no row: with `codeql`, the requirement
+"ADR-0024 code scanning ruleset" reads the ruleset; the workflow's flags
+are not read. `infrastructure.state`
 and `infrastructure.apply` have no row: the backend and whoever applies are
 outside the repository's tracked files. `writing.glossary: none` and
 `writing.loanwords` have no row: the first names no file, the second rules
@@ -459,6 +460,30 @@ SHALL NOT fail. With `renovate`, with `none`, or with ADR-0011
 #### Scenario: Renovate
 - **WHEN** ADR-0018 rules `renovate` and `patch`
 - **THEN** the setting is not read
+
+### Requirement: ADR-0024 code scanning ruleset
+With ADR-0024 `code_scanning.tool: codeql` and `code_scanning.fail_on`
+`critical`, `high`, `medium` or `low`, on GitHub, `ontrack-engineering-check
+ADR-0024` SHALL, after its wiring rows, read in GitHub Actions the rules that
+apply to the default branch, as the ADR-0022 check does. It SHALL fail when
+no `code_scanning` rule names the tool `CodeQL`, and when the strictest
+`security_alerts_threshold` among those that do is not the one `fail_on`
+maps to: `critical`, `high_or_higher`, `medium_or_higher`, `all`. Outside
+GitHub Actions it SHALL print `ADR-0024: ruleset not read outside GitHub
+Actions` and SHALL NOT fail. With another tool, with `fail_on: none`, or
+with ADR-0011 `forge.vendor: gitlab`, it SHALL NOT read the rules.
+
+#### Scenario: Threshold matches
+- **WHEN** `fail_on` is `high` and a ruleset requires CodeQL results at `high_or_higher`
+- **THEN** the check exits `0`
+
+#### Scenario: No rule for CodeQL
+- **WHEN** `fail_on` is `high` and no `code_scanning` rule names `CodeQL`
+- **THEN** the check exits non-zero and says no ruleset requires code scanning results from CodeQL
+
+#### Scenario: Threshold too loose
+- **WHEN** `fail_on` is `medium` and the only CodeQL rule blocks at `critical`
+- **THEN** the check exits non-zero and names `critical` and `medium_or_higher`
 
 ### Requirement: ADR-0015 check
 When `secrets.guard` is `gitleaks`, `governance-check ADR-0015` SHALL run

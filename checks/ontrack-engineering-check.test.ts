@@ -1839,6 +1839,50 @@ test('ADR-0024: none has nothing to check', () => {
   assert.match(r.stdout, /code_scanning\.tool is none, nothing to check/);
 });
 
+// --- ADR-0024 in CI: the ruleset's "Require code scanning results" rule. A `gh` that answers as ADR-0022's `ci` stand-in.
+const codeqlWf = { '.github/workflows/codeql.yml': 'steps:\n  - uses: github/codeql-action/analyze@abc\n' };
+function ci24(cwd: string, rules: object[]) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.rules.json'), JSON.stringify(rules));
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in */rules/branches/*) cat "${join(cwd, '.rules.json')}";; *) echo main;; esac\n`, { mode: 0o755 });
+  return spawnSync(process.execPath, [script, 'ADR-0024'], { cwd, encoding: 'utf8', env: { ...process.env, PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' } });
+}
+const scanRule = (...tools: [string, string][]) => ({ type: 'code_scanning', parameters: { code_scanning_tools: tools.map(([tool, security_alerts_threshold]) => ({ tool, security_alerts_threshold, alerts_threshold: 'errors' })) } });
+
+test('ADR-0024: the ruleset blocks CodeQL alerts at fail_on', () => {
+  const r = ci24(wired({ adrs: scanAdr('codeql'), files: codeqlWf }), [scanRule(['CodeQL', 'high_or_higher'])]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /code_scanning\.fail_on is high, the ruleset on main blocks CodeQL security alerts at high_or_higher/);
+});
+
+test('ADR-0024: no code scanning rule for CodeQL', () => {
+  for (const rules of [[], [scanRule(['Semgrep', 'high_or_higher'])]]) {
+    const r = ci24(wired({ adrs: scanAdr('codeql'), files: codeqlWf }), rules);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /no ruleset requires code scanning results from CodeQL on main/);
+  }
+});
+
+test('ADR-0024: the threshold differs from fail_on, the strictest rule applies', () => {
+  const dir = wired({ adrs: scanAdr('codeql', 'medium'), files: codeqlWf });
+  let r = ci24(dir, [scanRule(['CodeQL', 'critical'])]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /blocks CodeQL security alerts at critical, where medium needs medium_or_higher/);
+  r = ci24(dir, [scanRule(['CodeQL', 'critical']), scanRule(['CodeQL', 'medium_or_higher'])]);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('ADR-0024: the ruleset is not read locally, with another tool, or with fail_on none', () => {
+  let r = run(wired({ adrs: scanAdr('codeql'), files: codeqlWf }), 'ADR-0024');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ADR-0024: ruleset not read outside GitHub Actions$/m);
+  r = ci24(wired({ adrs: scanAdr('semgrep'), files: { '.github/workflows/sast.yml': 'steps:\n  - run: semgrep ci\n  - uses: actions/upload-artifact@abc\n' } }), []);
+  assert.equal(r.status, 0, r.stderr);
+  r = ci24(wired({ adrs: scanAdr('codeql', 'none'), files: codeqlWf }), []);
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test('ADR-0024: fail_on not set', () => {
   const r = run(wired({ adrs: scanAdr('none', '') }), 'ADR-0024');
   assert.notEqual(r.status, 0);
