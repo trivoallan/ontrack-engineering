@@ -3,7 +3,7 @@ adr: ADR-0015
 slug: secrets
 title: Secrets
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -147,7 +147,7 @@ adr: ADR-0015
 slug: secrets
 title: Secrets
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-14
 authors: [Your Name]
 supersedes: []
@@ -170,7 +170,8 @@ runs it from your repository's root, and it reads the keys you ruled:
   `node_modules/.bin`: it takes the one mise pins when
   [ADR-0025](ADR-0025-tools.md) rules `tools.manager: mise`, and the one on
   the `PATH` otherwise. The check fails when its base is
-  not a commit it can read, since it would scan nothing. If your CI checkout
+  not a commit it can read, since it would scan nothing; in a new repository
+  with no `origin` remote yet, it scans every commit. If your CI checkout
   has no `origin/HEAD`, append the base, as in
   `check: npx --no-install ontrack-engineering-check ADR-0015 --from origin/main`.
   A checkout that holds only the branch under test, as GitLab CI's does, has
@@ -277,3 +278,8 @@ an agent knows it was decided.
 gave a value, never that the value is right. Both keys are required: an empty
 key is not a value. The value is written in this file and nowhere else;
 whoever needs it links here. See ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: in a new repository with no `origin` remote, the check reads every commit instead of failing on a missing `origin/HEAD`. The keys are unchanged: nothing to rule on again.

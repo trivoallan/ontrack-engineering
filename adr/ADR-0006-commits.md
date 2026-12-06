@@ -3,7 +3,7 @@ adr: ADR-0006
 slug: commits
 title: Commits
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -103,7 +103,7 @@ adr: ADR-0006
 slug: commits
 title: Commits
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-14
 authors: [Your Name]
 supersedes: []
@@ -122,7 +122,8 @@ runs it from your repository's root, and it reads the keys you ruled:
   between `origin/HEAD` and `HEAD`, with the Conventional Commits rules and
   your scopes (`[]` refuses any scope). Install `@commitlint/cli` and
   `@commitlint/config-conventional` as dev dependencies; without them, the
-  check fails and names the missing one. If your CI checkout has no
+  check fails and names the missing one. In a new repository with no
+  `origin` remote yet, it reads every commit. If your CI checkout has no
   `origin/HEAD`, append the base you compare to, as in
   `check: npx --no-install ontrack-engineering-check ADR-0006 --from origin/main`;
 - with `hook` or `none`, it prints that there is nothing to check, and
@@ -198,3 +199,8 @@ syntax. They come from ontrack-engineering and are not declared here.
 **An empty key is not a value**: both are required. `[]` and `none` are
 values; empty is not. The value is written in this file and nowhere else;
 whoever needs it links here. See ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: in a new repository with no `origin` remote, the check reads every commit instead of failing on a missing `origin/HEAD`. The keys are unchanged: nothing to rule on again.

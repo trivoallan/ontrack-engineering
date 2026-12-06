@@ -186,6 +186,17 @@ function resolveFrom(root: string, id: string): string {
 const CommitsTool = z.object({ tool: z.enum(['commitlint', 'hook', 'none']) });
 const CommitsScopes = z.object({ scopes: list() });
 
+// The base of the commits a check reads, `<base>..HEAD`; null reads every commit. A repository with no
+// `origin` yet (a new project, no remote, no remote-tracking ref) has no default base: every commit is new.
+function baseOf(root: string, name: string, from: string): string | null {
+  if (gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${from}^{commit}`)) return from;
+  if (from === 'origin/HEAD' && !gitOut(root, 'remote', 'get-url', 'origin') && !gitOut(root, 'for-each-ref', '--count=1', 'refs/remotes/origin/')) {
+    console.log(`${name.split(':')[0]}: no origin remote yet, so every commit is read`);
+    return null;
+  }
+  throw new CheckError(`${name}, but ${from} is not a commit here, so no commit was scanned; fetch it (git remote set-head origin --auto sets origin/HEAD), or pass the base with --from <ref>`);
+}
+
 function commits(root: string, file: string, { from }: Options): number {
   const text = readFileSync(file, 'utf8');
   const { tool } = traitsOf(CommitsTool, 'ADR-0006', 'commits', file, text);
@@ -194,6 +205,7 @@ function commits(root: string, file: string, { from }: Options): number {
     return 0;
   }
   const { scopes } = traitsOf(CommitsScopes, 'ADR-0006', 'commits', file, text);
+  const base = baseOf(root, `ADR-0006: commits.tool is ${tool}`, from);
 
   const conventional = resolveFrom(root, '@commitlint/config-conventional');
   const cli = join(dirname(resolveFrom(root, '@commitlint/cli/package.json')), 'cli.js');
@@ -205,7 +217,9 @@ function commits(root: string, file: string, { from }: Options): number {
   try {
     const config = join(tmp, 'commitlint.config.mjs');
     writeFileSync(config, `export default ${JSON.stringify({ extends: [conventional], rules })};\n`);
-    const run = spawnSync(process.execPath, [cli, '--config', config, '--from', from, '--to', 'HEAD'], {
+    // Without --from, commitlint reads every commit up to --to.
+    const range = base === null ? [] : ['--from', base];
+    const run = spawnSync(process.execPath, [cli, '--config', config, ...range, '--to', 'HEAD'], {
       cwd: root,
       stdio: 'inherit',
     });
@@ -681,11 +695,9 @@ function secrets(root: string, file: string, { from }: Options): number {
     console.log(`ADR-0015: secrets.guard is ${guard}, nothing to check`);
     return 0;
   }
-  // gitleaks exits 0 on a range git cannot read, having scanned nothing.
-  if (!gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${from}^{commit}`)) {
-    throw new CheckError(`ADR-0015: secrets.guard is gitleaks, but ${from} is not a commit here, so no commit was scanned; fetch it, or pass the base with --from <ref>`);
-  }
-  return runTool(root, 'gitleaks', ['git', `--log-opts=${from}..HEAD`, '--redact', '--verbose', '--no-banner'], 'ADR-0015: secrets.guard is gitleaks');
+  // gitleaks exits 0 on a range git cannot read, having scanned nothing: the base is checked first.
+  const base = baseOf(root, 'ADR-0015: secrets.guard is gitleaks', from);
+  return runTool(root, 'gitleaks', ['git', `--log-opts=${base === null ? 'HEAD' : `${base}..HEAD`}`, '--redact', '--verbose', '--no-banner'], 'ADR-0015: secrets.guard is gitleaks');
 }
 
 // Open values; `schema` is read only when the framework is openspec.
@@ -716,7 +728,13 @@ function changes(root: string, file: string): number {
   }
   // Both commands run whatever the config says, so one run shows every problem.
   const trait = 'ADR-0016: changes.framework is openspec';
-  if (runTool(root, 'openspec', ['schema', 'validate', schema], trait) !== 0) failed = true;
+  if (runTool(root, 'openspec', ['schema', 'validate', schema], trait) !== 0) {
+    failed = true;
+    // openspec ships spec-driven only: any other schema is a copy the repository commits.
+    if (!existsSync(join(root, 'openspec', 'schemas', schema))) {
+      console.error(`ADR-0016: changes.schema is ${schema}, which openspec does not ship: copy it into openspec/schemas/${schema}/ as ADR-0016 says, or rule spec-driven`);
+    }
+  }
   if (runTool(root, 'openspec', ['validate', '--all', '--no-interactive'], trait) !== 0) failed = true;
   if (unarchived(root)) failed = true;
   return failed ? 1 : 0;
