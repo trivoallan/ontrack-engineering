@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.11.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.10.0...v0.11.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **checks:** a repository whose imported ADRs still call `npx --no-install governance-check` must re-import them before upgrading.
+
+### Features
+
+* **adr:** instructions for agents in ADR-0015, ADR-0019, ADR-0020, ADR-0024 and ADR-0027 ([#217](https://github.com/trivoallan/ontrack-engineering/issues/217)) ([88230f5](https://github.com/trivoallan/ontrack-engineering/commit/88230f5b45b77d99502a209df6ef5bedf943e3b5))
+* **adr:** instructions for agents in ADR-0022 ([#204](https://github.com/trivoallan/ontrack-engineering/issues/204)) ([ac66d50](https://github.com/trivoallan/ontrack-engineering/commit/ac66d50a71a9a132458496d74bb5595b357de207)), closes [#203](https://github.com/trivoallan/ontrack-engineering/issues/203)
+* **adr:** let ADR-0001 hold for any namespace an adopter chooses ([#234](https://github.com/trivoallan/ontrack-engineering/issues/234)) ([b3366eb](https://github.com/trivoallan/ontrack-engineering/commit/b3366eb025fc5cea7d1f5a3091008bb686faf450)), closes [#144](https://github.com/trivoallan/ontrack-engineering/issues/144)
+* **adr:** the ADR-0009 check reads the repository's merge settings ([#211](https://github.com/trivoallan/ontrack-engineering/issues/211)) ([96f2691](https://github.com/trivoallan/ontrack-engineering/commit/96f2691ef3ab2b5d99c972a4714375dfb63f6c41))
+* **adr:** the ADR-0011 check reads the gate's setting ([#219](https://github.com/trivoallan/ontrack-engineering/issues/219)) ([d338981](https://github.com/trivoallan/ontrack-engineering/commit/d3389817ee3a7b31e81a49e0dedd48571ec1a1e6))
+* **adr:** the ADR-0018 check reads "Allow auto-merge" ([#220](https://github.com/trivoallan/ontrack-engineering/issues/220)) ([472162e](https://github.com/trivoallan/ontrack-engineering/commit/472162e391d8735ced65a1a5c7cb0a23f4224c52)), closes [#210](https://github.com/trivoallan/ontrack-engineering/issues/210)
+* **adr:** the ADR-0024 check reads the code scanning ruleset ([#221](https://github.com/trivoallan/ontrack-engineering/issues/221)) ([471c985](https://github.com/trivoallan/ontrack-engineering/commit/471c985bc4ef5b8959cc78a6f71eade36af5c091)), closes [#210](https://github.com/trivoallan/ontrack-engineering/issues/210)
+* **checks:** remove the governance-check alias ([#233](https://github.com/trivoallan/ontrack-engineering/issues/233)) ([d52c95d](https://github.com/trivoallan/ontrack-engineering/commit/d52c95dd8c5e51f52b9a86bd1c34b364fd13358f)), closes [#129](https://github.com/trivoallan/ontrack-engineering/issues/129)
+* **readme:** the track declares the ontrack-engineering namespace ([#235](https://github.com/trivoallan/ontrack-engineering/issues/235)) ([fe23447](https://github.com/trivoallan/ontrack-engineering/commit/fe23447e3b186a0ee9a083fabd0c7349368882d9))
+
+
+### Bug Fixes
+
+* **adr:** the checks pass in a new project on the recommended values ([#230](https://github.com/trivoallan/ontrack-engineering/issues/230)) ([b74ab17](https://github.com/trivoallan/ontrack-engineering/commit/b74ab175960927eee9f091d69689ec59da6b8095)), closes [#223](https://github.com/trivoallan/ontrack-engineering/issues/223) [#224](https://github.com/trivoallan/ontrack-engineering/issues/224)
+* **adr:** the vulnerability scan reads development dependencies ([#231](https://github.com/trivoallan/ontrack-engineering/issues/231)) ([d0b2dbd](https://github.com/trivoallan/ontrack-engineering/commit/d0b2dbde8063e68b8d2d2a71d0320c1a3293b909)), closes [#229](https://github.com/trivoallan/ontrack-engineering/issues/229)
+* **checks:** install mdschema's binary with no install script ([#225](https://github.com/trivoallan/ontrack-engineering/issues/225)) ([7a812d2](https://github.com/trivoallan/ontrack-engineering/commit/7a812d26758f3bbc356d52b399a62275b8281842)), closes [#197](https://github.com/trivoallan/ontrack-engineering/issues/197)
+
 ## [0.10.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.9.1...v0.10.0) (2026-12-02)
 
 
