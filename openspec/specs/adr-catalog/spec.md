@@ -325,7 +325,8 @@ recommending `cyclonedx`, `vulnerabilities.scanner` (a tool name or
 `high`, `medium`, `low`, `none`), recommending `critical`. Its Decision
 SHALL fix, whatever the repository rules:
 - `fail_on` other than `none` requires `forge.gate: blocking` (ADR-0011);
-- the scan runs on every pull request and on a schedule, at least weekly;
+- the scan runs on every pull request and on a schedule, at least weekly,
+  and reads the development dependencies;
 - only a vulnerability with a fixed version fails the check;
 - an agent never silences a finding by an ignore rule, a lower threshold or
   a removed job; an ignore rule it proposes is approved or merged by a
@@ -356,6 +357,10 @@ ADR-0019's `revision` SHALL NOT change for the reference to `review.by`.
 #### Scenario: Original to ontrack-engineering
 - **WHEN** ADR-0019's References are read
 - **THEN** they state that the ADR is original to ontrack-engineering
+
+#### Scenario: Development dependencies in the example
+- **WHEN** ADR-0019's pipeline example is read
+- **THEN** Syft writes the SBOM with `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` set to `true`, and Grype scans that SBOM
 
 ### Requirement: ADR-0020 asks who lets a new dependency in
 ADR-0020 SHALL ask `admission.approver` (`person`, `agent`), recommending

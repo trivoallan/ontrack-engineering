@@ -1,7 +1,8 @@
 name: scan
 
 # Vulnerability scan of ADR-0019: Grype reads the dependencies package-lock.json
-# records and fails on a critical vulnerability that has a fixed version.
+# records, devDependencies included, and fails on a critical vulnerability
+# that has a fixed version.
 # Every finding, whatever its severity, goes to code scanning as SARIF.
 # The job is named `scan`: that is the check the main ruleset requires.
 on:
@@ -27,17 +28,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # No Node and no install: Grype reads package-lock.json as it is, so no
+      # No Node and no install: Syft reads package-lock.json as it is, so no
       # install script runs (ADR-0020). devDependencies are scanned too: they
-      # run in CI and on contributors' machines.
-      #
+      # run in CI and on contributors' machines. Grype left alone catalogs
+      # with Syft's default, which drops them (#229), so Syft writes the SBOM
+      # with them and both scans below read it.
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        env:
+          SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true'
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
       # Report: every finding, with or without a fix, to SARIF. This step never
       # fails; --only-fixed would drop the findings that have no fix, and
       # ADR-0019 rule 3 wants those reported all the same.
       - id: report
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          path: .
+          sbom: sbom.cdx.json
           # Marks critical findings as errors in SARIF, the rest as warnings.
           severity-cutoff: critical
           fail-build: false
@@ -50,7 +60,7 @@ jobs:
       # naming one vulnerability in .grype.yaml (rule 5).
       - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          path: .
+          sbom: sbom.cdx.json
           severity-cutoff: critical
           only-fixed: true
           fail-build: true
