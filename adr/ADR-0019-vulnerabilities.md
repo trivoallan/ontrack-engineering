@@ -3,10 +3,12 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
+instructions:
+  - Never turn a failing vulnerability scan green by silencing it: no ignore rule, no lower `vulnerabilities.fail_on`, no removed or skipped job. Fix it by updating the dependency. When no fix exists or the vulnerable code is not reachable, propose one ignore rule that names the vulnerability and its reason, in a pull request of its own, and leave it to a person to approve and merge, whatever `review.by` says.
 traits:
   vulnerabilities:
     sbom:
@@ -75,12 +77,15 @@ licences too.
    Grype). A vulnerability with no fixed version cannot be resolved by a
    change, so blocking on it blocks every change. It is still reported.
 4. **An agent never silences a finding to turn a check green.** Not by
-   adding an ignore rule, not by lowering `fail_on`, not by removing the
-   job. It fixes by updating the dependency, through ADR-0018's updater
+   adding an ignore rule, not by lowering `fail_on`, not by removing or
+   skipping the job (`continue-on-error`, `|| true`, an `if:` that skips
+   it). It fixes by updating the dependency, through ADR-0018's updater
    when one is ruled. When no fixed version exists, or the vulnerable code
-   is not reachable, it proposes an ignore rule and a person approves or
-   merges it, as [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by`
-   says.
+   is not reachable, it proposes an ignore rule in a pull request of its
+   own, and a person approves and merges it, whatever
+   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says: delegating
+   merges is not lowering the threshold, and an ignore rule riding in a
+   feature pull request is approved with the rest.
 5. **Every ignore rule names one vulnerability and says why**: in
    `.grype.yaml`, an entry under `ignore:` with `vulnerability:` and
    `reason:`. An ignore by severity, by package alone or without a reason
@@ -177,7 +182,7 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: accepted
-revision: 1
+revision: 2
 date: 2026-11-14
 authors: [Your Name]
 supersedes: []
@@ -294,3 +299,8 @@ unknown `sbom` or `fail_on`. It reads neither the workflows nor ADR-0011:
 catches it. An empty key is not a value: all three are required. The
 value is written in this file and nowhere else; whoever needs it links
 here. See ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
