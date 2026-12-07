@@ -2,12 +2,19 @@
 
 ## Why
 
-An ablation run on 2026-12-07 (40 runs, Opus 5.5) found the problem.
-Agents told to add a workflow followed ADR-0011 rule 3 and pinned every
-action by commit SHA. Most of those SHAs were invented: of the versions
-the agents named, only `actions/checkout` v7.0.1 exists. In 8 runs out of
-10, the agent did not say that its pins were unverified. A made-up SHA
-fails at the first `uses:`, in CI.
+An agent that pins an action by commit SHA, as ADR-0011 rule 3 asks, can
+take the SHA from memory. A SHA from memory is either an old release or one
+that does not exist, and a made-up SHA fails at the first `uses:`, in CI.
+
+Correction, measured after the change was written: the first ablation was
+said to show invented SHAs. That was wrong. Checked with `git ls-remote`,
+all 60 pins of its 10 CI runs are real commits of the tag in their comment.
+A second run (Opus 5.5, 5 runs per arm) kept every tool call. Without the
+instruction, 4 of 5 agents read the SHAs with `git ls-remote`. The fifth
+pinned from memory: real SHAs, but of 2024 releases (`actions/checkout`
+v4.2.2). With the instruction, 5 of 5 read them, and 4 of 5 pinned the
+latest release. The instruction makes reading the source the rule. It does
+not fix wrong SHAs, because none were seen.
 
 ## What Changes
 
