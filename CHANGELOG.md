@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/trivoallan/ontrack-engineering/compare/v0.12.1...v0.12.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **checks:** measure .mdx pages in the docs reading budget ([#248](https://github.com/trivoallan/ontrack-engineering/issues/248)) ([3548610](https://github.com/trivoallan/ontrack-engineering/commit/3548610e611634a6193a74fab41f91ff165d9028)), closes [#247](https://github.com/trivoallan/ontrack-engineering/issues/247)
+
 ## [0.12.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.12.0...v0.12.1) (2026-12-07)
 
 
