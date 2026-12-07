@@ -80,6 +80,18 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: node checks/ontrack-engineering-check.ts ADR-0009
+      # ADR-0011 (forge.gate: blocking): a ruleset requires a status check on
+      # main. ADR-0018 (dependencies.automerge: patch): "Allow auto-merge" is
+      # on. ADR-0024 (code_scanning.fail_on: high): a ruleset requires
+      # CodeQL's results at that threshold. Each reads the setting through gh
+      # with this job's read-only token, so a later change to it fails here
+      # (#242, #243, #244).
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node checks/ontrack-engineering-check.ts ADR-0011
+          node checks/ontrack-engineering-check.ts ADR-0018
+          node checks/ontrack-engineering-check.ts ADR-0024
       # ADR-0016: the configured schema, openspec's validation, and no change
       # left in openspec/changes/ with every task checked (revision 3: a
       # change is archived in the pull request that checks its last task).
