@@ -201,8 +201,12 @@ Consequences heading, which stays. To rule, follow the steps in
    [docs/adr/local/*.md]
    ReadingTime.Adr = YES
 
-   [openspec/changes/*/*.md]
+   # Vale's * crosses folders: name the files, then keep the archive out.
+   [openspec/changes/*/{proposal,design,tasks}.md]
    ReadingTime.Change = YES
+
+   [openspec/changes/archive/**/*.md]
+   ReadingTime.Change = NO
 
    # With docs.root: docs. The ADRs stay out: adr covers your own.
    [docs/**/*.md]
