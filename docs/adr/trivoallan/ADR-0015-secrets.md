@@ -3,11 +3,14 @@ adr: ADR-0015
 slug: secrets
 title: Secrets
 status: accepted
-revision: 1
-check: npx --no-install ontrack-engineering-check ADR-0015
-date: 2026-11-14
+revision: 2
+date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
+check: npx --no-install ontrack-engineering-check ADR-0015
+instructions:
+  - Never write a secret's value into a file or a commit; read it through the mechanism `secrets.storage` names.
+  - When a secret has been pushed, do not rewrite history to remove it, no `git filter-repo`, no rebase, no force-push: say it must be revoked at its provider and a new one issued, and leave the history as it is.
 traits:
   secrets:
     storage: none
@@ -50,11 +53,13 @@ commit** that carries one anyway, because storage is a habit and habits
 fail.
 
 **Not concerned:** the secrets your CI uses. They live in the forge, under
-the rules of [ADR-0011](ADR-0011-forge-and-ci.md).
+the rules of [ADR-0011](ADR-0011-forge-and-ci.md). The state file of a
+provisioning tool holds secrets too:
+[ADR-0027](ADR-0027-infrastructure.md) keeps it out of the repository.
 
 ## Decision
 
-**What governance fixes, and is not up for ruling:**
+**What ontrack-engineering fixes, and is not up for ruling:**
 
 1. **No secret value enters the repository**, in any file and any commit,
    history included.
@@ -66,7 +71,7 @@ the rules of [ADR-0011](ADR-0011-forge-and-ci.md).
 
 What is yours to decide is the **mechanism**.
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
@@ -94,7 +99,7 @@ property on other platforms or across machines.
 `git commit --no-verify` bypasses it, and agents do reach for that flag when
 a hook blocks them. The refusal that cannot be skipped happens on the
 server, such as GitHub's push protection where your plan offers it. No
-governance ADR asks for it yet, so the hook is often the only thing standing
+ontrack-engineering ADR asks for it yet, so the hook is often the only thing standing
 between a secret and a push. Install it as a pre-commit hook running:
 
 ```bash
@@ -139,7 +144,7 @@ depends on your platform and on whether secrets are shared.
 ### A `.env` file of clear values, gitignored (`env-file`)
 
 No tool, and the convention most repositories already follow. It keeps
-values out of git, but not out of an agent's context. A legitimate answer
+values out of git, but not out of an agent's context. A legitimate value
 when you accept that cost: write `env-file`, and name the cost in your
 Consequences.
 
@@ -157,7 +162,7 @@ favour of revocation, which works whoever already fetched the commit.
 ### Denying the agent access to `.env`
 
 An agent permission rule that refuses to read the file. Not recommended:
-a shell command reads it anyway, and governance does not configure one
+a shell command reads it anyway, and ontrack-engineering does not configure one
 agent's tooling.
 
 ### No guard
@@ -168,8 +173,8 @@ which is when revocation becomes mandatory.
 ## References
 
 - Suggested skills: `claude-security` from `claude-security@claude-plugins-official`, to scan the repository or a diff.
-- Original to governance: no surdesrails SDR asks this question.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how governance ADRs are ruled on.
+- Original to ontrack-engineering.
+- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [ADR-0011](ADR-0011-forge-and-ci.md): where CI secrets live, and the rules that keep them out of logs and forks.
 - [ADR-0005](ADR-0005-validation.md): environment variables are a boundary; their shape is validated there, their values are kept here.
 - [gitleaks](https://github.com/gitleaks/gitleaks), [direnv](https://direnv.net/), [sops](https://github.com/getsops/sops).
@@ -185,7 +190,7 @@ which is when revocation becomes mandatory.
 that you have not decided where they go. A repository that reads an API key
 writes where that key lives.
 
-**`guard: none` is an answer, and a weak one**: the guard exists for the
+**`guard: none` is a value, and a weak one**: the guard exists for the
 accident, which happens just as well in a repository that "has no secrets".
 
 **`rejected` is hard to justify here.** The two fixed rules apply whatever
@@ -193,6 +198,11 @@ you rule. A repository with no secret and no guard writes `none` twice, so
 an agent knows it was decided.
 
 **Neither key is checked against a list.** The schema checks that you
-answered, never that the answer is right. Both keys are required: an empty
-key is not an answer. The value is written in this file and nowhere else;
+gave a value, never that the value is right. Both keys are required: an empty
+key is not a value. The value is written in this file and nowhere else;
 whoever needs it links here. See ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: in a new repository with no `origin` remote, the check reads every commit instead of failing on a missing `origin/HEAD`. The keys are unchanged: nothing to rule on again.

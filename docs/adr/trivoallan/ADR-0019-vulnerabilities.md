@@ -3,10 +3,12 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: accepted
-revision: 1
-date: 2026-11-14
+revision: 3
+date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
+instructions:
+  - Never turn a failing vulnerability scan green by silencing it: no ignore rule, no lower `vulnerabilities.fail_on`, no removed or skipped job. Fix it by updating the dependency. When no fix exists or the vulnerable code is not reachable, propose one ignore rule that names the vulnerability and its reason, in a pull request of its own, and leave it to a person to approve and merge, whatever `review.by` says.
 traits:
   vulnerabilities:
     sbom: cyclonedx
@@ -33,7 +35,7 @@ does one of two things: it ignores the finding to turn the check green, or
 it stops every change until someone looks. And nobody can say, a month
 after a release, which versions of which packages that release contained.
 
-**Two artefacts, one question.** The **SBOM** (software bill of materials)
+**Two artefacts, one convention.** The **SBOM** (software bill of materials)
 is the list of components a release contains, written in a standard format
 when the release is built. The **scan** matches a list of components against
 a vulnerability database. The SBOM answers "what did we ship?"; the scan
@@ -46,12 +48,13 @@ every day; the lockfile does not. A scan that runs only on pull requests
 stays green on a repository nobody touches, until someone does.
 
 **Not concerned:** secrets ([ADR-0015](ADR-0015-secrets.md)), static analysis
-of your own code (SAST), and licence compliance, even though an SBOM lists
+of your own code ([ADR-0024](ADR-0024-code-scanning.md)), and licence
+compliance, even though an SBOM lists
 licences too.
 
 ## Decision
 
-**What governance fixes, whatever you rule:**
+**What ontrack-engineering fixes, whatever you rule:**
 
 1. **No blocking scan without `forge.gate: blocking`**
    ([ADR-0011](ADR-0011-forge-and-ci.md)). With `informative` or `none`, a
@@ -59,15 +62,22 @@ licences too.
    that does not exist. That combination is forbidden.
 2. **The scan runs on every pull request and on a schedule** on the default
    branch, at least weekly: the first catches what a change brings in, the
-   second what the database learned since.
+   second what the database learned since. It reads the development
+   dependencies too: they run in CI and on contributors' machines. Syft,
+   which Grype catalogs with, leaves them out of a lockfile by default.
 3. **Only a fixable vulnerability fails the check** (`--only-fixed` for
    Grype). A vulnerability with no fixed version cannot be resolved by a
    change, so blocking on it blocks every change. It is still reported.
 4. **An agent never silences a finding to turn a check green.** Not by
-   adding an ignore rule, not by lowering `fail_on`, not by removing the
-   job. It fixes by updating the dependency, through ADR-0018's updater
+   adding an ignore rule, not by lowering `fail_on`, not by removing or
+   skipping the job (`continue-on-error`, `|| true`, an `if:` that skips
+   it). It fixes by updating the dependency, through ADR-0018's updater
    when one is ruled. When no fixed version exists, or the vulnerable code
-   is not reachable, it proposes an ignore rule and a person merges it.
+   is not reachable, it proposes an ignore rule in a pull request of its
+   own, and a person approves and merges it, whatever
+   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says: delegating
+   merges is not lowering the threshold, and an ignore rule riding in a
+   feature pull request is approved with the rest.
 5. **Every ignore rule names one vulnerability and says why**: in
    `.grype.yaml`, an entry under `ignore:` with `vulnerability:` and
    `reason:`. An ignore by severity, by package alone or without a reason
@@ -81,7 +91,7 @@ licences too.
 
 What is yours to decide is the format, the tool, and the threshold.
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
@@ -94,12 +104,22 @@ same publisher; ruling `sbom: cyclonedx` with `scanner: grype` means Syft
 writes the SBOM, unless you name another tool in your reason.
 
 **What `grype` looks like in practice.** In the pipeline, on pull requests
-and on a weekly `schedule:`, with `anchore/scan-action` pinned by SHA:
+and on a weekly `schedule:`, with `anchore/sbom-action` and
+`anchore/scan-action` pinned by SHA. Syft writes the SBOM with the
+development dependencies (rule 2), and Grype scans it:
 
 ```yaml
-- uses: anchore/scan-action@<sha> # vX.Y.Z
+- uses: anchore/sbom-action@<sha> # vX.Y.Z
+  env:
+    SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true'
   with:
     path: .
+    format: cyclonedx-json
+    output-file: sbom.cdx.json
+    upload-artifact: false
+- uses: anchore/scan-action@<sha> # vX.Y.Z
+  with:
+    sbom: sbom.cdx.json
     severity-cutoff: critical   # vulnerabilities.fail_on
     only-fixed: true            # rule 3
     fail-build: true
@@ -107,10 +127,11 @@ and on a weekly `schedule:`, with `anchore/scan-action` pinned by SHA:
 ```
 
 The SARIF output can be uploaded to code scanning, so findings below the
-threshold remain visible. Locally, or on a release's SBOM:
+threshold remain visible. Locally, or on a release's SBOM (which leaves
+the development dependencies out: it describes what is shipped):
 
 ```bash
-syft . -o cyclonedx-json=sbom.cdx.json
+SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true syft . -o cyclonedx-json=sbom.cdx.json
 grype sbom:./sbom.cdx.json --fail-on critical --only-fixed
 ```
 
@@ -120,7 +141,7 @@ For an image, `actions/attest` with `sbom-path` binds the SBOM to the image
 digest; it needs `id-token: write`, `attestations: write` and
 `artifact-metadata: write`.
 
-An ignore rule, proposed by an agent, merged by a person:
+An ignore rule, proposed by an agent, approved or merged by a person:
 
 ```yaml
 # .grype.yaml
@@ -169,7 +190,7 @@ every run unless cached (`cache-db`).
 ### `trivy`
 
 One tool for the SBOM, the scan, images, and infrastructure files. A
-legitimate answer, especially for a repository that also wants its
+legitimate value, especially for a repository that also wants its
 Dockerfiles or Terraform checked. Its cost: a wider tool means a wider
 action to trust, and rule 3 of ADR-0011 (pin by SHA) applies to it as to
 any other.
@@ -207,8 +228,8 @@ then reconstructed from its tag, if the lockfile was complete.
 
 ## References
 
-- Original to governance; no surdesrails SDR asks this question.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how governance ADRs are ruled on.
+- Original to ontrack-engineering.
+- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [ADR-0011](ADR-0011-forge-and-ci.md): `forge.gate`, the `scan` stage, and the rules every workflow obeys.
 - [ADR-0012](ADR-0012-delivery.md): the release job that builds and publishes the SBOM.
 - [ADR-0018](ADR-0018-dependencies.md): the updates that fix what the scan finds.
@@ -229,6 +250,12 @@ then reconstructed from its tag, if the lockfile was complete.
 **What the check does not see.** The schema refuses an empty key and an
 unknown `sbom` or `fail_on`. It reads neither the workflows nor ADR-0011:
 `fail_on: critical` with `forge.gate: informative` passes it, and review
-catches it. An empty key is not an answer: all three are required. The
+catches it. An empty key is not a value: all three are required. The
 value is written in this file and nowhere else; whoever needs it links
 here. See ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
+- Revision 3: rule 2 scans the development dependencies, and the pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.
