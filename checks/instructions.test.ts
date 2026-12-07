@@ -52,6 +52,24 @@ test('instructions: a key the traits lack is reported', () => {
   assert.deepEqual(staleKeys(nested), []);
 });
 
+// AGENTS.md carries every instruction into every session: three per ADR at most.
+export function tooMany(text: string): number | null {
+  const n = read(text).instructions.length;
+  return n > 3 ? n : null;
+}
+
+test('instructions: a fourth instruction is reported', () => {
+  const adr = '---\ninstructions:\n  - a\n  - b\n  - c\n  - d\n---\n';
+  assert.equal(tooMany(adr), 4);
+  assert.equal(tooMany('---\ninstructions:\n  - a\n---\n'), null);
+});
+
+test('instructions: no ADR holds more than three', () => {
+  for (const f of readdirSync(adrDir).filter((n) => /^ADR-\d{4}-.*\.md$/.test(n))) {
+    assert.equal(tooMany(readFileSync(join(adrDir, f), 'utf8')), null, f);
+  }
+});
+
 test('instructions: every trait key an ADR names exists', () => {
   for (const f of readdirSync(adrDir).filter((n) => /^ADR-\d{4}-.*\.md$/.test(n))) {
     assert.deepEqual(staleKeys(readFileSync(join(adrDir, f), 'utf8')), [], f);

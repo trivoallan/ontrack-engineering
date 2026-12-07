@@ -24,114 +24,52 @@ traits:
 
 Proposed
 
-> **What is this file?** A convention ontrack-engineering proposes to your
-> repository, with the values it recommends. While it says
-> `status: proposed`, you may edit it freely. `revision:` dates the
-> convention, not the file: you do not fill it, and it only moves when the
-> convention changes. `rejected` is a full ruling: when the convention
-> does not apply here, rule `rejected`, remove the whole `traits:` block,
-> and say what stands in for it.
-> [ADR-0001](ADR-0001-record-architecture-decisions.md) explains the
-> mechanics.
-
 ## Context
 
-A coding agent branches, commits and opens the pull request
-([ADR-0009](ADR-0009-branching.md)). While these keys are empty, it does
-not know **whether it may approve a pull request, or merge one** once the
-checks are green. It either waits without saying so, or merges what nobody
-read.
-
-**An agent's act cannot be told apart afterwards.** The agent works with a
-person's `gh` session or token, so GitHub records its merge, and its
-approval, under that person's name. The history shows a merge or an
-approval, never who decided it. The rule can only be enforced **before**
-the act, not audited after it, unless the agent acts under an identity of
-its own ([ADR-0026](ADR-0026-agent-identity.md)).
-
-**Where the review happens depends on who else can approve.** GitHub does
-not let the author of a pull request approve it. In a repository kept by
-one person, no approval is possible, so the moment that person reads the
-diff and merges it is the review. Once another account can approve, the
-review moves to that approval, and the merge can follow from it.
-
-Two ADRs already settle a case: [ADR-0018](ADR-0018-dependencies.md) lets
-some updates merge without a person, and
-[ADR-0019](ADR-0019-vulnerabilities.md) has a person approve or merge
-every vulnerability ignore rule. This ADR states the rule they are cases
-of.
-
-**Not concerned:** who owns which path (`CODEOWNERS`). It routes a review;
-it does not change what the agent may do.
+May an agent approve or merge a green pull request? It acts under a person's account, so GitHub records its merge
+under that person's name: the rule holds **before** the act, or not at all,
+unless the agent has an identity of its own
+([ADR-0026](ADR-0026-agent-identity.md)). GitHub refuses an author's own
+approval, so in a repository kept by one person, that person's merge is
+the review.
 
 ## Decision
 
-**What ontrack-engineering recommends, and why.**
-
-| Key | Recommended value | Reason |
-| --- | --- | --- |
-| `review.by` | `maintainer` | a person reads every change before it lands, and in a repository kept by one person, their merge is the only review GitHub allows. Rule `peer` once another account can approve |
-| `review.approvals` | `0` with `maintainer`, `1` with `peer` | the number of approvals the ruleset requires, written where an agent and the check can read it |
-
-`review.by` says where the review a person does happens:
+`review.by` says where a person's review happens:
 
 - `maintainer`: the merge of the one person who keeps the repository;
-- `peer`: the approval of the latest push by an account other than the one
-  that opened the pull request;
-- `agent`: nowhere. Acceptable for a repository nobody depends on, such as
-  a demo or a throwaway, and justified here when you rule it.
+- `peer`: another account's approval of the latest push;
+- `agent`: nowhere, for a repository nobody depends on; say why here.
 
-`review.approvals` follows from it: `0` with `maintainer` and `agent`,
-because a maintainer cannot approve their own pull request and the agent
-never approves; `1` or more with `peer`. The number is your own choice,
-and it changes nothing the agent does.
+`review.approvals` is `0` with `maintainer` and `agent`, `1` or more with
+`peer`. It changes nothing the agent does.
 
-**What ontrack-engineering fixes, whatever you rule:**
+**The instructions above are rules 1 to 3**: no approval ever, no merge
+under `maintainer` even when asked, a merge under `peer` only once GitHub
+accepts it. Also:
 
-1. **The agent opens the pull request ready for review, says when its
-   checks are green, and never approves a pull request**, its own or
-   another's, under any account. Not as a draft: a draft adds a click and
-   no review.
-2. **With `maintainer`, the agent merges nothing**, even when the
-   maintainer asks it to. Not with `gh pr merge`, not by enabling
-   auto-merge (`--auto`), not through the API, not by pushing to the
-   default branch. It gives the maintainer the merge command instead: the
-   agent acts under the maintainer's account, so a merge it runs on request
-   cannot be told apart from one it decided.
-3. **With `peer`, the agent may merge once GitHub accepts the merge**, and
-   never by working around the ruleset. The ruleset below refuses the
-   merge until another account approved the latest push.
 4. **With `agent`, the agent merges once the checks are green.**
-5. **A bot that a workflow runs under another ADR's ruling is not an
-   agent session.** ADR-0018's automerge is that exception: Dependabot's
-   pull request is merged by a workflow the repository ruled, not by the
-   agent.
-6. **A review the agent runs is advice.** It can find faults and fix them.
-   It never stands in for the person's merge or approval.
+5. **A bot a workflow runs under another ADR's ruling is not an agent
+   session**: ADR-0018's automerge is that exception.
+6. **A review the agent runs is advice.** It never stands in for a
+   person's merge or approval.
 
-**On GitHub, a ruleset backs the rule.** On the default branch:
+**On GitHub, a default-branch ruleset backs the rules.**
 
 | `review.by` | Ruleset |
 | --- | --- |
-| `maintainer` | require a pull request before merging, with zero approvals |
-| `peer` | require a pull request with `review.approvals` approvals, dismiss stale approvals when new commits are pushed, and require approval of the most recent push |
-| `agent` | require a pull request before merging, with zero approvals |
+| `maintainer`, `agent` | a pull request, zero approvals |
+| `peer` | `review.approvals` approvals, stale approvals dismissed, the most recent push approved |
 
-Leave the bypass list empty, except Dependabot under `peer`, which
-ADR-0018 names, and, with [ADR-0026](ADR-0026-agent-identity.md)'s
-`agent.identity: own`, the repository admin role, for pull requests only. Pushing to the default branch then fails for everyone, the
-agent included. The approval of the most recent push is what makes `peer`
-safe: an agent that pushes a fix after the approval needs a new one.
+The bypass list stays empty, except Dependabot under `peer` (ADR-0018) and,
+with ADR-0026's `own`, the admin role for pull requests only. With
+`maintainer`, [ADR-0011](ADR-0011-forge-and-ci.md)'s `forge.gate` leaves:
+with `none`, the maintainer's reading alone; with `blocking`, the pipeline
+and that reading; with `informative`, the maintainer alone decides on a
+red. `CODEOWNERS` routes reviews and is outside this ADR.
 
-**What `maintainer` leaves, beside each value of
-[ADR-0011](ADR-0011-forge-and-ci.md)'s `forge.gate`.** With `none`, no
-control but the maintainer's reading. With `blocking`, the pipeline and
-that reading. With `informative`, the pipeline reports and the maintainer
-alone decides what to do with a red.
-
-**Each agent host denies what the agent may not do**, in its committed
-settings, for every host in [ADR-0017](ADR-0017-agent-tooling.md)'s
-`agent.hosts`.
+**Each host in [ADR-0017](ADR-0017-agent-tooling.md)'s `agent.hosts` denies
+what the agent may not do**, in its committed settings.
 
 With `claude-code`, `.claude/settings.json`. With `maintainer`:
 
@@ -143,9 +81,7 @@ With `claude-code`, `.claude/settings.json`. With `maintainer`:
 }
 ```
 
-With `peer`, only `"Bash(gh pr review:*)"`: denying the merge would block
-the merge rule 3 allows. The agent comments on its own pull request with
-`gh pr comment`, which the deny leaves open.
+With `peer`, only the review deny: rule 3 needs the merge.
 
 With `opencode`, `opencode.json`. opencode applies the last rule that
 matches, so the denies go **last** in `permissions`, after any broader
@@ -162,10 +98,9 @@ matches, so the denies go **last** in `permissions`, after any broader
 
 With `peer`, only the `gh pr review *` rule.
 
-With `copilot`, `.claude/settings.json` again, but Copilot CLI ignores
-`permissions`, so the `claude-code` denies do not hold for it. A
-`PreToolUse` hook does: Copilot CLI and Claude Code both run it, and both
-block the call when it exits `2`. With `maintainer`:
+With `copilot`, which ignores `permissions`, a `PreToolUse` hook in
+`.claude/settings.json` blocks the call by exiting `2`; Claude Code runs it
+too. With `maintainer`:
 
 ```json
 {
@@ -189,31 +124,14 @@ block the call when it exits `2`. With `maintainer`:
 }
 ```
 
-With `peer`, only the `gh pr review` hook. Each hook reads the tool call on
-its standard input. With `[claude-code, copilot]`, keep both the denies and
-the hooks.
+With `peer`, only the `gh pr review` hook. With both hosts, keep both.
 
-**With [ADR-0011](ADR-0011-forge-and-ci.md)'s `forge.vendor: gitlab`**, the
-six rules hold, for merge requests and `glab mr merge`. What backs them is
-different. Measured on GitLab CE 19.6.2 on 2026-11-30, on a disposable
-instance and on no other:
-
-- **The default branch is protected**: "Allowed to push and merge" is No
-  one, "Allowed to merge" is Maintainers. A token with the Developer role is
-  then refused the merge, `auto_merge` and the `/merge` quick action, a push
-  to the branch, and any change to its protection.
-- **With `maintainer`, the agent's role is the guard**, so the agent needs a
-  token of its own with the Developer role: rule
-  [ADR-0026](ADR-0026-agent-identity.md) `own`. An agent that holds a
-  Maintainer's token merges, and no setting above stops it.
-- **With `peer`, CE requires no approval.** The approval is a convention
-  nothing enforces: the API of CE answers `404` for approval rules, and the
-  author of a merge request can approve it. Where only Maintainers may
-  merge, an agent with the Developer role cannot use rule 3.
-- **With `agent`**, the agent needs a role that merges.
-
-The denies name `glab mr approve` and, with `maintainer`, `glab mr merge` and
-its alias `glab mr accept` (glab 1.86.0). With `claude-code`:
+**With `forge.vendor: gitlab`**, measured on GitLab CE 19.6.2 on
+2026-11-30: "Allowed to push and merge" is No one and "Allowed to merge" is
+Maintainers. With `maintainer`, the agent's Developer role makes GitLab
+refuse its merge, which needs ADR-0026's `own`. With `peer`, CE enforces no
+approval: it is a convention. The denies name `glab mr approve` and, with
+`maintainer`, `glab mr merge` and `glab mr accept` (glab 1.86.0):
 
 ```json
 {
@@ -235,59 +153,20 @@ With `opencode`, last in `permissions`:
 }
 ```
 
-With `copilot`, the hooks above, with `glab mr approve` and `glab mr merge`
-in place of the `gh` commands, and one more for `glab mr accept`. With
-`peer`, only `glab mr approve`. `glab api` and a `git push` match none of
-these, as `gh api` does not: on GitLab too, the role closes the merge, and
-the deny is there against a mistake.
-
-If the GitHub MCP server is installed, deny its review and merge tools as
-well, under the names your configuration gives the server (for example
-`mcp__github__create_pull_request_review` and
-`mcp__github__merge_pull_request`).
+With `copilot`, the same hooks on `glab mr approve`, `glab mr merge` and
+`glab mr accept`. On GitLab too, the role closes the merge; the deny guards
+against a mistake.
 
 Everything below disappears when you rule, from this sentence up to the
-Consequences heading, which stays.
+Consequences heading, which stays. To rule, follow the steps in
+[ADR-0001](ADR-0001-record-architecture-decisions.md).
 
-**How to rule: five steps, all in this file.** Read all of them before
-doing any, because the last one deletes the other four, and do them in one
-commit.
+**What ontrack-engineering recommends, and why.**
 
-1. **Write the value of each key** under `traits:` in the frontmatter, or,
-   if you rule `rejected`, **remove the whole `traits:` block**.
-2. **Change `status:`** from `proposed` to `accepted` or `rejected`.
-3. **Fill `date:` and `authors:`**: `date:` as `YYYY-MM-DD`, the day you
-   rule; `authors:`, the names of the people who decided, without email
-   addresses.
-4. **Rewrite the Positive, Negative and Neutral lists under Consequences**
-   for your ruling: what it makes easier, and what it costs.
-5. **Last, delete this block**, from its first sentence up to the
-   Consequences heading, which stays. In its place, write the reason for
-   your decision wherever you depart from the recommendation, or, if you
-   adopt it as is, one line that says so.
-
-The first step is the one people forget: a decision written only in prose
-leaves an agent guessing. This is what the frontmatter looks like once
-filled, and it is the one part of the file an agent reads without
-interpreting it:
-
-```yaml
----
-adr: ADR-0022
-slug: review-and-merge
-title: Review and merge
-status: accepted
-revision: 4
-date: 2026-11-15
-authors: [Your Name]
-supersedes: []
-check: npx --no-install ontrack-engineering-check ADR-0022
-traits:
-  review:
-    by: maintainer
-    approvals: 0
----
-```
+| Key | Recommended value | Reason |
+| --- | --- | --- |
+| `review.by` | `maintainer` | a person reads every change before it lands, and in a repository kept by one person, their merge is the only review GitHub allows. Rule `peer` once another account can approve |
+| `review.approvals` | `0` with `maintainer`, `1` with `peer` | the number of approvals the ruleset requires, written where an agent and the check can read it |
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root:
@@ -345,92 +224,38 @@ match none of them, and `/usr/bin/gh pr merge` passes the denies though not
 the hook. The ruleset above closes the merge; nothing closes an approval
 made under a teammate's token except the deny or the hook.
 
-The Alternatives Considered below were weighed by ontrack-engineering without
-knowing your context. Weighing them against yours is still to do, and it is
-what makes a decision different from an accepted default.
-
 ## Consequences
 
 ### Positive
 
-- An agent at a green pull request knows what to do: say so and stop, or,
-  with `peer`, merge once GitHub accepts it.
-- No approval in a person's name comes from an agent.
-- Nothing reaches the default branch without a person having read it,
-  except the updates ADR-0018 lets merge.
-- ADR-0018 and ADR-0019 apply one rule instead of two separate ones.
+- An agent at a green pull request knows what to do, and no approval in
+  a person's name comes from it.
 
 ### Negative
 
-- With `maintainer`, every change waits for the maintainer, even a
-  trivial one.
-- The deny entries protect against a mistake, not against a workaround;
-  without the ruleset, the merge rule is an intention.
+- With `maintainer`, every change waits for the maintainer.
+- The denies guard against a mistake, not a workaround.
 
 ### Neutral
 
-- The ruleset lives on GitHub, outside the repository. The check reads it
-  in CI, but not its bypass list.
+- The ruleset lives on the forge; the check reads it in CI, not its
+  bypass list.
 
 ## Alternatives Considered
 
-### `review.by: agent`
-
-The agent merges once the checks are green. No wait, and no reader: a
-green check is not a review (ADR-0018 says why). Tenable for a repository
-nobody installs from or depends on.
-
-### A person merges even under `peer`
-
-The approval and the merge both wait for a person. The second wait proves
-nothing the approval of the latest push does not already prove, once the
-ruleset requires it.
-
-### Two keys: who reviews, and whether the team is one person or several
-
-`review.by: person | agent` beside `review.team: solo | team`. One
-combination, `agent` with `team`, has no effect: the agent never approves,
-so it merges with zero approvals in either case. Two keys with a dead
-combination carry no more than one key with three values.
-
 ### One required approval for a single maintainer
 
-The usual rule for a team. For one maintainer it cannot work: GitHub
-refuses the author's own approval, so every merge is blocked or bypassed,
-and a rule bypassed on every merge is not a rule. It becomes workable once
-the agent has an identity of its own: see
-[ADR-0026](ADR-0026-agent-identity.md).
-
-### `CODEOWNERS`
-
-Routes each path to its owners for review. It belongs with `peer`, and it
-changes who approves, not what the agent may do.
-
-### Draft pull requests
-
-The agent opens a draft, and the person marks it ready, then merges. The
-extra step proves nothing the merge does not already prove.
+GitHub refuses the author's own approval, so every merge is bypassed.
 
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0009](ADR-0009-branching.md): one change, one branch, one pull request.
-- [ADR-0011](ADR-0011-forge-and-ci.md): the required checks a merge waits for.
-- [ADR-0017](ADR-0017-agent-tooling.md): `agent.hosts`, which decides what the check reads.
-- [ADR-0018](ADR-0018-dependencies.md) and [ADR-0019](ADR-0019-vulnerabilities.md): the two cases this ADR generalises.
-- Claude Code: [permissions](https://code.claude.com/docs/en/permissions). opencode: [permissions](https://opencode.ai/docs/permissions/), and its source (`anomalyco/opencode`, branch `dev`: `packages/core/src/permission.ts`, `util/wildcard.ts`, `config.ts`) for the order rules are joined and evaluated in. GitHub: [about rulesets](https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), [available rules](https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets), [rules for a branch](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch), [approving a pull request](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews). Read on 2026-11-15.
+- Claude Code [permissions](https://code.claude.com/docs/en/permissions); opencode [permissions](https://opencode.ai/docs/permissions/); GitHub [rulesets](https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
-**The keys.**
-
-| Key | What it holds | Allowed values |
-| --- | --- | --- |
-| `review.by` | where the review a person does happens | `maintainer` (the maintainer's merge), `peer` (another account's approval of the latest push), `agent` (no person) |
-| `review.approvals` | the approvals the default branch's ruleset requires; on GitLab CE, the approvals the team holds itself to | `0` with `maintainer` and `agent`; `1` or more with `peer` |
-
-**An empty key is not a value**: both are required. The values are
-written in this file and nowhere else; whoever needs them links here. See
-ADR-0001 for the check command.
+| Key | Allowed values |
+| --- | --- |
+| `review.by` | `maintainer`, `peer`, `agent` |
+| `review.approvals` | `0` with `maintainer` and `agent`; `1` or more with `peer` |
 
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.

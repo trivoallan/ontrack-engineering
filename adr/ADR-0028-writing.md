@@ -3,7 +3,7 @@ adr: ADR-0028
 slug: writing
 title: Writing
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -11,10 +11,15 @@ check: npx --no-install ontrack-engineering-check ADR-0028
 instructions:
   - Write the term of the glossary at `writing.glossary`, never a form from the `avoid <language>` column of the language you are writing, in documentation, code comments, commit messages and pull requests.
   - For a technical term the glossary lacks, follow `writing.loanwords`, and propose an entry in a pull request, which a person accepts.
+  - Keep each document within its `writing.reading_time` budget, at 200 words a minute; move what does not fit to the layer it belongs to instead of compressing it.
 traits:
   writing:
     glossary:
     loanwords:
+    reading_time:
+      adr:
+      change:
+      pull_request:
 ---
 
 # Writing
@@ -22,16 +27,6 @@ traits:
 ## Status
 
 Proposed
-
-> **What is this file?** A convention ontrack-engineering proposes to your
-> repository, with the values it recommends. While it says
-> `status: proposed`, you may edit it freely. `revision:` dates the
-> convention, not the file: you do not fill it, and it only moves when the
-> convention changes. `rejected` is a full ruling: when the convention
-> does not apply here, rule `rejected`, remove the whole `traits:` block,
-> and say what stands in for it.
-> [ADR-0001](ADR-0001-record-architecture-decisions.md) explains the
-> mechanics.
 
 ## Context
 
@@ -42,6 +37,12 @@ English: a merge request becomes a « requête de fusion », a fork a
 GitLab's French interface, and agents reproduce them. The reader stops on
 each one, and some are ambiguous: GitLab translates both *commit* and
 *gate* as « validation ».
+
+Nothing says **how long** a document may be either. An agent writes until
+it has said everything, and a reader stops before the end: an ADR of 2,000
+words takes ten minutes. Michael Nygard, whose format
+[ADR-0001](ADR-0001-record-architecture-decisions.md) picks, asks for one
+or two pages.
 
 [ADR-0002](ADR-0002-localization.md) rules which language each medium is
 written in, not which words. A word list is something a tool can check,
@@ -81,6 +82,26 @@ the repository keeps one glossary.
 | --- | --- | --- |
 | `writing.glossary` | `docs/glossary.md` | beside the documentation ([ADR-0008](ADR-0008-documentation.md)), the same path with or without arc42 |
 | `writing.loanwords` | `keep` | the team already says the English term; a translation the team never uses is a second name to learn. The cost: a reader who does not know the term finds no French one, so the `definition` column explains it |
+| `writing.reading_time.adr` | `3` | each of your own ADRs (`docs/adr/local/`), read in three minutes. The imported ones are left out: you cannot edit them |
+| `writing.reading_time.change` | `2` | each `proposal.md`, `design.md` and `tasks.md` of a change in progress (`openspec/changes/`). Spec deltas follow the behaviour they describe, and the archive is frozen |
+| `writing.reading_time.pull_request` | `1` | a pull request body. No file holds it, so only the instruction carries it |
+
+**Reading time.** A minute is 200 words, a rate for a reader who reads
+English as a second language. Fenced code does not count; tables do. A
+document over budget is not shortened sentence by sentence: what does not
+belong moves to its layer.
+
+1. **`instructions:`**, copied into AGENTS.md and read in every session:
+   the rules an agent breaks on any task. Three per ADR at most.
+2. **The ADR body:** the decision.
+3. **Everything else, outside the ADR:** what a check reads goes in the
+   check's output, how to do a task in a skill or a how-to page,
+   measurements in a page of the repository that measured them, and what
+   changed in the Revisions list.
+
+A rule is written once: when an instruction holds it, the body names it
+and does not repeat it. In this revision the reading-time rules only warn;
+blocking is left to a later one.
 
 **A starting glossary.** Copy it to `writing.glossary`, then add and remove
 rows. The forge terms' `avoid french` forms come from GitLab's French
@@ -148,47 +169,8 @@ listed calques. For style, the suggested skills below help; no rule is
 reliable enough to block a pull request.
 
 Everything below disappears when you rule, from this sentence up to the
-Consequences heading, which stays.
-
-**How to rule: five steps, all in this file.** Read all of them before
-doing any, because the last one deletes the other four, and do them in one
-commit.
-
-1. **Write the value of each key** under `traits:` in the frontmatter, or,
-   if you rule `rejected`, **remove the whole `traits:` block**.
-2. **Change `status:`** from `proposed` to `accepted` or `rejected`.
-3. **Fill `date:` and `authors:`**: `date:` as `YYYY-MM-DD`, the day you
-   rule; `authors:`, the names of the people who decided, without email
-   addresses.
-4. **Rewrite the Positive, Negative and Neutral lists under Consequences**
-   for your ruling: what it makes easier, and what it costs.
-5. **Last, delete this block**, from its first sentence up to the
-   Consequences heading, which stays. In its place, write the reason for
-   your decision wherever you depart from the recommendation, or, if you
-   adopt it as is, one line that says so.
-
-The first step is the one people forget: a decision written only in prose
-leaves an agent guessing. This is what the frontmatter looks like once
-filled, and it is the one part of the file an agent reads without
-interpreting it:
-
-```yaml
----
-adr: ADR-0028
-slug: writing
-title: Writing
-status: accepted
-revision: 1
-date: 2026-12-02
-authors: [Your Name]
-supersedes: []
-check: npx --no-install ontrack-engineering-check ADR-0028
-traits:
-  writing:
-    glossary: docs/glossary.md
-    loanwords: keep
----
-```
+Consequences heading, which stays. To rule, follow the steps in
+[ADR-0001](ADR-0001-record-architecture-decisions.md).
 
 **Wire Vale**, in the same pull request:
 
@@ -203,7 +185,8 @@ traits:
 
    ```ini
    StylesPath = .vale/styles
-   MinAlertLevel = error
+   # warning, not error: the reading-time rules warn.
+   MinAlertLevel = warning
 
    [*.{md,mdx}]
    BasedOnStyles = GlossaryFrench
@@ -211,7 +194,18 @@ traits:
    # The glossary lists the forms to avoid: Avoid would flag every one.
    [docs/glossary.md]
    GlossaryFrench.Avoid = NO
+
+   # One section per reading-time budget you rule as a number.
+   [docs/adr/local/*.md]
+   ReadingTime.Adr = YES
+
+   [openspec/changes/*/*.md]
+   ReadingTime.Change = YES
    ```
+
+   Commit `.vale/styles/ReadingTime/Adr.yml` and `Change.yml` for the
+   budgets you rule as a number: `ontrack check` prints their content when
+   they are missing or out of date.
 
    With `docs/en/` and `docs/fr/`, one section each:
    `[docs/en/**.md]` with `GlossaryEnglish`, `[docs/fr/**.md]` with
@@ -252,12 +246,14 @@ it fails when:
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
   for `vale` in `.gitlab-ci.yml`.
 
+With `writing.reading_time`, for `adr` and `change` ruled as a number, it
+fails when the rule under `.vale/styles/ReadingTime/` is missing or does not
+match the budget, when `.vale.ini` has no section enabling it, or when
+`MinAlertLevel` is above `warning`, and prints what to write. `change` has
+no files to check unless ADR-0016 rules `changes.framework: openspec`.
+
 It does not run Vale on your prose, CI does. `writing.loanwords` is not
 checked.
-
-The Alternatives Considered below were weighed by ontrack-engineering without
-knowing your context. Weighing them against yours is still to do, and it is
-what makes a decision different from an accepted default.
 
 ## Consequences
 
@@ -266,6 +262,7 @@ what makes a decision different from an accepted default.
 - An agent knows which word to write, and a wrong one fails the pull
   request instead of reaching a reader.
 - The team's vocabulary is written down once, and a newcomer reads it.
+- A document over its budget is reported in the pull request that makes it.
 
 ### Negative
 
@@ -273,6 +270,8 @@ what makes a decision different from an accepted default.
   generated again after each edit.
 - An `avoid` form that is right in some sentence blocks it: rephrase, or
   narrow the form.
+- A budget counts words, not clarity: a short document can still be
+  unreadable.
 
 ### Neutral
 
@@ -293,6 +292,11 @@ as a glossary.
 Readability scores and lists of banned phrases exist. None is reliable
 enough to block a pull request without blocking good sentences too. Left
 to skills.
+
+### A budget per path
+
+More flexible than one per type, and it lets a repository leave the
+imported ADRs in scope, where nothing can be done about them.
 
 ### Translate every term (`loanwords: translate`)
 
@@ -326,8 +330,14 @@ need.
 | --- | --- | --- |
 | `writing.glossary` | where the glossary lives | a relative path, or `none` |
 | `writing.loanwords` | what an agent does with an English term the glossary lacks | `keep` or `translate` |
+| `writing.reading_time` | a reading budget in minutes, under `adr`, `change` and `pull_request` | a positive whole number, or `none` |
 
-**`rejected` means the repository keeps no glossary** and lets agents pick
-their words. Both keys are required: an empty key is not a value. The value
+**`rejected` means the repository keeps no glossary** and no reading
+budget, and lets agents pick their words. Every key is required: an empty key is not a value. The value
 is written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `pull_request`; recommended 3, 2 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.

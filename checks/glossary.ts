@@ -107,3 +107,7 @@ export function renderFiles(g: Glossary, source: string): Map<string, string> {
   }
   return files;
 }
+
+// ADR-0028 writing.reading_time: the Vale metric rule for a budget, at 200 words a minute.
+export const readingRule = (minutes: number) =>
+  `extends: metric\nmessage: "Reading time is %s min, over the ${minutes}-minute budget."\nlevel: warning\nformula: words / 200\ncondition: "> ${minutes}"\n`;
