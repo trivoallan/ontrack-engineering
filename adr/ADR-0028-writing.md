@@ -209,7 +209,7 @@ Consequences heading, which stays. To rule, follow the steps in
    ReadingTime.Change = NO
 
    # With docs.root: docs. The ADRs stay out: adr covers your own.
-   [docs/**/*.md]
+   [docs/**/*.{md,mdx}]
    ReadingTime.Docs = YES
 
    [docs/adr/*/*.md]

@@ -1583,7 +1583,7 @@ function iniSections(text: string): Map<string, string[]> {
 function readingTime(root: string, file: string): boolean {
   const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
   const faults: string[] = [];
-  const numbers: { key: string; rule: string; section: string; minutes: number; off?: string; out?: string }[] = [];
+  const numbers: { key: string; rule: string; section: string; also?: string; minutes: number; off?: string; out?: string }[] = [];
   for (const key of ['adr', 'change', 'docs', 'pull_request']) {
     const v = traits[`reading_time.${key}`];
     const name = `writing.reading_time.${key}`;
@@ -1596,7 +1596,9 @@ function readingTime(root: string, file: string): boolean {
       const r = toolRuling(root, 'ADR-0008', 'docs', 'root');
       const dir = typeof r.value === 'string' ? r.value.replace(/\/+$/, '') : '';
       if (!dir || dir === 'none') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0008')} rules no docs.root, so docs has no files to check`); continue; }
-      numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined, out: 'the ADRs' });
+      // Vale reads MDX natively; the .md-only section is enough while the root tracks no .mdx page.
+      const mdx = tracked(root).some((f) => f.startsWith(`${dir}/`) && f.endsWith('.mdx'));
+      numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.{md,mdx}`, also: mdx ? undefined : `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined, out: 'the ADRs' });
       continue;
     }
     const budget = BUDGETS.find((b) => b.key === key)!;
@@ -1617,7 +1619,7 @@ function readingTime(root: string, file: string): boolean {
       if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
         faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.reading_time.${b.key}: ${b.minutes}; write it as:\n${want}`);
       } else console.log(`ADR-0028: ${path} matches writing.reading_time.${b.key}: ${b.minutes}`);
-      const enables = sections?.get(b.section)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l));
+      const enables = [b.section, b.also].some((n) => n && sections?.get(n)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l)));
       if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
       const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
       if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping ${b.out} out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
