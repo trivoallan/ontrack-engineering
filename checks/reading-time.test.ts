@@ -1,5 +1,5 @@
-// ADR-0028's budget on the catalog's examples: an ADR as it reads once ruled fits
-// three minutes at 200 words a minute.
+// The catalog's examples, ADR-0011 and ADR-0022, hold at most 600 words once
+// ruled. ADR-0028's `adr` budget covers an adopter's own ADRs, not these.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

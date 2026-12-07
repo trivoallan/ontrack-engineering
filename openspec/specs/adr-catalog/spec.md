@@ -1490,7 +1490,7 @@ ADR-0027 SHALL hold instructions that change infrastructure only through the fil
 ### Requirement: ADR-0028 revision 2 asks a reading budget
 ADR-0028 SHALL be at `revision: 2`, with a `Revision 2:` entry that names
 `writing.reading_time` as the key to rule on and says nothing else needs
-a ruling. It SHALL recommend `adr: 3`, `change: 2`, `docs: 5` and `pull_request: 1`,
+a ruling. It SHALL recommend `adr: 2`, `change: 2`, `docs: 2` and `pull_request: 1`,
 and SHALL say that a minute is 200 words, a rate chosen for a reader who
 reads English as a second language.
 
@@ -1517,7 +1517,7 @@ that blocking is left to a later revision.
 
 #### Scenario: Recommendation
 - **WHEN** ADR-0028's recommendation table is read after this change
-- **THEN** it recommends `3`, `2`, `5` and `1` minutes for `adr`, `change`, `docs` and `pull_request`, and says a minute is 200 words
+- **THEN** it recommends `2`, `2`, `2` and `1` minutes for `adr`, `change`, `docs` and `pull_request`, and says a minute is 200 words
 
 #### Scenario: Imported ADRs left out
 - **WHEN** an adopter rules `adr: 3` and an imported ADR under `docs/adr/<namespace>/` holds 2,000 words
@@ -1532,7 +1532,7 @@ that blocking is left to a later revision.
 - **THEN** it says pull request bodies are covered by the instruction and not checked
 
 #### Scenario: Documentation pages
-- **WHEN** an adopter rules `docs.root: docs` in ADR-0008 and `docs: 5`, and a how-to page under `docs/how-to/` holds 1,200 words
+- **WHEN** an adopter rules `docs.root: docs` in ADR-0008 and `docs: 2`, and a how-to page under `docs/how-to/` holds 600 words
 - **THEN** Vale warns on that page, and not on the imported ADRs under `docs/adr/`
 
 ### Requirement: At most three instructions per ADR
@@ -1549,8 +1549,10 @@ Merging them SHALL NOT change ADR-0027's `revision`.
 - **WHEN** ADR-0027's instructions are read after this change
 - **THEN** there are three, and they still forbid a provider's CLI, API or console, and `apply`, `destroy`, `import`, `state mv`, `state rm` and `taint`
 
-### Requirement: ADR-0011 and ADR-0022 fit the ADR budget once ruled
-ADR-0011 and ADR-0022 SHALL each hold at most 600 words once ruled. A test
+### Requirement: ADR-0011 and ADR-0022 hold at most 600 words once ruled
+ADR-0011 and ADR-0022 SHALL each hold at most 600 words once ruled. This
+is not ADR-0028's `adr` budget, which covers an adopter's own ADRs: a
+catalog convention also carries its alternatives and recommendations. A test
 SHALL count them, and SHALL fail with the count when one is over. The count
 SHALL cover the body after the frontmatter, and SHALL leave out fenced code
 blocks, the how-to-rule block (from its marker sentence to `## Consequences`)

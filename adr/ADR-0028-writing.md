@@ -83,9 +83,9 @@ the repository keeps one glossary.
 | --- | --- | --- |
 | `writing.glossary` | `docs/glossary.md` | beside the documentation ([ADR-0008](ADR-0008-documentation.md)), the same path with or without arc42 |
 | `writing.loanwords` | `keep` | the team already says the English term; a translation the team never uses is a second name to learn. The cost: a reader who does not know the term finds no French one, so the `definition` column explains it |
-| `writing.reading_time.adr` | `3` | each of your own ADRs (`docs/adr/local/`), read in three minutes. The imported ones are left out: you cannot edit them |
+| `writing.reading_time.adr` | `2` | each of your own ADRs (`docs/adr/local/`), read in two minutes. The imported ones are left out: you cannot edit them |
 | `writing.reading_time.change` | `2` | each `proposal.md`, `design.md` and `tasks.md` of a change in progress (`openspec/changes/`). Spec deltas follow the behaviour they describe, and the archive is frozen |
-| `writing.reading_time.docs` | `5` | each page under the documentation root ([ADR-0008](ADR-0008-documentation.md) `docs.root`), except the ADRs under `docs/adr/`. A how-to or explanation page that runs past five minutes holds two pages |
+| `writing.reading_time.docs` | `2` | each page under the documentation root ([ADR-0008](ADR-0008-documentation.md) `docs.root`), except the ADRs under `docs/adr/`. A how-to or explanation page that runs past two minutes holds two pages |
 | `writing.reading_time.pull_request` | `1` | a pull request body. No file holds it, so only the instruction carries it |
 
 **Reading time.** A minute is 200 words, a rate for a reader who reads
@@ -350,4 +350,4 @@ ADR-0001 for the check command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `docs`, `pull_request`; recommended 3, 2, 5 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.
+- Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `docs`, `pull_request`; recommended 2, 2, 2 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.
