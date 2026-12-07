@@ -702,22 +702,22 @@ With `forge.audit: zizmor`, its Decision SHALL fix:
 3. every action is pinned by hash, including GitHub's own (`actions/*`), whatever zizmor's default policy allows.
 
 Its stage table SHALL gain an `audit` stage that exists when `forge.audit` is
-not `none`. The section on what the tools do not catch SHALL list, for
-zizmor, which of rules 1 to 5 it covers and which stay with review (rule 1
-and rule 4). The Consequences SHALL no longer say that no tool enforces rules
-3 to 5.
+not `none`. Its Consequences SHALL say which of rules 1 to 5 zizmor covers
+and which stay with review (rule 1 and rule 4), and SHALL NOT say that no
+tool enforces rules 3 to 5. What actionlint and zizmor flag, measured with
+their versions, SHALL live on the evidence page its References link to.
 
 #### Scenario: Revision 2
 - **WHEN** ADR-0011 is read straight from ontrack-engineering after this change
-- **THEN** it holds `revision: 2`, an empty `forge.audit`, and a Revisions line naming `forge.audit` as the key to rule on
+- **THEN** it holds `revision: 2` or above, a `forge.audit` key, and a Revisions line naming `forge.audit` as the key to rule on
 
 #### Scenario: An agent meets a finding
 - **WHEN** zizmor reports `template-injection` on a workflow an agent wrote
 - **THEN** ADR-0011 tells the agent to fix the step, or to propose an inline ignore with its reason for a person to merge, not to add the ignore and merge it
 
 #### Scenario: Rules still left to review
-- **WHEN** the section on what the tools do not catch is read
-- **THEN** it names rule 1 (deploy only from the default branch) and rule 4 (no secret in a log) as not covered by zizmor
+- **WHEN** ADR-0011's Consequences are read
+- **THEN** they name rule 1 (deploy only from the default branch) and rule 4 (no secret in a log) as not covered by zizmor
 
 ### Requirement: ADR-0025 asks where tools outside the package manager are pinned
 ADR-0025 SHALL ask, through one trait `tools.manager` (`mise`, `aqua`,
@@ -803,7 +803,8 @@ hold a `Revision 2:` entry. That entry SHALL say that
 - `forge.review: peer` becomes `peer` with the number of approvals the ruleset already requires, at least `1`;
 - `merge_by: agent` becomes `agent` with `approvals: 0`.
 
-Its Decision SHALL fix these rules:
+Its `instructions:` SHALL hold rules 1 to 3, and its Decision SHALL name
+them as rules 1 to 3 without repeating them, then fix rules 4 to 6:
 1. whatever the value, the agent opens the pull request ready for review, says when its checks are green, and never approves a pull request, its own or another's, under any account;
 2. with `maintainer`, the agent merges nothing: not with `gh pr merge`, not with `--auto`, not through the API, not by pushing to the default branch;
 3. with `peer`, the agent may merge once GitHub accepts the merge, and never by working around the ruleset;
@@ -1105,8 +1106,7 @@ a `Revision 5:` entry. That entry SHALL say that `forge.integration` is a new
 key, give its values and its recommendation, and say that nothing else
 needs a new ruling. Its Alternatives Considered SHALL weigh each of the
 three values. Its how-to-rule block SHALL say what the check reads for
-`forge.integration`, and that it reads the ruleset only in CI. The filled
-frontmatter example SHALL include the key.
+`forge.integration`, and that it reads the ruleset only in CI.
 
 #### Scenario: Revision 5
 - **WHEN** ADR-0011 is read straight from ontrack-engineering
@@ -1298,10 +1298,11 @@ repository has nothing to rule on.
 - **THEN** ADR-0026 says nothing on the forge keeps the agent from merging
 
 ### Requirement: ADR-0028 asks which words agents write
-ADR-0028 SHALL ask, through two keys, which words an agent writes in the
-repository:
+ADR-0028 SHALL ask, through three keys, which words an agent writes in the
+repository and how long a document may be:
 - `writing.glossary`: the relative path of the repository's glossary, or `none`;
-- `writing.loanwords`: `keep` or `translate`, what an agent does with an English technical term the glossary does not list.
+- `writing.loanwords`: `keep` or `translate`, what an agent does with an English technical term the glossary does not list;
+- `writing.reading_time`: a reading budget in whole minutes for `adr`, `change` and `pull_request`, each a positive integer or `none`.
 
 It SHALL recommend `glossary: docs/glossary.md` and `loanwords: keep`, and
 state the cost of `keep`: a reader who does not know the English term finds
@@ -1323,7 +1324,7 @@ replacement.
 Its Decision SHALL fix, whatever the repository rules:
 1. an agent writes the glossary's term and never a form from the `avoid` column of the language it writes in, in documentation, code comments, commit messages and pull requests;
 2. an agent that meets a term the glossary lacks may propose an entry in a pull request, and a person accepts it;
-3. Vale rules generated from the glossary, one style per language, run in CI and block the pull request; for a language whose typography the package knows, the style also checks it.
+3. Vale rules generated from the glossary, one style per language, run in CI and block the pull request (the reading-time rules only warn); for a language whose typography the package knows, the style also checks it.
 
 It SHALL say that the package knows French typography only (guillemets
 « », a space before `;`, `:`, `!` and `?`), and that `.vale.ini` names the
@@ -1361,7 +1362,11 @@ check looks for.
 
 #### Scenario: Two keys
 - **WHEN** the `traits:` block of ADR-0028 is read
-- **THEN** it holds exactly `writing.glossary` and `writing.loanwords`, both empty, with `revision: 1`
+- **THEN** it holds `writing.glossary` and `writing.loanwords`, both empty
+
+#### Scenario: Three keys
+- **WHEN** the `traits:` block of ADR-0028 is read
+- **THEN** it holds exactly `writing.glossary`, `writing.loanwords` and `writing.reading_time` with `adr`, `change` and `pull_request`, all empty, with `revision: 2`
 
 #### Scenario: Recommendation
 - **WHEN** ADR-0028's recommendation table is read
@@ -1443,8 +1448,8 @@ ADR-0022 SHALL hold an `instructions:` list in its frontmatter that names `revie
 - **THEN** its `revision` is 4
 
 #### Scenario: Prose agrees
-- **WHEN** the list under "What ontrack-engineering fixes, whatever you rule" in ADR-0022 is read
-- **THEN** it says that with `maintainer` the agent merges nothing even when the maintainer asks it to, and gives the merge command instead
+- **WHEN** ADR-0022's Decision is read
+- **THEN** it names its instructions as rules 1 to 3, says that with `maintainer` the agent merges nothing even when asked, and does not repeat the instructions' wording
 
 ### Requirement: Instructions for agents on ADR-0019 and ADR-0024
 ADR-0019 and ADR-0024 SHALL each hold one instruction that forbids turning a failing scan green by silencing it, and leaves the ignore rule or exclusion to a person, in a pull request of its own, whatever `review.by` says. ADR-0019 rule 4 and ADR-0024 rule 5 SHALL say the same and name `continue-on-error`, `|| true` and an `if:` that skips the job. Both ADRs SHALL be at revision 2.
@@ -1481,3 +1486,87 @@ ADR-0027 SHALL hold instructions that change infrastructure only through the fil
 #### Scenario: Revision raised
 - **WHEN** ADR-0027 is read after this change
 - **THEN** its `revision` is 2 and its Revisions list holds revision 2
+
+### Requirement: ADR-0028 revision 2 asks a reading budget
+ADR-0028 SHALL be at `revision: 2`, with a `Revision 2:` entry that names
+`writing.reading_time` as the key to rule on and says nothing else needs
+a ruling. It SHALL recommend `adr: 3`, `change: 2` and `pull_request: 1`,
+and SHALL say that a minute is 200 words, a rate chosen for a reader who
+reads English as a second language.
+
+It SHALL say what each budget covers:
+- `adr`: each of the repository's own ADRs (`docs/adr/local/`), not the imported ones, which the repository cannot edit;
+- `change`: each `proposal.md`, `design.md` and `tasks.md` of a change in progress under `openspec/changes/`, not its spec deltas and not the archive;
+- `pull_request`: a pull request body, which no file holds, so only the instruction carries it.
+
+It SHALL fix three layers, and say what goes in each:
+1. `instructions:`, copied into AGENTS.md: the rules an agent breaks on any task;
+2. the ADR body: the decision;
+3. everything else, outside the ADR: what a check reads goes in the check's output, how to do a task goes in a skill or a how-to page, measurements go in a page of the repository that measured them, and what changed goes in the Revisions list.
+
+It SHALL say that a rule is written once: when an instruction holds it,
+the body names it and does not repeat it.
+
+It SHALL hold a third instruction: keep each document within
+`writing.reading_time` at 200 words a minute, and move what does not fit to
+the layer it belongs to instead of compressing it.
+
+It SHALL say that the reading-time rules only warn in this revision, and
+that blocking is left to a later revision.
+
+#### Scenario: Recommendation
+- **WHEN** ADR-0028's recommendation table is read after this change
+- **THEN** it recommends `3`, `2` and `1` minutes for `adr`, `change` and `pull_request`, and says a minute is 200 words
+
+#### Scenario: Imported ADRs left out
+- **WHEN** an adopter rules `adr: 3` and an imported ADR under `docs/adr/<namespace>/` holds 2,000 words
+- **THEN** nothing reports that ADR
+
+#### Scenario: A document over budget
+- **WHEN** an agent's draft of an ADR goes over its budget
+- **THEN** ADR-0028's instruction has it move the reference, how-to and evidence content to their layer, not shorten every sentence
+
+#### Scenario: Pull request bodies
+- **WHEN** ADR-0028 is read
+- **THEN** it says pull request bodies are covered by the instruction and not checked
+
+### Requirement: At most three instructions per ADR
+No ADR in `adr/` SHALL hold more than three items under `instructions:`.
+A test SHALL fail, naming the ADR and its count, when one does. ADR-0027
+SHALL hold three: its first two merge into one that keeps both rules.
+Merging them SHALL NOT change ADR-0027's `revision`.
+
+#### Scenario: A fourth instruction
+- **WHEN** an ADR gains a fourth instruction
+- **THEN** the test fails and names that ADR and the count `4`
+
+#### Scenario: ADR-0027 keeps its rules
+- **WHEN** ADR-0027's instructions are read after this change
+- **THEN** there are three, and they still forbid a provider's CLI, API or console, and `apply`, `destroy`, `import`, `state mv`, `state rm` and `taint`
+
+### Requirement: ADR-0011 and ADR-0022 fit the ADR budget once ruled
+ADR-0011 and ADR-0022 SHALL each hold at most 600 words once ruled. A test
+SHALL count them, and SHALL fail with the count when one is over. The count
+SHALL cover the body after the frontmatter, and SHALL leave out fenced code
+blocks, the how-to-rule block (from its marker sentence to `## Consequences`)
+and the Revisions list. Tables SHALL count. No `revision` SHALL change for
+the rewrite, and every other requirement on either ADR SHALL still hold.
+
+Content that leaves ADR-0011 SHALL go to these places:
+- the local workflow test with actionlint and act, with its measured notes, goes to `docs/how-to/test-a-workflow.md`;
+- what actionlint and zizmor flag and miss, and the manual check of rule 1, go to `docs/evidence/forge-and-ci.md`.
+
+ADR-0011's References SHALL link both pages by their address on the
+ontrack-engineering repository, since an adopter does not hold them.
+
+#### Scenario: Counted as ruled
+- **WHEN** the test counts ADR-0011
+- **THEN** it reports at most 600 words, and the how-to-rule block and the Revisions list are not part of the count
+
+#### Scenario: Normative content stays
+- **WHEN** ADR-0011 is read after the rewrite
+- **THEN** it still holds the five rules, the stage table, what to ask before writing a deploy job, and what a deploy job prints
+
+#### Scenario: Moved content is reachable
+- **WHEN** an adopter reads ADR-0011's References
+- **THEN** they link the how-to page and the evidence page on the ontrack-engineering repository
