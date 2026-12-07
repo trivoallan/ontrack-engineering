@@ -19,6 +19,7 @@ traits:
     reading_time:
       adr:
       change:
+      docs:
       pull_request:
 ---
 
@@ -84,6 +85,7 @@ the repository keeps one glossary.
 | `writing.loanwords` | `keep` | the team already says the English term; a translation the team never uses is a second name to learn. The cost: a reader who does not know the term finds no French one, so the `definition` column explains it |
 | `writing.reading_time.adr` | `3` | each of your own ADRs (`docs/adr/local/`), read in three minutes. The imported ones are left out: you cannot edit them |
 | `writing.reading_time.change` | `2` | each `proposal.md`, `design.md` and `tasks.md` of a change in progress (`openspec/changes/`). Spec deltas follow the behaviour they describe, and the archive is frozen |
+| `writing.reading_time.docs` | `5` | each page under the documentation root ([ADR-0008](ADR-0008-documentation.md) `docs.root`), except the ADRs under `docs/adr/`. A how-to or explanation page that runs past five minutes holds two pages |
 | `writing.reading_time.pull_request` | `1` | a pull request body. No file holds it, so only the instruction carries it |
 
 **Reading time.** A minute is 200 words, a rate for a reader who reads
@@ -201,9 +203,16 @@ Consequences heading, which stays. To rule, follow the steps in
 
    [openspec/changes/*/*.md]
    ReadingTime.Change = YES
+
+   # With docs.root: docs. The ADRs stay out: adr covers your own.
+   [docs/**/*.md]
+   ReadingTime.Docs = YES
+
+   [docs/adr/*/*.md]
+   ReadingTime.Docs = NO
    ```
 
-   Commit `.vale/styles/ReadingTime/Adr.yml` and `Change.yml` for the
+   Commit `.vale/styles/ReadingTime/Adr.yml`, `Change.yml` and `Docs.yml` for the
    budgets you rule as a number: `ontrack check` prints their content when
    they are missing or out of date.
 
@@ -246,11 +255,12 @@ it fails when:
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
   for `vale` in `.gitlab-ci.yml`.
 
-With `writing.reading_time`, for `adr` and `change` ruled as a number, it
+With `writing.reading_time`, for `adr`, `change` and `docs` ruled as a number, it
 fails when the rule under `.vale/styles/ReadingTime/` is missing or does not
 match the budget, when `.vale.ini` has no section enabling it, or when
 `MinAlertLevel` is above `warning`, and prints what to write. `change` has
-no files to check unless ADR-0016 rules `changes.framework: openspec`.
+no files to check unless ADR-0016 rules `changes.framework: openspec`, and
+`docs` none unless ADR-0008 rules a `docs.root`.
 
 It does not run Vale on your prose, CI does. `writing.loanwords` is not
 checked.
@@ -330,7 +340,7 @@ need.
 | --- | --- | --- |
 | `writing.glossary` | where the glossary lives | a relative path, or `none` |
 | `writing.loanwords` | what an agent does with an English term the glossary lacks | `keep` or `translate` |
-| `writing.reading_time` | a reading budget in minutes, under `adr`, `change` and `pull_request` | a positive whole number, or `none` |
+| `writing.reading_time` | a reading budget in minutes, under `adr`, `change`, `docs` and `pull_request` | a positive whole number, or `none` |
 
 **`rejected` means the repository keeps no glossary** and no reading
 budget, and lets agents pick their words. Every key is required: an empty key is not a value. The value
@@ -340,4 +350,4 @@ ADR-0001 for the check command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `pull_request`; recommended 3, 2 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.
+- Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `docs`, `pull_request`; recommended 3, 2, 5 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.

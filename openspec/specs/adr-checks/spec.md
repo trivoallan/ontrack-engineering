@@ -1519,15 +1519,18 @@ say so.
 ### Requirement: ADR-0028 reading-time check
 `ontrack-engineering-check ADR-0028` SHALL read `writing.reading_time`.
 It SHALL report every fault in one run, as the glossary part of the
-check already does. For `adr` and `change`, when the value is a number N:
-- it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `metric` rule, level `warning`, formula `words / 200`, condition `> N`, whose message gives the reading time and the budget;
-- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/*.md]` for `change`;
+check already does. For `adr`, `change` and `docs`, when the value is a number N:
+- it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `metric` rule, level `warning`, formula `words / 200`, condition `> N`, whose message gives the reading time and the budget;
+- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/*.md]` for `change`, `[<docs.root>/**/*.md]` for `docs`;
+- for `docs`, when `docs/adr/` lies under the documentation root, it SHALL fail when `.vale.ini` has no `[docs/adr/*/*.md]` section setting `ReadingTime.Docs = NO`, which keeps the ADRs out of the documentation budget;
 - it SHALL fail when `.vale.ini` sets `MinAlertLevel` above `warning`, which would hide the rule;
 - on each of these faults, it SHALL print the exact file content or `.vale.ini` lines to write.
 
 With `none`, it SHALL say that the budget has nothing to check. For
 `change`, when ADR-0016 does not rule `changes.framework: openspec`, it
 SHALL say that `change` has no files to check, and not fail. For
+`docs`, when ADR-0008 rules no `docs.root`, it SHALL say that `docs` has
+no files to check, and not fail. For
 `pull_request`, it SHALL say that pull request bodies are not checked.
 
 An empty `writing.reading_time` key, or a value that is neither a positive
@@ -1563,3 +1566,15 @@ file.
 #### Scenario: No glossary, a budget
 - **WHEN** ADR-0028 rules `glossary: none` and `adr: 3`
 - **THEN** the check verifies the `adr` rule and its `.vale.ini` section
+
+#### Scenario: Documentation budget wired
+- **WHEN** ADR-0008 rules `docs.root: docs`, ADR-0028 rules `docs: 5`, `Docs.yml` is tracked as the package writes it for 5, and `.vale.ini` enables `ReadingTime.Docs` in `[docs/**/*.md]` and turns it off in `[docs/adr/*/*.md]`
+- **THEN** the check does not fail on `docs`
+
+#### Scenario: ADRs not left out
+- **WHEN** ADR-0028 rules `docs: 5` with `docs.root: docs`, and `.vale.ini` has no `[docs/adr/*/*.md]` section
+- **THEN** the check exits non-zero and prints the section that sets `ReadingTime.Docs = NO`
+
+#### Scenario: No documentation root
+- **WHEN** ADR-0028 rules `docs: 5` and ADR-0008 rules no `docs.root`
+- **THEN** the check says `docs` has no files to check and does not fail on it

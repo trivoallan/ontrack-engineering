@@ -1582,14 +1582,22 @@ function iniSections(text: string): Map<string, string[]> {
 function readingTime(root: string, file: string): boolean {
   const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
   const faults: string[] = [];
-  const numbers: { key: string; rule: string; section: string; minutes: number }[] = [];
-  for (const key of ['adr', 'change', 'pull_request']) {
+  const numbers: { key: string; rule: string; section: string; minutes: number; off?: string }[] = [];
+  for (const key of ['adr', 'change', 'docs', 'pull_request']) {
     const v = traits[`reading_time.${key}`];
     const name = `writing.reading_time.${key}`;
     if (v === undefined || v === '') { faults.push(`${name} is not set in ${file}; the ADR is not ruled`); continue; }
     if (v === 'none') { console.log(`ADR-0028: ${name} is none, nothing to check`); continue; }
     if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
     if (key === 'pull_request') { console.log(`ADR-0028: ${name} is ${v}; pull request bodies are not checked`); continue; }
+    if (key === 'docs') {
+      // The documentation root ADR-0008 rules; the ADRs under docs/adr/ stay out of it.
+      const r = toolRuling(root, 'ADR-0008', 'docs', 'root');
+      const dir = typeof r.value === 'string' ? r.value.replace(/\/+$/, '') : '';
+      if (!dir || dir === 'none') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0008')} rules no docs.root, so docs has no files to check`); continue; }
+      numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined });
+      continue;
+    }
     const budget = BUDGETS.find((b) => b.key === key)!;
     if (key === 'change') {
       const fw = toolRuling(root, 'ADR-0016', 'changes', 'framework');
@@ -1610,6 +1618,8 @@ function readingTime(root: string, file: string): boolean {
       } else console.log(`ADR-0028: ${path} matches writing.reading_time.${b.key}: ${b.minutes}`);
       const enables = sections?.get(b.section)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l));
       if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
+      const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
+      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping the ADRs out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
     }
   }
   for (const f of faults) console.error(`ADR-0028: ${f}`);

@@ -1302,7 +1302,7 @@ ADR-0028 SHALL ask, through three keys, which words an agent writes in the
 repository and how long a document may be:
 - `writing.glossary`: the relative path of the repository's glossary, or `none`;
 - `writing.loanwords`: `keep` or `translate`, what an agent does with an English technical term the glossary does not list;
-- `writing.reading_time`: a reading budget in whole minutes for `adr`, `change` and `pull_request`, each a positive integer or `none`.
+- `writing.reading_time`: a reading budget in whole minutes for `adr`, `change`, `docs` and `pull_request`, each a positive integer or `none`.
 
 It SHALL recommend `glossary: docs/glossary.md` and `loanwords: keep`, and
 state the cost of `keep`: a reader who does not know the English term finds
@@ -1366,7 +1366,7 @@ check looks for.
 
 #### Scenario: Three keys
 - **WHEN** the `traits:` block of ADR-0028 is read
-- **THEN** it holds exactly `writing.glossary`, `writing.loanwords` and `writing.reading_time` with `adr`, `change` and `pull_request`, all empty, with `revision: 2`
+- **THEN** it holds exactly `writing.glossary`, `writing.loanwords` and `writing.reading_time` with `adr`, `change`, `docs` and `pull_request`, all empty, with `revision: 2`
 
 #### Scenario: Recommendation
 - **WHEN** ADR-0028's recommendation table is read
@@ -1490,13 +1490,14 @@ ADR-0027 SHALL hold instructions that change infrastructure only through the fil
 ### Requirement: ADR-0028 revision 2 asks a reading budget
 ADR-0028 SHALL be at `revision: 2`, with a `Revision 2:` entry that names
 `writing.reading_time` as the key to rule on and says nothing else needs
-a ruling. It SHALL recommend `adr: 3`, `change: 2` and `pull_request: 1`,
+a ruling. It SHALL recommend `adr: 3`, `change: 2`, `docs: 5` and `pull_request: 1`,
 and SHALL say that a minute is 200 words, a rate chosen for a reader who
 reads English as a second language.
 
 It SHALL say what each budget covers:
 - `adr`: each of the repository's own ADRs (`docs/adr/local/`), not the imported ones, which the repository cannot edit;
 - `change`: each `proposal.md`, `design.md` and `tasks.md` of a change in progress under `openspec/changes/`, not its spec deltas and not the archive;
+- `docs`: each Markdown page under the documentation root ADR-0008 rules (`docs.root`), except the ADRs under `docs/adr/`, which `adr` covers or the repository cannot edit;
 - `pull_request`: a pull request body, which no file holds, so only the instruction carries it.
 
 It SHALL fix three layers, and say what goes in each:
@@ -1516,7 +1517,7 @@ that blocking is left to a later revision.
 
 #### Scenario: Recommendation
 - **WHEN** ADR-0028's recommendation table is read after this change
-- **THEN** it recommends `3`, `2` and `1` minutes for `adr`, `change` and `pull_request`, and says a minute is 200 words
+- **THEN** it recommends `3`, `2`, `5` and `1` minutes for `adr`, `change`, `docs` and `pull_request`, and says a minute is 200 words
 
 #### Scenario: Imported ADRs left out
 - **WHEN** an adopter rules `adr: 3` and an imported ADR under `docs/adr/<namespace>/` holds 2,000 words
@@ -1529,6 +1530,10 @@ that blocking is left to a later revision.
 #### Scenario: Pull request bodies
 - **WHEN** ADR-0028 is read
 - **THEN** it says pull request bodies are covered by the instruction and not checked
+
+#### Scenario: Documentation pages
+- **WHEN** an adopter rules `docs.root: docs` in ADR-0008 and `docs: 5`, and a how-to page under `docs/how-to/` holds 1,200 words
+- **THEN** Vale warns on that page, and not on the imported ADRs under `docs/adr/`
 
 ### Requirement: At most three instructions per ADR
 No ADR in `adr/` SHALL hold more than three items under `instructions:`.
