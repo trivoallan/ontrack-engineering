@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.12.0...v0.12.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **checks:** keep the archive out of the change reading budget ([#240](https://github.com/trivoallan/ontrack-engineering/issues/240)) ([54acc80](https://github.com/trivoallan/ontrack-engineering/commit/54acc80fd4caf2fd9303ecfbaca6ab0729e2293d))
+
 ## [0.12.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.11.0...v0.12.0) (2026-12-07)
 
 
