@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.11.0...v0.12.0) (2026-12-07)
+
+
+### Features
+
+* **adr:** a reading-time budget for agent-written documents ([#236](https://github.com/trivoallan/ontrack-engineering/issues/236)) ([d0f7c83](https://github.com/trivoallan/ontrack-engineering/commit/d0f7c8353311b6d3fc2036e6d287d7835e52c97d))
+
+
+### Bug Fixes
+
+* **checks:** write no Avoid style for a language with nothing to avoid ([#237](https://github.com/trivoallan/ontrack-engineering/issues/237)) ([20ea28f](https://github.com/trivoallan/ontrack-engineering/commit/20ea28fc9aa9bbb37ba4845b7ddefb79eb46ff2b))
+
 ## [0.11.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.10.0...v0.11.0) (2026-12-06)
 
 
