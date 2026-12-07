@@ -82,13 +82,14 @@ export function renderFiles(g: Glossary, source: string): Map<string, string> {
   for (const l of [...g.languages].sort()) {
     const dir = `${STYLES}${styleName(l)}/`;
     const swaps = g.swaps[l];
-    files.set(`${dir}Avoid.yml`, [
+    // Vale refuses a substitution rule with no swap: nothing to avoid, no file.
+    if (swaps.length) files.set(`${dir}Avoid.yml`, [
       head,
       'extends: substitution',
       `message: "Use '%s' instead of '%s' (glossary)."`,
       'level: error',
       'ignorecase: true',
-      swaps.length ? 'swap:' : 'swap: {}',
+      'swap:',
       ...swaps.map(([a, u]) => `  ${quoted(regex(a))}: ${quoted(u)}`),
       '',
     ].join('\n'));

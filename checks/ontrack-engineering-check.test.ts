@@ -2616,6 +2616,18 @@ test('ADR-0028: stale style', () => {
   assert.match(r.stderr, /\.vale\/styles\/GlossaryGerman\/Avoid\.yml is not generated from docs\/glossary\.md: delete it/);
 });
 
+test('ADR-0028: an English glossary with nothing to avoid', () => {
+  const english = '| english | definition |\n| --- | --- |\n| gate | a required check |\n';
+  const files = { ...vale(english), '.vale.ini': 'StylesPath = .vale/styles\nMinAlertLevel = error\n' };
+  assert.equal(Object.keys(files).filter((f) => f.startsWith('.vale/styles/')).length, 0);
+  const ruled = run(wired({ adrs: { ...writing(), 'ADR-0002-localization.md': '  localization:\n    language:\n      default: english' }, files }), 'ADR-0028');
+  assert.equal(ruled.status, 0, ruled.stderr);
+  assert.match(ruled.stdout, /no form to avoid in english, so GlossaryEnglish has nothing to check/);
+  const unruled = run(wired({ adrs: writing(), files }), 'ADR-0028');
+  assert.equal(unruled.status, 0, unruled.stderr);
+  assert.match(unruled.stdout, /no form to avoid in any language/);
+});
+
 test('ADR-0028: .vale.ini names another language', () => {
   const r = run(wired({ adrs: { ...writing(), ...french('documentation') }, files: { ...vale(), '.vale.ini': INI('GlossaryEnglish') } }), 'ADR-0028');
   assert.notEqual(r.status, 0);
