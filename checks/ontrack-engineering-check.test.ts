@@ -2747,10 +2747,14 @@ test('ADR-0028: change budget without OpenSpec', () => {
 
 test('ADR-0028: change budget with OpenSpec', () => {
   const adrs = { ...writing('none', budgets('none', '2')), 'ADR-0016-changes.md': '  changes:\n    framework: openspec' };
-  const files = { '.vale.ini': 'MinAlertLevel = warning\n[openspec/changes/*/*.md]\nReadingTime.Change = YES\n', '.vale/styles/ReadingTime/Change.yml': readingRule(2) };
+  const ini = 'MinAlertLevel = warning\n[openspec/changes/*/{proposal,design,tasks}.md]\nReadingTime.Change = YES\n\n[openspec/changes/archive/**/*.md]\nReadingTime.Change = NO\n';
+  const files = { '.vale.ini': ini, '.vale/styles/ReadingTime/Change.yml': readingRule(2) };
   const r = run(wired({ adrs, files }), 'ADR-0028');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ReadingTime\/Change\.yml matches writing\.reading_time\.change: 2/);
+  const open = run(wired({ adrs, files: { ...files, '.vale.ini': ini.replace(/\n\[openspec\/changes\/archive[\s\S]*$/, '') } }), 'ADR-0028');
+  assert.notEqual(open.status, 0);
+  assert.match(open.stderr, /no \[openspec\/changes\/archive\/\*\*\/\*\.md\] section keeping the archive out of writing\.reading_time\.change; add it after \[openspec\/changes\/\*\/\{proposal,design,tasks\}\.md\]:\n\[openspec\/changes\/archive\/\*\*\/\*\.md\]\nReadingTime\.Change = NO/);
 });
 
 test('ADR-0028: docs budget wired, ADRs left out', () => {

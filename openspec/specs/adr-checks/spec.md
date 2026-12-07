@@ -1521,8 +1521,9 @@ say so.
 It SHALL report every fault in one run, as the glossary part of the
 check already does. For `adr`, `change` and `docs`, when the value is a number N:
 - it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `metric` rule, level `warning`, formula `words / 200`, condition `> N`, whose message gives the reading time and the budget;
-- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/*.md]` for `change`, `[<docs.root>/**/*.md]` for `docs`;
+- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/{proposal,design,tasks}.md]` for `change`, `[<docs.root>/**/*.md]` for `docs`;
 - for `docs`, when `docs/adr/` lies under the documentation root, it SHALL fail when `.vale.ini` has no `[docs/adr/*/*.md]` section setting `ReadingTime.Docs = NO`, which keeps the ADRs out of the documentation budget;
+- for `change`, it SHALL fail when `.vale.ini` has no `[openspec/changes/archive/**/*.md]` section setting `ReadingTime.Change = NO`: Vale's `*` crosses folders, so the archive matches the `change` section;
 - it SHALL fail when `.vale.ini` sets `MinAlertLevel` above `warning`, which would hide the rule;
 - on each of these faults, it SHALL print the exact file content or `.vale.ini` lines to write.
 
@@ -1578,3 +1579,7 @@ file.
 #### Scenario: No documentation root
 - **WHEN** ADR-0028 rules `docs: 5` and ADR-0008 rules no `docs.root`
 - **THEN** the check says `docs` has no files to check and does not fail on it
+
+#### Scenario: Archive left in the change budget
+- **WHEN** ADR-0028 rules `change: 2`, ADR-0016 rules `changes.framework: openspec`, and `.vale.ini` enables `ReadingTime.Change` with no `[openspec/changes/archive/**/*.md]` section setting it to `NO`
+- **THEN** the check exits non-zero and prints that section

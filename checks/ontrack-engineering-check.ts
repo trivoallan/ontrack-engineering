@@ -1564,7 +1564,8 @@ function writing(root: string, file: string, opts: Options): number {
 // at 200 words a minute, a .vale.ini section that enables it, and warnings shown.
 const BUDGETS = [
   { key: 'adr', rule: 'Adr', section: 'docs/adr/local/*.md' },
-  { key: 'change', rule: 'Change', section: 'openspec/changes/*/*.md' },
+  // Vale's `*` crosses folders: the archive and the spec deltas would match `*/*.md`.
+  { key: 'change', rule: 'Change', section: 'openspec/changes/*/{proposal,design,tasks}.md', off: 'openspec/changes/archive/**/*.md', out: 'the archive' },
 ] as const;
 
 // The lines of each `[section]` of a .vale.ini, by its header.
@@ -1582,7 +1583,7 @@ function iniSections(text: string): Map<string, string[]> {
 function readingTime(root: string, file: string): boolean {
   const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
   const faults: string[] = [];
-  const numbers: { key: string; rule: string; section: string; minutes: number; off?: string }[] = [];
+  const numbers: { key: string; rule: string; section: string; minutes: number; off?: string; out?: string }[] = [];
   for (const key of ['adr', 'change', 'docs', 'pull_request']) {
     const v = traits[`reading_time.${key}`];
     const name = `writing.reading_time.${key}`;
@@ -1595,7 +1596,7 @@ function readingTime(root: string, file: string): boolean {
       const r = toolRuling(root, 'ADR-0008', 'docs', 'root');
       const dir = typeof r.value === 'string' ? r.value.replace(/\/+$/, '') : '';
       if (!dir || dir === 'none') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0008')} rules no docs.root, so docs has no files to check`); continue; }
-      numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined });
+      numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined, out: 'the ADRs' });
       continue;
     }
     const budget = BUDGETS.find((b) => b.key === key)!;
@@ -1619,7 +1620,7 @@ function readingTime(root: string, file: string): boolean {
       const enables = sections?.get(b.section)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l));
       if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
       const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
-      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping the ADRs out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
+      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping ${b.out} out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
     }
   }
   for (const f of faults) console.error(`ADR-0028: ${f}`);
