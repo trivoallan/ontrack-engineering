@@ -9,8 +9,7 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0027
 instructions:
-  - Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never create or change a resource with a provider's CLI, API or console.
-  - Run no command that changes the infrastructure or its state, not `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`, even when asked to; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open.
+  - Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never use a provider's CLI, API or console, and run no `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open.
   - When a change is ready to apply, save the plan and give the person the command that applies it; when `infrastructure.apply` is `manual`, say that it is still to apply.
   - Never commit the state that `infrastructure.state` holds; a state file already pushed is a leaked secret.
 traits:
@@ -26,16 +25,6 @@ traits:
 ## Status
 
 Proposed
-
-> **What is this file?** A convention ontrack-engineering proposes to your
-> repository, with the values it recommends. While it says
-> `status: proposed`, you may edit it freely. `revision:` dates the
-> convention, not the file: you do not fill it, and it only moves when the
-> convention changes. `rejected` is a full ruling: when the convention
-> does not apply here, rule `rejected`, remove the whole `traits:` block,
-> and say what stands in for it.
-> [ADR-0001](ADR-0001-record-architecture-decisions.md) explains the
-> mechanics.
 
 ## Context
 
@@ -131,53 +120,13 @@ a file on one workstation, ignored by git (rule 1): one person can apply,
 and the state is lost with the disk.
 
 Everything below disappears when you rule, from this sentence up to the
-Consequences heading, which stays.
+Consequences heading, which stays. To rule, follow the steps in
+[ADR-0001](ADR-0001-record-architecture-decisions.md).
 
-**How to rule: five steps, all in this file.** Read all of them before
-doing any, because the last one deletes the other four, and do them in one
-commit.
-
-1. **Write the value of each key** under `traits:` in the frontmatter, or,
-   if you rule `rejected`, **remove the whole `traits:` block**.
-2. **Change `status:`** from `proposed` to `accepted` or `rejected`.
-3. **Fill `date:` and `authors:`**: `date:` as `YYYY-MM-DD`, the day you
-   rule; `authors:`, the names of the people who decided, without email
-   addresses.
-4. **Rewrite the Positive, Negative and Neutral lists under Consequences**
-   for your ruling: what it makes easier, and what it costs. **Write there
-   what the tool does not manage** (a server read as a data source, a
-   resource another team owns) **and what is changed outside it** (a
-   setting a provider bug keeps out of the files). An agent reads this
-   list before it concludes that a resource is missing.
-5. **Last, delete this block**, from its first sentence up to the
-   Consequences heading, which stays. In its place, write the reason for
-   your decision wherever you depart from the recommendation, or, if you
-   adopt it as is, one line that says so.
-
-The first step is the one people forget: a decision written only in prose
-leaves an agent guessing. This is what the frontmatter looks like once
-filled, and it is the one part of the file an agent reads without
-interpreting it:
-
-```yaml
----
-adr: ADR-0027
-slug: infrastructure
-title: Infrastructure
-status: accepted
-revision: 2
-date: 2026-11-22
-authors: [Your Name]
-supersedes: []
-check: npx --no-install ontrack-engineering-check ADR-0027
-traits:
-  infrastructure:
-    tool: opentofu
-    source: infrastructure/
-    state: s3
-    apply: manual
----
-```
+Under Consequences, **write what the tool does not manage** (a server
+read as a data source, a resource another team owns) **and what is changed
+outside it** (a setting a provider bug keeps out of the files). An agent
+reads this list before it concludes that a resource is missing.
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root. It reads the keys you ruled and looks
@@ -195,10 +144,6 @@ only at the files the repository tracks, never at what they say:
 It does not check `infrastructure.state` or `infrastructure.apply`, and it
 never reaches a provider: it cannot see a forgotten apply, nor a resource
 changed by hand.
-
-The Alternatives Considered below were weighed by ontrack-engineering without
-knowing your context. Weighing them against yours is still to do, and it is
-what makes a decision different from an accepted default.
 
 ## Consequences
 

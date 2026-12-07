@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { parseGlossary, renderFiles, styleName } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles, styleName } from './glossary.ts';
 
 class CheckError extends Error {}
 
@@ -1523,8 +1523,9 @@ const GENERATED = /^\.vale\/styles\/Glossary[^/]*\//;
 
 function writing(root: string, file: string, opts: Options): number {
   const wired = wiring('ADR-0028', WRITING_ROWS)(root, file, opts);
+  const reading = readingTime(root, file);
   const glossary = readTraits(readFileSync(file, 'utf8'), 'writing')?.glossary;
-  if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired;
+  if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired === 0 && reading ? 0 : 1;
   const files = tracked(root);
   const faults: string[] = [];
   const generate = `run \`npx --no-install ontrack-engineering-glossary ${glossary}\``;
@@ -1556,7 +1557,73 @@ function writing(root: string, file: string, opts: Options): number {
     : 'no workflow runs Vale so that it fails: use vale-cli/vale-action with `fail_on_error: true`, or run `vale`');
   for (const f of faults) console.error(`ADR-0028: ${f}`);
   console.log('ADR-0028: commit messages and pull request bodies are not checked');
-  return wired === 0 && !faults.length ? 0 : 1;
+  return wired === 0 && reading && !faults.length ? 0 : 1;
+}
+
+// ADR-0028 `writing.reading_time`: per budget ruled as a number, a Vale metric rule
+// at 200 words a minute, a .vale.ini section that enables it, and warnings shown.
+const BUDGETS = [
+  { key: 'adr', rule: 'Adr', section: 'docs/adr/local/*.md' },
+  { key: 'change', rule: 'Change', section: 'openspec/changes/*/*.md' },
+] as const;
+
+// The lines of each `[section]` of a .vale.ini, by its header.
+function iniSections(text: string): Map<string, string[]> {
+  const sections = new Map<string, string[]>([['', []]]);
+  let current = '';
+  for (const line of text.split(/\r?\n/)) {
+    const h = line.match(/^\s*\[(.+)\]\s*$/);
+    if (h) sections.set((current = h[1]), []);
+    else sections.get(current)!.push(line.trim());
+  }
+  return sections;
+}
+
+function readingTime(root: string, file: string): boolean {
+  const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
+  const faults: string[] = [];
+  const numbers: { key: string; rule: string; section: string; minutes: number; off?: string }[] = [];
+  for (const key of ['adr', 'change', 'docs', 'pull_request']) {
+    const v = traits[`reading_time.${key}`];
+    const name = `writing.reading_time.${key}`;
+    if (v === undefined || v === '') { faults.push(`${name} is not set in ${file}; the ADR is not ruled`); continue; }
+    if (v === 'none') { console.log(`ADR-0028: ${name} is none, nothing to check`); continue; }
+    if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
+    if (key === 'pull_request') { console.log(`ADR-0028: ${name} is ${v}; pull request bodies are not checked`); continue; }
+    if (key === 'docs') {
+      // The documentation root ADR-0008 rules; the ADRs under docs/adr/ stay out of it.
+      const r = toolRuling(root, 'ADR-0008', 'docs', 'root');
+      const dir = typeof r.value === 'string' ? r.value.replace(/\/+$/, '') : '';
+      if (!dir || dir === 'none') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0008')} rules no docs.root, so docs has no files to check`); continue; }
+      numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined });
+      continue;
+    }
+    const budget = BUDGETS.find((b) => b.key === key)!;
+    if (key === 'change') {
+      const fw = toolRuling(root, 'ADR-0016', 'changes', 'framework');
+      if (fw.value !== 'openspec') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
+    }
+    numbers.push({ ...budget, minutes: Number(v) });
+  }
+  if (numbers.length) {
+    const files = tracked(root);
+    const ini = files.includes('.vale.ini') ? readFileSync(join(root, '.vale.ini'), 'utf8') : null;
+    const sections = ini === null ? null : iniSections(ini);
+    if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the reading-time warnings: set MinAlertLevel = warning');
+    for (const b of numbers) {
+      const path = `.vale/styles/ReadingTime/${b.rule}.yml`;
+      const want = readingRule(b.minutes);
+      if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
+        faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.reading_time.${b.key}: ${b.minutes}; write it as:\n${want}`);
+      } else console.log(`ADR-0028: ${path} matches writing.reading_time.${b.key}: ${b.minutes}`);
+      const enables = sections?.get(b.section)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l));
+      if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
+      const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
+      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping the ADRs out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
+    }
+  }
+  for (const f of faults) console.error(`ADR-0028: ${f}`);
+  return !faults.length;
 }
 
 // .vale.ini names the style of ADR-0002's documentation language (`documentation`,

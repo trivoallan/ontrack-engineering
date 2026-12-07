@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { privateKey, keyLine, onPath, barePath } from './test-helpers.ts';
-import { parseGlossary, renderFiles } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'ontrack-engineering-check.ts');
@@ -2572,8 +2572,10 @@ test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
 });
 
 // ADR-0028: the glossary row, the generated styles in sync, .vale.ini, Vale in CI.
-const writing = (glossary = 'docs/glossary.md') =>
-  ({ 'ADR-0028-writing.md': `  writing:\n    glossary: ${glossary}\n    loanwords: keep` });
+const budgets = (adr = 'none', change = 'none', pr = 'none', docs = 'none') =>
+  `\n    reading_time:\n      adr: ${adr}\n      change: ${change}\n      docs: ${docs}\n      pull_request: ${pr}`;
+const writing = (glossary = 'docs/glossary.md', reading = budgets()) =>
+  ({ 'ADR-0028-writing.md': `  writing:\n    glossary: ${glossary}\n    loanwords: keep${reading}` });
 const french = (key = 'default') => ({ 'ADR-0002-localization.md': `  localization:\n    language:\n      ${key}: french` });
 const GLOSSARY = '| english | french | avoid french | definition |\n| --- | --- | --- | --- |\n| merge request | merge request | requête de fusion | |\n';
 const INI = (style = 'GlossaryFrench') => `StylesPath = .vale/styles\nMinAlertLevel = error\n\n[*.{md,mdx}]\nBasedOnStyles = ${style}\n`;
@@ -2703,6 +2705,92 @@ test('ADR-0028: several faults in one run', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /differs from docs\/glossary\.md/);
   assert.match(r.stderr, /\.vale\.ini is not tracked/);
+});
+
+// ADR-0028 writing.reading_time: the metric rules, their .vale.ini sections, warnings shown.
+const READING_INI = `${INI().replace('MinAlertLevel = error', 'MinAlertLevel = warning')}\n[docs/adr/local/*.md]\nReadingTime.Adr = YES\n`;
+const reading = (minutes = 3): Record<string, string> =>
+  ({ ...vale(), '.vale.ini': READING_INI, '.vale/styles/ReadingTime/Adr.yml': readingRule(minutes) });
+
+test('ADR-0028: reading budget wired', () => {
+  const r = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('3')), ...french() }, files: reading() }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ReadingTime\/Adr\.yml matches writing\.reading_time\.adr: 3/);
+  assert.match(r.stdout, /writing\.reading_time\.pull_request is none/);
+});
+
+test('ADR-0028: reading rule missing, then out of date', () => {
+  const { '.vale/styles/ReadingTime/Adr.yml': _, ...files } = reading();
+  const missing = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('3')), ...french() }, files }), 'ADR-0028');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /ReadingTime\/Adr\.yml is not tracked for writing\.reading_time\.adr: 3; write it as:\nextends: metric/);
+  const stale = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('4')), ...french() }, files: reading(3) }), 'ADR-0028');
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /does not match writing\.reading_time\.adr: 4[\s\S]*condition: "> 4"/);
+});
+
+test('ADR-0028: reading warnings hidden, or no section', () => {
+  const hidden = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('3')), ...french() }, files: { ...reading(), '.vale.ini': READING_INI.replace('MinAlertLevel = warning', 'MinAlertLevel = error') } }), 'ADR-0028');
+  assert.notEqual(hidden.status, 0);
+  assert.match(hidden.stderr, /set MinAlertLevel = warning/);
+  const nosection = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('3')), ...french() }, files: { ...reading(), '.vale.ini': INI().replace('MinAlertLevel = error', 'MinAlertLevel = warning') } }), 'ADR-0028');
+  assert.notEqual(nosection.status, 0);
+  assert.match(nosection.stderr, /no \[docs\/adr\/local\/\*\.md\] section enabling the rule; add:\n\[docs\/adr\/local\/\*\.md\]\nReadingTime\.Adr = YES/);
+});
+
+test('ADR-0028: change budget without OpenSpec', () => {
+  const adrs = { ...writing('none', budgets('none', '2')), 'ADR-0016-changes.md': '  changes:\n    framework: none' };
+  const r = run(wired({ adrs }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /change has no files to check/);
+});
+
+test('ADR-0028: change budget with OpenSpec', () => {
+  const adrs = { ...writing('none', budgets('none', '2')), 'ADR-0016-changes.md': '  changes:\n    framework: openspec' };
+  const files = { '.vale.ini': 'MinAlertLevel = warning\n[openspec/changes/*/*.md]\nReadingTime.Change = YES\n', '.vale/styles/ReadingTime/Change.yml': readingRule(2) };
+  const r = run(wired({ adrs, files }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ReadingTime\/Change\.yml matches writing\.reading_time\.change: 2/);
+});
+
+test('ADR-0028: docs budget wired, ADRs left out', () => {
+  const adrs = { ...writing('none', budgets('none', 'none', 'none', '5')), 'ADR-0008-documentation.md': '  docs:\n    tool: none\n    root: docs/\n    audience: public' };
+  const ini = 'MinAlertLevel = warning\n[docs/**/*.md]\nReadingTime.Docs = YES\n\n[docs/adr/*/*.md]\nReadingTime.Docs = NO\n';
+  const files = { '.vale.ini': ini, '.vale/styles/ReadingTime/Docs.yml': readingRule(5) };
+  const r = run(wired({ adrs, files }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ReadingTime\/Docs\.yml matches writing\.reading_time\.docs: 5/);
+  const open = run(wired({ adrs, files: { ...files, '.vale.ini': ini.replace(/\n\[docs\/adr[\s\S]*$/, '') } }), 'ADR-0028');
+  assert.notEqual(open.status, 0);
+  assert.match(open.stderr, /no \[docs\/adr\/\*\/\*\.md\] section keeping the ADRs out of writing\.reading_time\.docs; add it after \[docs\/\*\*\/\*\.md\]:\n\[docs\/adr\/\*\/\*\.md\]\nReadingTime\.Docs = NO/);
+});
+
+test('ADR-0028: docs budget outside docs/, or no root', () => {
+  const site = { ...writing('none', budgets('none', 'none', 'none', '5')), 'ADR-0008-documentation.md': '  docs:\n    tool: none\n    root: site/\n    audience: public' };
+  const files = { '.vale.ini': 'MinAlertLevel = warning\n[site/**/*.md]\nReadingTime.Docs = YES\n', '.vale/styles/ReadingTime/Docs.yml': readingRule(5) };
+  const r = run(wired({ adrs: site, files }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  const none = run(wired({ adrs: writing('none', budgets('none', 'none', 'none', '5')) }), 'ADR-0028');
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /rules no docs\.root, so docs has no files to check/);
+});
+
+test('ADR-0028: reading budget empty, absent or invalid', () => {
+  const empty = run(wired({ adrs: writing('none', budgets('')) }), 'ADR-0028');
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.stderr, /writing\.reading_time\.adr is not set/);
+  const absent = run(wired({ adrs: writing('none', '') }), 'ADR-0028');
+  assert.notEqual(absent.status, 0);
+  assert.match(absent.stderr, /writing\.reading_time\.pull_request is not set/);
+  const bad = run(wired({ adrs: writing('none', budgets('0')) }), 'ADR-0028');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /writing\.reading_time\.adr is not a positive whole number or none: 0/);
+});
+
+test('ADR-0028: no glossary, a budget', () => {
+  const r = run(wired({ adrs: writing('none', budgets('3')) }), 'ADR-0028');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ReadingTime\/Adr\.yml is not tracked/);
 });
 
 test('ADR-0028: glossary not tracked', () => {

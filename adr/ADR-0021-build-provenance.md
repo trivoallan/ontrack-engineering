@@ -19,16 +19,6 @@ traits:
 
 Proposed
 
-> **What is this file?** A convention ontrack-engineering proposes to your
-> repository, with the values it recommends. While it says
-> `status: proposed`, you may edit it freely. `revision:` dates the
-> convention, not the file: you do not fill it, and it only moves when the
-> convention changes. `rejected` is a full ruling: when the convention
-> does not apply here, rule `rejected`, remove the whole `traits:` block,
-> and say what stands in for it.
-> [ADR-0001](ADR-0001-record-architecture-decisions.md) explains the
-> mechanics.
-
 ## Context
 
 Someone who installs what this repository publishes reads its source and
@@ -114,47 +104,10 @@ steps:
 ```
 
 Everything below disappears when you rule, from this sentence up to the
-Consequences heading, which stays.
+Consequences heading, which stays. To rule, follow the steps in
+[ADR-0001](ADR-0001-record-architecture-decisions.md).
 
-**How to rule: five steps, all in this file.** Read all of them before
-doing any, because the last one deletes the other four, and do them in one
-commit.
-
-1. **Write the value of the key** under `traits:` in the frontmatter, as a
-   bare number (`2`, not `"2"`), or, if you rule `rejected`, **remove the
-   whole `traits:` block**.
-2. **Change `status:`** from `proposed` to `accepted` or `rejected`.
-3. **Fill `date:` and `authors:`**: `date:` as `YYYY-MM-DD`, the day you
-   rule; `authors:`, the names of the people who decided, without email
-   addresses.
-4. **Rewrite the Positive, Negative and Neutral lists under Consequences**
-   for your ruling: what it makes easier, and what it costs.
-5. **Last, delete this block**, from its first sentence up to the
-   Consequences heading, which stays. In its place, write the reason for
-   your decision wherever you depart from the recommendation, or, if you
-   adopt it as is, one line that says so.
-
-The first step is the one people forget: a decision written only in prose
-leaves an agent guessing. This is what the frontmatter looks like once
-filled, and it is the one part of the file an agent reads without
-interpreting it:
-
-```yaml
----
-adr: ADR-0021
-slug: build-provenance
-title: Build provenance
-status: accepted
-revision: 1
-date: 2026-11-14
-authors: [Your Name]
-supersedes: []
-check: npx --no-install ontrack-engineering-check ADR-0021
-traits:
-  supply_chain:
-    build_level: 2
----
-```
+Write the value as a bare number (`2`, not `"2"`).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root. It reads the keys you ruled and checks
@@ -168,10 +121,6 @@ Any other value has nothing to check, and passes.
 
 With ADR-0011's `forge.vendor: gitlab`, no level is not measured: the check says
 so, and passes without reading anything.
-
-The Alternatives Considered below were weighed by ontrack-engineering without
-knowing your context. Weighing them against yours is still to do, and it is
-what makes a decision different from an accepted default.
 
 ## Consequences
 
