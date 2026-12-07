@@ -60,9 +60,9 @@ test('glossary: faults name their line', () => {
 
 test('glossary: one style per language, typography for French only', () => {
   const files = renderFiles(parseGlossary(table('| gate | gate | porte | |')), 'docs/glossary.md');
-  assert.deepEqual([...files.keys()], [`${EN}Avoid.yml`, `${FR}Avoid.yml`, `${FR}Typography.yml`]);
-  assert.match(files.get(`${EN}Avoid.yml`)!, /^swap: \{\}$/m);
-  assert.doesNotMatch(files.get(`${EN}Avoid.yml`)!, /porte/);
+  // Nothing to avoid in English: no Avoid.yml, since Vale refuses an empty swap.
+  assert.deepEqual([...files.keys()], [`${FR}Avoid.yml`, `${FR}Typography.yml`]);
+  assert.match(files.get(`${FR}Avoid.yml`)!, /^swap:$/m);
   const typo = files.get(`${FR}Typography.yml`)!;
   assert.match(typo, /^extends: existence$/m);
   assert.match(typo, /^level: error$/m);

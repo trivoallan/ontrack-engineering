@@ -194,10 +194,11 @@ traits:
 
 1. Generate the styles, and again after every change to the glossary:
    `npx --no-install ontrack-engineering-glossary docs/glossary.md`. It
-   writes `.vale/styles/Glossary<Language>/` for each language column
-   (`GlossaryFrench/Avoid.yml` and `Typography.yml`,
-   `GlossaryEnglish/Avoid.yml`); commit them. It deletes nothing: remove a
-   style yourself when its column goes.
+   writes `.vale/styles/Glossary<Language>/` for each language column that
+   has something to check (`GlossaryFrench/Avoid.yml` and `Typography.yml`;
+   `GlossaryEnglish/Avoid.yml` only with an `avoid english` column); commit
+   them. A language with nothing to check needs no style in `.vale.ini`. It
+   deletes nothing: remove a style yourself when its column goes.
 2. Commit a `.vale.ini` naming the documentation language's style:
 
    ```ini

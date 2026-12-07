@@ -1529,12 +1529,14 @@ function writing(root: string, file: string, opts: Options): number {
   const faults: string[] = [];
   const generate = `run \`npx --no-install ontrack-engineering-glossary ${glossary}\``;
   let languages: string[] | undefined;
+  let styles: string[] | undefined; // the Glossary<Language> styles the generator writes a file for
   if (files.includes(glossary)) {
     const g = parseGlossary(readFileSync(join(root, glossary), 'utf8'));
     faults.push(...g.errors.map((e) => `${glossary}: ${e}`));
     if (!g.errors.length) {
       languages = g.languages;
       const expected = renderFiles(g, glossary);
+      styles = [...new Set([...expected.keys()].map((p) => p.split('/')[2]))];
       const before = faults.length;
       for (const [path, content] of expected) {
         if (!files.includes(path)) faults.push(`${path} is not tracked: ${generate}, then commit it`);
@@ -1545,7 +1547,7 @@ function writing(root: string, file: string, opts: Options): number {
     }
   }
   if (!files.includes('.vale.ini')) faults.push('.vale.ini is not tracked');
-  else faults.push(...valeIni(root, languages));
+  else faults.push(...valeIni(root, languages, styles));
   const gitlab = onGitLab(root);
   const ci = matching(files, gitlab ? ['.gitlab-ci.yml'] : WORKFLOWS).find((f) => valeFails(readFileSync(join(root, f), 'utf8')));
   if (ci) console.log(`ADR-0028: ${ci} runs Vale`);
@@ -1559,8 +1561,9 @@ function writing(root: string, file: string, opts: Options): number {
 
 // .vale.ini names the style of ADR-0002's documentation language (`documentation`,
 // else `default`); without that ruling, some style the generator writes.
-// `languages` is undefined when the glossary could not be read.
-function valeIni(root: string, languages: string[] | undefined): string[] {
+// `languages` and `styles` are undefined when the glossary could not be read.
+// A style the generator writes no file for has nothing to check: not required.
+function valeIni(root: string, languages: string[] | undefined, styles: string[] | undefined): string[] {
   const named = [...readFileSync(join(root, '.vale.ini'), 'utf8').matchAll(/^BasedOnStyles\s*=(.*)$/gm)]
     .flatMap((m) => m[1].split(',').map((s) => s.trim()));
   const doc = toolRuling(root, 'ADR-0002', 'localization', 'language.documentation');
@@ -1569,10 +1572,18 @@ function valeIni(root: string, languages: string[] | undefined): string[] {
   if (language) {
     const style = styleName(language.toLowerCase());
     if (languages && !languages.includes(language.toLowerCase())) return [`the glossary has no \`${language}\` column, the documentation language ${ref('ADR-0002')} rules`];
+    if (styles && !styles.includes(style)) {
+      console.log(`ADR-0028: the glossary lists no form to avoid in ${language}, so ${style} has nothing to check and .vale.ini need not name it`);
+      return [];
+    }
     return named.includes(style) ? [] : [`.vale.ini does not name ${style}, the style of the documentation language ${ref('ADR-0002')} rules, in BasedOnStyles`];
   }
   console.log(`ADR-0028: ${doc.why ?? (doc.found ? `${ref('ADR-0002')} rules no documentation language` : `no ${ref('ADR-0002')} in this repository`)}, so .vale.ini only has to name a Glossary style`);
-  const ok = named.some((s) => (languages ? languages.map(styleName).includes(s) : /^Glossary\w+$/.test(s)));
+  if (styles && !styles.length) {
+    console.log('ADR-0028: the glossary lists no form to avoid in any language, so .vale.ini need not name a Glossary style');
+    return [];
+  }
+  const ok = named.some((s) => (styles ? styles.includes(s) : /^Glossary\w+$/.test(s)));
   return ok ? [] : ['.vale.ini names no Glossary style the generator writes in BasedOnStyles'];
 }
 
