@@ -1521,7 +1521,7 @@ say so.
 It SHALL report every fault in one run, as the glossary part of the
 check already does. For `adr`, `change` and `docs`, when the value is a number N:
 - it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `metric` rule, level `warning`, formula `words / 200`, condition `> N`, whose message gives the reading time and the budget;
-- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/{proposal,design,tasks}.md]` for `change`, `[<docs.root>/**/*.md]` for `docs`;
+- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/{proposal,design,tasks}.md]` for `change`, `[<docs.root>/**/*.{md,mdx}]` for `docs`, or `[<docs.root>/**/*.md]` when the documentation root tracks no `.mdx` file;
 - for `docs`, when `docs/adr/` lies under the documentation root, it SHALL fail when `.vale.ini` has no `[docs/adr/*/*.md]` section setting `ReadingTime.Docs = NO`, which keeps the ADRs out of the documentation budget;
 - for `change`, it SHALL fail when `.vale.ini` has no `[openspec/changes/archive/**/*.md]` section setting `ReadingTime.Change = NO`: Vale's `*` crosses folders, so the archive matches the `change` section;
 - it SHALL fail when `.vale.ini` sets `MinAlertLevel` above `warning`, which would hide the rule;
@@ -1569,7 +1569,7 @@ file.
 - **THEN** the check verifies the `adr` rule and its `.vale.ini` section
 
 #### Scenario: Documentation budget wired
-- **WHEN** ADR-0008 rules `docs.root: docs`, ADR-0028 rules `docs: 5`, `Docs.yml` is tracked as the package writes it for 5, and `.vale.ini` enables `ReadingTime.Docs` in `[docs/**/*.md]` and turns it off in `[docs/adr/*/*.md]`
+- **WHEN** ADR-0008 rules `docs.root: docs`, ADR-0028 rules `docs: 5`, `Docs.yml` is tracked as the package writes it for 5, and `.vale.ini` enables `ReadingTime.Docs` in `[docs/**/*.{md,mdx}]` and turns it off in `[docs/adr/*/*.md]`
 - **THEN** the check does not fail on `docs`
 
 #### Scenario: ADRs not left out
@@ -1583,3 +1583,11 @@ file.
 #### Scenario: Archive left in the change budget
 - **WHEN** ADR-0028 rules `change: 2`, ADR-0016 rules `changes.framework: openspec`, and `.vale.ini` enables `ReadingTime.Change` with no `[openspec/changes/archive/**/*.md]` section setting it to `NO`
 - **THEN** the check exits non-zero and prints that section
+
+#### Scenario: MDX pages left out
+- **WHEN** ADR-0028 rules `docs: 5` with `docs.root: docs`, the repository tracks `docs/tutorial.mdx`, and `.vale.ini` enables `ReadingTime.Docs` in `[docs/**/*.md]` only
+- **THEN** the check exits non-zero and prints the `[docs/**/*.{md,mdx}]` section
+
+#### Scenario: No MDX, old section
+- **WHEN** ADR-0028 rules `docs: 5` with `docs.root: docs`, the repository tracks no `.mdx` file under `docs/`, and `.vale.ini` enables `ReadingTime.Docs` in `[docs/**/*.md]`
+- **THEN** the check does not fail on `docs`

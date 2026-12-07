@@ -2766,7 +2766,18 @@ test('ADR-0028: docs budget wired, ADRs left out', () => {
   assert.match(r.stdout, /ReadingTime\/Docs\.yml matches writing\.reading_time\.docs: 5/);
   const open = run(wired({ adrs, files: { ...files, '.vale.ini': ini.replace(/\n\[docs\/adr[\s\S]*$/, '') } }), 'ADR-0028');
   assert.notEqual(open.status, 0);
-  assert.match(open.stderr, /no \[docs\/adr\/\*\/\*\.md\] section keeping the ADRs out of writing\.reading_time\.docs; add it after \[docs\/\*\*\/\*\.md\]:\n\[docs\/adr\/\*\/\*\.md\]\nReadingTime\.Docs = NO/);
+  assert.match(open.stderr, /no \[docs\/adr\/\*\/\*\.md\] section keeping the ADRs out of writing\.reading_time\.docs; add it after \[docs\/\*\*\/\*\.\{md,mdx\}\]:\n\[docs\/adr\/\*\/\*\.md\]\nReadingTime\.Docs = NO/);
+});
+
+test('ADR-0028: docs budget with MDX pages', () => {
+  const adrs = { ...writing('none', budgets('none', 'none', 'none', '5')), 'ADR-0008-documentation.md': '  docs:\n    tool: starlight\n    root: docs/\n    audience: public' };
+  const ini = 'MinAlertLevel = warning\n[docs/**/*.md]\nReadingTime.Docs = YES\n\n[docs/adr/*/*.md]\nReadingTime.Docs = NO\n';
+  const files = { '.vale.ini': ini, '.vale/styles/ReadingTime/Docs.yml': readingRule(5), 'docs/tutorial.mdx': '# Tutorial\n' };
+  const old = run(wired({ adrs, files }), 'ADR-0028');
+  assert.notEqual(old.status, 0);
+  assert.match(old.stderr, /no \[docs\/\*\*\/\*\.\{md,mdx\}\] section enabling the rule; add:\n\[docs\/\*\*\/\*\.\{md,mdx\}\]\nReadingTime\.Docs = YES/);
+  const r = run(wired({ adrs, files: { ...files, '.vale.ini': ini.replace('[docs/**/*.md]', '[docs/**/*.{md,mdx}]') } }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
 });
 
 test('ADR-0028: docs budget outside docs/, or no root', () => {
