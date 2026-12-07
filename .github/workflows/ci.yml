@@ -49,6 +49,9 @@ jobs:
       - run: npm ci --strict-allow-scripts
       # package.json "test": tsc --noEmit, then node --test on checks/*.test.ts.
       - run: npm test
+      # ADR-0028: Vale, at mise.toml's version, on the tracked Markdown with the
+      # styles generated from docs/glossary.md. Fails on an error.
+      - run: vale $(git ls-files '*.md' '*.mdx')
       # ADR-0006: the pull request's commits are Conventional Commits with a
       # scope from commits.scopes. Runs the checkout's script, not the copy
       # under node_modules, so a pull request changing the check is checked
