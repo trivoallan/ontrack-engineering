@@ -172,7 +172,8 @@ reliable enough to block a pull request.
 
 We adopt the recommendation as is. This repository writes only English
 (ADR-0002), so `loanwords` has nothing to act on yet, and the glossary
-starts with the forge terms, with no form to avoid.
+starts with the forge terms, with no form to avoid. The reading-time
+budgets (revision 2) are adopted as recommended, ruled 2026-12-07.
 
 ## Consequences
 
@@ -182,6 +183,8 @@ starts with the forge terms, with no form to avoid.
   and an agent that meets a new term proposes it there.
 - Vale runs in CI from today, so an English form to avoid blocks as soon as
   the glossary lists one.
+- An ADR of `docs/adr/local/`, a change in progress or a page under `docs/`
+  that runs past two minutes warns in CI.
 
 ### Negative
 
@@ -192,6 +195,9 @@ starts with the forge terms, with no form to avoid.
 
 - With no `avoid english` column, Vale flags nothing yet: the ruling wires
   the check before there is anything to catch.
+- A budget warns and does not block: `MinAlertLevel` is now `warning`, and
+  Vale fails on errors only. At ruling, one page warns: the superpowers
+  plan `docs/superpowers/plans/2026-11-14-tool-branches-from-traits.md`.
 
 ## Alternatives Considered
 
