@@ -3,8 +3,8 @@ adr: ADR-0001
 slug: record-architecture-decisions
 title: Record architecture decisions
 status: accepted
-revision: 5
-date: 2026-11-30
+revision: 7
+date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0001
@@ -59,7 +59,8 @@ the others.
 `/pm-skills:develop-adr`, and uses its template sections.
 
 **2. ontrack-engineering ADRs are named `ADR-NNNN-slug.md`** and numbered without
-gaps. ontrack imports them into `docs/adr/trivoallan/`. The ADRs your
+gaps. ontrack imports them into `docs/adr/<namespace>/`, under the namespace
+your repository installs this package as. The ADRs your
 repository writes for itself live in `docs/adr/local/`, with their own
 numbering: ontrack names them `local/<name>`, so the path matches the name,
 and `ADR-0003` never means two files in one directory. This ADR's `check:`
@@ -89,7 +90,12 @@ places to keep in step, and nothing would compare them.
 repository rules an ADR `accepted` or `rejected`, your copy's text does not
 change, and reopening the decision takes a new ADR. The things still
 written in a frozen ADR are its `status` and its `check:` line (rule 8),
-which says how the decision is checked, not what it is. A superseded ADR stays in the
+which says how the decision is checked, not what it is, and its
+references to other files: when a file it links to or lists in
+`supersedes:` moves, for instance because the namespace is renamed, the
+reference is rewritten to the new path and no other character changes.
+Otherwise a rename would break its links, and the ADRs it superseded would
+come back in force. A superseded ADR stays in the
 directory, marked: the directory is a log of decisions, not a list of what
 is in force.
 
@@ -111,6 +117,45 @@ trait is read without interpretation.
 `rejected` is a full ruling. When the convention does not apply to your
 repository, rule `rejected`, remove the whole `traits:` block, and say what
 stands in for the decision, so an agent knows what to go by.
+
+While an ADR is `proposed`, edit it freely. Its Alternatives were weighed
+without knowing your context: weighing them against yours is what makes a
+decision different from an accepted default. **To rule, five steps, in one
+commit.** Read them all first: the last one deletes the block that sends
+you here.
+
+1. **Write the value of each key** under `traits:`, or, to rule `rejected`,
+   **remove the whole `traits:` block**. Leave `revision:` alone.
+2. **Change `status:`** to `accepted` or `rejected`.
+3. **Fill `date:`** (`YYYY-MM-DD`, the day you rule) **and `authors:`**,
+   the names of the people who decided, without email addresses.
+4. **Rewrite the Consequences** for your ruling: what it makes easier,
+   and what it costs.
+5. **Last, delete the how-to-rule block**, up to the Consequences heading,
+   which stays. In its place, write the reason for each departure from the
+   recommendation, or one line saying you adopt it as is.
+
+Step 1 is the one people forget: a decision written only in prose leaves
+an agent guessing. The frontmatter is the part an agent reads without
+interpreting it. Once filled, it looks like this:
+
+```yaml
+---
+adr: ADR-0006
+slug: commits
+title: Commits
+status: accepted
+revision: 2
+date: 2026-11-15
+authors: [Your Name]
+supersedes: []
+check: npx --no-install ontrack-engineering-check ADR-0006
+traits:
+  commits:
+    scopes: [api, web]
+    tool: commitlint
+---
+```
 
 **6. `revision` dates the convention.** ontrack-engineering raises it by one when, and
 only when, the convention changes: a trait added, removed or renamed, an enum
@@ -218,3 +263,5 @@ a repository that already ruled must rule on again.
 - Revision 3: rule 8 describes `check:` lines, rule 4 lets a ruled ADR receive one, and rule 6 says a `check:` line and its scripts change no revision. No key changed: nothing to rule on again.
 - Revision 4: rule 7 runs the schema through this ADR's `check:` line, which refuses a half-ruled ADR, in place of a command typed by hand after copying `.mdschema.yml`. No key changed: nothing to rule on again.
 - Revision 5: rule 2 puts the repository's own ADRs in `docs/adr/local/`, and this ADR's check fails on an ADR file directly in `docs/adr/`. No key changed: move any `docs/adr/ADR-*.md` into `docs/adr/local/` with the `git mv` the check prints, and fix the links to those files in the same commit.
+- Revision 6: rule 2 names the import folder after the namespace your repository chose, and rule 4 lets a ruled ADR's references to other files follow a move, so a renamed namespace keeps its links and its supersessions. No key changed: nothing to rule on again.
+- Revision 7: rule 5 holds the steps to rule on a convention, the example of a filled frontmatter and the note on its Alternatives, which each convention used to repeat. No key changed: nothing to rule on again.

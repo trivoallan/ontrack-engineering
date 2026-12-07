@@ -1,0 +1,5 @@
+extends: metric
+message: "Reading time is %s min, over the 2-minute budget."
+level: warning
+formula: words / 200
+condition: "> 2"

@@ -4,6 +4,10 @@ slug: adding-dependencies
 title: Adding a dependency
 status: accepted
 revision: 1
+instructions:
+  - Take a package's name from its documentation or repository, never from memory, and check that the registry page points back to that repository; in Python, install the distribution name, never the import name.
+  - Add a version at least three days old, and declare each addition in the pull request that brings it: name, version, source, why it is needed, and why the standard library or a few lines do not cover it.
+  - When `admission.approver` is `person`, ask before running any install command, not after; when `admission.install_scripts` is `ignored`, never enable a package's install scripts without naming the exception for approval.
 date: 2026-11-14
 authors: [Tristan Rivoallan]
 supersedes: []

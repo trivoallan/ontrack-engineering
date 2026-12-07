@@ -3,11 +3,13 @@ adr: ADR-0024
 slug: code-scanning
 title: Code scanning
 status: accepted
-revision: 1
-date: 2026-11-15
+revision: 3
+date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0024
+instructions:
+  - Never turn a failing code scan green by silencing it: no dismissed alert, no excluded path, no removed query or rule, no lower `code_scanning.fail_on`. Fix the code, tests included. When the finding is a false positive, propose the exclusion with its reason, in a pull request of its own, and leave it to a person to dismiss or merge, whatever `review.by` says.
 traits:
   code_scanning:
     tool: codeql
@@ -42,10 +44,10 @@ stays in the Security tab, with who dismissed it and why. A path in
 `paths-ignore`, or a query removed by `query-filters`, leaves nothing to
 see: the alert never exists.
 
-**A scan of small code finds little.** Measured on governance itself, a
+**A scan of small code finds little.** Measured on ontrack-engineering itself, a
 TypeScript CLI that validates its inputs: CodeQL's 87 default queries
-reported one alert, a false positive in a test helper. The question is
-asked for the repositories where routes, queries and paths do come from
+reported one alert, a false positive in a test helper. The convention is
+proposed for the repositories where routes, queries and paths do come from
 outside.
 
 **Not concerned:** the workflows themselves
@@ -54,17 +56,17 @@ outside.
 
 ## Decision
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
 | `code_scanning.tool` | `codeql` | free on public repositories, supports both languages [ADR-0004](ADR-0004-languages.md) recommends, and its results carry the severity GitHub's merge protection reads. `semgrep` for a private repository without GitHub Code Security |
 | `code_scanning.fail_on` | `high` | the finding is in code this repository wrote, and the agent that wrote it can fix it in the same change. ADR-0019 stops at `critical` because a dependency's fix waits on someone else's release; this one waits on nobody |
 
-`none` is an answer for `tool`, for a repository with no code that handles
-outside input. Any tool that writes SARIF answers it too.
+`none` is a value for `tool`, for a repository with no code that handles
+outside input. Any tool that writes SARIF is a value too.
 
-**What governance fixes, whatever you rule:**
+**What ontrack-engineering fixes, whatever you rule:**
 
 1. **No blocking scan without `forge.gate: blocking`** (ADR-0011). With
    `informative` or `none`, a required check does not exist.
@@ -80,7 +82,7 @@ outside input. Any tool that writes SARIF answers it too.
    - The results go to GitHub code scanning as SARIF, where ADR-0019's
      scanner already sends its own. Where the plan does not allow the
      upload, the SARIF stays a job artifact.
-   - Default setup alone does not answer this ADR: it is a setting no file
+   - Default setup alone does not satisfy this ADR: it is a setting no file
      records, and it runs the version GitHub picks.
 3. **How a finding blocks.** CodeQL blocks through the ruleset rule
    "Require code scanning results", with its security-alerts threshold at
@@ -88,16 +90,18 @@ outside input. Any tool that writes SARIF answers it too.
    its own exit code at `fail_on`, for example
    `semgrep scan --error --severity ERROR` for `high`. Its SARIF is not
    documented to carry the `security-severity` that threshold reads.
-4. **All code is scanned, tests included.** governance cannot tell what
+4. **All code is scanned, tests included.** ontrack-engineering cannot tell what
    counts as test code in another repository, and a fixture that shells
    out is still a command built from a string.
 5. **Narrowing the scan is a person's call.** Dismissing an alert,
    excluding a path (`paths-ignore`, `paths`, a tool's ignore file) and
    removing a query or rule (`query-filters`, a narrower suite) all
-   silence a finding. The agent fixes the code, or proposes one of these
-   with its reason, and a person dismisses or merges it, as ADR-0019 rule 4
-   has for an ignore rule and [ADR-0022](ADR-0022-review-and-merge.md) for
-   any merge.
+   silence a finding, and so does lowering `fail_on` or skipping the job
+   (`continue-on-error`, `|| true`, an `if:` that skips it). The agent
+   fixes the code, or proposes one of these with its reason, in a pull
+   request of its own, and a person dismisses it, or approves and merges
+   it, whatever [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by`
+   says, as ADR-0019 rule 4 has for an ignore rule.
 
 **What `codeql` looks like in practice:**
 
@@ -165,7 +169,7 @@ without a security severity does not block.
 One click in the repository's settings, and GitHub picks the languages,
 the queries and their version. Nothing in the repository records it, the
 check cannot see it, and the version moves without a pull request. It is
-fine to try, as governance did, before writing the workflow.
+fine to try, as ontrack-engineering did, before writing the workflow.
 
 ### `fail_on: critical`
 
@@ -188,23 +192,23 @@ its reason.
 
 ### Excluding tests by default
 
-Less noise, as with governance's false positive. It needs a list of test
-paths per language that governance would guess for every repository, and
+Less noise, as with ontrack-engineering's false positive. It needs a list of test
+paths per language that ontrack-engineering would guess for every repository, and
 it is an exclusion nobody decided.
 
 ### A key in ADR-0019
 
-ADR-0019 asks what a release contains. This question is about the code the
+ADR-0019 asks what a release contains. This convention is about the code the
 repository writes. One ADR for both would be the catch-all the supply-chain
 ADRs were split to avoid.
 
 ## References
 
-- Original to governance; no surdesrails SDR asks this question.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how governance ADRs are ruled on.
+- Original to ontrack-engineering.
+- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [ADR-0011](ADR-0011-forge-and-ci.md): the gate, the pinning rule, and `forge.audit` for workflows.
 - [ADR-0019](ADR-0019-vulnerabilities.md): the dependency scan, its SARIF upload and its rule 4.
-- [ADR-0022](ADR-0022-review-and-merge.md): who merges.
+- [ADR-0022](ADR-0022-review-and-merge.md): who reviews and merges.
 - GitHub:
   - [about code scanning with CodeQL](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql);
   - [customizing advanced setup](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning);
@@ -223,6 +227,12 @@ ADRs were split to avoid.
 | `code_scanning.tool` | what analyses the repository's own code | `codeql`, another SARIF-writing tool, or `none` |
 | `code_scanning.fail_on` | the lowest severity that blocks a merge | `critical`, `high`, `medium`, `low`, `none` |
 
-**An empty key is not an answer.** The value is written in this file and
+**An empty key is not a value.** The value is written in this file and
 nowhere else; whoever needs it links here. See ADR-0001 for the check
 command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: rule 5 leaves narrowing the scan to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names a lower `fail_on`, `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
+- Revision 3: with `codeql`, the check reads in GitHub Actions that a ruleset requires CodeQL's code scanning results at the threshold `fail_on` names. The keys are unchanged: nothing to rule on again. Give the ADR-0024 step `GH_TOKEN`, and align the ruleset if the check fails.

@@ -3,8 +3,8 @@ adr: ADR-0018
 slug: dependencies
 title: Dependencies
 status: accepted
-revision: 1
-date: 2026-11-14
+revision: 2
+date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0018
@@ -42,15 +42,24 @@ covers, or published by someone who took over the package. Waiting a few
 days before proposing it lets others find out first; it proves nothing
 about the code.
 
+**Automerge is the exception
+[ADR-0022](ADR-0022-review-and-merge.md) allows** to its rule that a
+person reviews: a workflow the repository ruled merges the update, not an
+agent. With ADR-0022's `review.by: peer`, the ruleset requires an
+approval, so Dependabot is the one actor in its bypass list, and its
+automerge passes the approval rule; no other actor goes there, except the
+repository admin role under
+[ADR-0026](ADR-0026-agent-identity.md)'s `agent.identity: own`.
+
 **Not concerned:** security alerts that report a vulnerable dependency
 without proposing an update. They inform, under
 [ADR-0019](ADR-0019-vulnerabilities.md); this ADR is about what keeps the
 repository current. Nor is adding a new dependency: that is
-[ADR-0020](ADR-0020-adding-dependencies.md)'s question.
+[ADR-0020](ADR-0020-adding-dependencies.md)'s convention.
 
 ## Decision
 
-**What governance fixes, whatever you rule:**
+**What ontrack-engineering fixes, whatever you rule:**
 
 1. **No automerge without `forge.gate: blocking`** (ADR-0011). With
    `informative` or `none`, a required check does not exist, and automerge
@@ -70,7 +79,7 @@ repository current. Nor is adding a new dependency: that is
 
 What is yours to decide is the tool, and how far automerge goes.
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
@@ -158,7 +167,7 @@ Native automerge per rule (`packageRules` with `matchUpdateTypes`),
 Dockerfile or a Makefile, and a dashboard issue listing every pending
 update. The cost: a third-party GitHub App with write access, or a
 self-hosted runner to maintain. Its multi-forge reach buys nothing here,
-since ADR-0011 fixes GitHub. A legitimate answer when pinning or custom
+since ADR-0011 fixes GitHub. A legitimate value when pinning or custom
 managers matter more than the app.
 
 ### `updater: none`
@@ -179,8 +188,8 @@ pile up first.
 ## References
 
 - Suggested skills: `github-project` from `github-project@netresearch-claude-code-marketplace`, for auto-merge of Dependabot pull requests and the repository settings it needs.
-- Original to governance; no surdesrails SDR asks this question.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how governance ADRs are ruled on.
+- Original to ontrack-engineering.
+- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [ADR-0011](ADR-0011-forge-and-ci.md): `forge.gate`, and the rules every workflow obeys, the automerge one included.
 - [ADR-0009](ADR-0009-branching.md): the merge method `gh pr merge` uses.
 - GitHub documentation: [Dependabot options reference](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference) and [automating Dependabot with GitHub Actions](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/automating-dependabot-with-github-actions); Renovate [configuration options](https://docs.renovatebot.com/configuration-options/) and [helper presets](https://docs.renovatebot.com/presets-helpers/), read on 2026-11-14.
@@ -197,6 +206,11 @@ reads neither `.github/dependabot.yml` nor `renovate.json`, nor ADR-0011:
 `automerge: patch` with `forge.gate: informative` passes it, and review
 catches it.
 
-**An empty key is not an answer**: both are required. The value is
+**An empty key is not a value**: both are required. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: with `dependabot` and `dependencies.automerge` `patch` or `minor`, the check reads in GitHub Actions that "Allow auto-merge" is on. The keys are unchanged: nothing to rule on again. Give the ADR-0018 step `GH_TOKEN`, and turn the setting on if the check fails.

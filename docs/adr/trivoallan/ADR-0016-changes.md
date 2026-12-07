@@ -3,8 +3,8 @@ adr: ADR-0016
 slug: changes
 title: Changes
 status: accepted
-revision: 3
-date: 2026-11-17
+revision: 4
+date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0016
@@ -33,7 +33,7 @@ framework writes it down as files before the code: what is wanted, what
 the system shall do, how, and the task list. A reviewer reads the intent
 next to the diff, and the next agent finds it in the repository.
 
-**governance already depends on this.** [ADR-0014](ADR-0014-work-tracking.md)
+**ontrack-engineering already depends on this.** [ADR-0014](ADR-0014-work-tracking.md)
 writes its `Issue served` line in the first artefact of a change. Until
 this ADR is ruled, nothing says where that artefact lives.
 
@@ -41,19 +41,19 @@ this ADR is ruled, nothing says where that artefact lives.
 behaves (tests first, no write to the tracker without a request) is
 decided in the ADRs that own each subject: [ADR-0007](ADR-0007-tests.md),
 [ADR-0014](ADR-0014-work-tracking.md). Which agent or editor runs the
-framework is not decided anywhere: governance does not choose your tools.
+framework is not decided anywhere: ontrack-engineering does not choose your tools.
 
 ## Decision
 
-**What governance recommends, and why.**
+**What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
 | `changes.framework` | `openspec` | changes live in the repository as plain Markdown (`openspec/changes/<name>/`), with no account, no service and no particular agent. Delta specs are merged into `openspec/specs/` when a change is archived, so the repository keeps a current description of what it does |
-| `changes.schema` | `spec-driven-with-adr` | the [schema](https://github.com/intent-driven-dev/openspec-schemas/tree/main/openspec/schemas/spec-driven-with-adr) that adds an ADR review step between design and tasks: each change reads the ADRs in force before planning, and records a new one when it takes a durable decision. It is ADR-0001's reason for ADRs, applied at the moment decisions are made. It needs three adjustments, below |
+| `changes.schema` | `spec-driven` | the schema OpenSpec ships: accepting it takes one step, with nothing to copy, pin or edit. Once your repository writes its own ADRs, [`spec-driven-with-adr`](https://github.com/intent-driven-dev/openspec-schemas/tree/main/openspec/schemas/spec-driven-with-adr) adds an ADR review step between design and tasks: each change reads the ADRs in force before planning, and records a new one when it takes a durable decision. It needs a copy and three adjustments, below |
 
 **The first artefact of a change** is where ADR-0014's `Issue served`
-line, and any other per-change record governance asks for, is written:
+line, and any other per-change record ontrack-engineering asks for, is written:
 
 - with `framework: openspec`, the first artefact the schema declares, read
   from its `schema.yaml` (`proposal.md` for `spec-driven-with-adr` and
@@ -96,28 +96,30 @@ days, telling someone. A change with such tasks stays in
 `openspec/changes/`, its tasks open, until the pull request that checks
 them, which archives it.
 
-**`spec-driven-with-adr` disagrees with ADR-0001 on three points**, and
+**If you choose `spec-driven-with-adr`**, know that it disagrees with
+ADR-0001 on three points, and
 taken as published it would start a second decision log next to yours.
 Copy it into `openspec/schemas/spec-driven-with-adr/` (rule 3 below), then
 change its `adr` and `design` instructions so that:
 
-1. **ADRs are written in `docs/adr/`**, not in a top-level `adr/`. They
-   read `docs/adr/` and its subdirectories, so governance's ruled ADRs in
-   `docs/adr/trivoallan/` count among the ADRs in force.
+1. **ADRs are written in `docs/adr/local/`**, not in a top-level `adr/`
+   ([ADR-0001](ADR-0001-record-architecture-decisions.md), rule 2). They
+   read `docs/adr/` and its subdirectories, so ontrack-engineering's ruled ADRs in
+   `docs/adr/<namespace>/` count among the ADRs in force.
 2. **They follow ADR-0001's format**: Nygard sections and ADR-0001's
    frontmatter, `supersedes:` included, instead of MADR-short with a
    `Supersedes:` field in the body.
 3. **They are named `ADR-NNNN-slug.md`**, instead of `NNNN-kebab-title.md`.
 
 The schema's own rule, that an accepted ADR is never edited and a new one
-supersedes it, agrees with ADR-0001 and stays. A `proposed` governance ADR
+supersedes it, agrees with ADR-0001 and stays. A `proposed` ontrack-engineering ADR
 is not accepted: ruling it is not editing a decision.
 
 Adding these as `rules:` in `openspec/config.yaml` instead of forking does
 not work: rules are appended to the instruction they contradict, and the
 agent is left to choose between them.
 
-**Three rules whatever the verdict**, including `proposed` and `rejected`:
+**Three rules whatever the ruling**, including `proposed` and `rejected`:
 
 1. **The value is checked by a command.** `changes.schema` is valid when
    `openspec schema validate <name>` passes in this repository.
@@ -167,13 +169,16 @@ Revision 2 changed no key. Taken again on 2026-11-15: changes opened on explicit
 
 ### `openspec` with `spec-driven-with-adr`
 
-Recommended, forked as above.
+Each change reads the ADRs in force and records the durable decisions it
+takes. OpenSpec does not ship it: it is copied, pinned and adjusted as
+above before the check passes, which is too much to ask of a first ruling.
+Worth it once the repository writes its own ADRs.
 
 ### `openspec` with `spec-driven`
 
-The schema OpenSpec ships. Nothing to fork, nothing that disagrees with
-ADR-0001. Durable decisions are written as ADRs only when someone thinks
-of it.
+Recommended. The schema OpenSpec ships. Nothing to fork, nothing that
+disagrees with ADR-0001. Durable decisions are written as ADRs only when
+someone thinks of it.
 
 ### `openspec` with another schema
 
@@ -184,7 +189,7 @@ ADRs need the same three adjustments.
 ### Spec Kit
 
 Another spec-driven framework, built around its own commands and agent
-integrations. Not offered as a value: governance would have to say where
+integrations. Not offered as a value: ontrack-engineering would have to say where
 its first artefact is and how it meets ADR-0001, and no repository has
 asked. Adding it later changes the enum and raises `revision`.
 
@@ -209,8 +214,8 @@ No framework: the intent of a change is written in its pull request. Write
 
 ## References
 
-- Not adapted from surdesrails: no SDR asks this question, although
-  SDR-0014 assumes OpenSpec changes as this one does.
+- Original
+  to ontrack-engineering.
 - [OpenSpec](https://github.com/Fission-AI/OpenSpec): the framework.
 - [openspec-schemas](https://github.com/intent-driven-dev/openspec-schemas):
   `spec-driven-with-adr` and the other schemas named here; read at commit
@@ -236,12 +241,13 @@ tasks as not checked. **`rejected` means no framework
 is decided here**, and the reason says how intent is recorded instead; the
 three rules still apply to any agent that installs a schema.
 
-**Both keys are required**: an empty key is not an answer. The value is
+**Both keys are required**: an empty key is not a value. The value is
 written in this file and nowhere else, `openspec/config.yaml` applies it;
 whoever needs it links here. See ADR-0001 for the check command.
 
-**Revisions.** What changed in the question at each revision, and what
-a repository that already ruled must re-answer.
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
 
 - Revision 2: a change is also opened on explicit request (in the session, or by a tracker gesture the repository declares), even when no behaviour moves. No key changed: check that your reason still fits the recommendation.
 - Revision 3: a change is archived in the pull request that checks its last task, and the check fails on a complete change left in `openspec/changes/`. No key changed: archive any complete change you left there.
+- Revision 4: the recommended `changes.schema` is `spec-driven`, which OpenSpec ships, in place of `spec-driven-with-adr`, which must be copied and adjusted before the check passes; the check says so when a schema is missing. No key changed: a repository that ruled `spec-driven-with-adr` and copied it keeps it; check that your reason still fits.
