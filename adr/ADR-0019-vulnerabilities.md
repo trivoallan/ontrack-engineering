@@ -3,12 +3,13 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: proposed
-revision: 3
+revision: 4
 date:
 authors: []
 supersedes: []
 instructions:
   - Never turn a failing vulnerability scan green by silencing it: no ignore rule, no lower `vulnerabilities.fail_on`, no removed or skipped job. Fix it by updating the dependency. When no fix exists or the vulnerable code is not reachable, propose one ignore rule that names the vulnerability and its reason, in a pull request of its own, and leave it to a person to approve and merge, whatever `review.by` says.
+  - Never describe a vulnerability that is not yet public in an issue, a change, a pull request, a commit message or a release note. It goes to the forge's private channel until its advisory is published: a draft security advisory on GitHub, a confidential issue on GitLab. When you cannot tell whether a finding is a vulnerability, write nothing public and ask a person.
 traits:
   vulnerabilities:
     sbom:
@@ -47,8 +48,15 @@ working copy holds today.
 every day; the lockfile does not. A scan that runs only on pull requests
 stays green on a repository nobody touches, until someone does.
 
+**A fix can disclose what it fixes.** The issue, the change, the pull
+request, the commit messages and the release notes are public. Written
+before the advisory, they tell attackers what to exploit in the versions
+already installed. Scanner alerts do not leak: the forge shows them only to
+people with write access.
+
 **Not concerned:** secrets ([ADR-0015](ADR-0015-secrets.md)), static analysis
-of your own code ([ADR-0024](ADR-0024-code-scanning.md)), and licence
+of your own code ([ADR-0024](ADR-0024-code-scanning.md)) except where rule 8
+keeps its findings private, and licence
 compliance, even though an SBOM lists
 licences too.
 
@@ -88,6 +96,16 @@ licences too.
    describes the source on that later day, not the release.
 7. **The scanner and its actions obey ADR-0011**: pinned by SHA (rule 3),
    explicit `permissions:`, no secret.
+8. **A vulnerability that is not yet public stays in the forge's private
+   channel** until its advisory is published, whether a scan, a review or
+   a person found it, in a dependency or in your own code. Nothing public
+   describes it: no issue, change, pull request, commit message or release
+   note. On GitHub, it goes to a draft security advisory, and its fix to
+   that advisory's temporary private fork; on GitLab, to a confidential
+   issue, and its fix to a private fork. An agent that cannot tell whether
+   what it found is exploitable writes nothing public and asks a person.
+   The channel must exist: a `SECURITY.md` says how to report privately,
+   and on GitHub private vulnerability reporting is on.
 
 What is yours to decide is the format, the tool, and the threshold.
 
@@ -178,6 +196,8 @@ Consequences heading, which stays. To rule, follow the steps in
   however exploitable; reading the report is the only defence.
 - Ignore rules accumulate, and Grype gives them no expiry date: they are
   reviewed by reading `.grype.yaml`, or not at all.
+- A fix under rule 8 skips the public change and its review until the
+  advisory is published; it is written up then.
 
 ### Neutral
 
@@ -265,3 +285,4 @@ a repository that already ruled must rule on again.
 
 - Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
 - Revision 3: rule 2 scans the development dependencies, and the pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.
+- Revision 4: rule 8 keeps a vulnerability that is not yet public in the forge's private channel, and asks for a `SECURITY.md` and private reporting. The keys are unchanged: nothing to rule on again; add a `SECURITY.md` and turn on private reporting if you have neither.
