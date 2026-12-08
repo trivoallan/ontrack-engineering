@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.13.0...v0.13.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **adr:** quote every instructions item so the frontmatter parses ([#253](https://github.com/trivoallan/ontrack-engineering/issues/253)) ([d26e90a](https://github.com/trivoallan/ontrack-engineering/commit/d26e90a6f7d99a26dc5c5a981756faab2599fb3e)), closes [#252](https://github.com/trivoallan/ontrack-engineering/issues/252)
+
 ## [0.13.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.12.2...v0.13.0) (2026-12-08)
 
 
