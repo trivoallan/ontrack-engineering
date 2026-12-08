@@ -333,7 +333,13 @@ SHALL fix, whatever the repository rules:
   person, as ADR-0022's `review.by` says;
 - every ignore rule names one vulnerability and gives a reason;
 - the SBOM is built by the release job from what is released and published
-  with the release.
+  with the release;
+- a vulnerability not yet public, in a dependency or in the repository's
+  own code, is written only in the forge's private channel until its
+  advisory is published; an agent sorts a finding by whether it names the
+  lower-trust principal, its input, the control, the boundary crossed and
+  the result, and asks a person when it names only part of them; and the
+  repository has a `SECURITY.md` and private reporting.
 ADR-0011's stage table SHALL list a `scan` stage conditioned on
 `vulnerabilities.scanner`, without a change to ADR-0011's `revision`.
 ADR-0019's `revision` SHALL NOT change for the reference to `review.by`.
@@ -361,6 +367,18 @@ ADR-0019's `revision` SHALL NOT change for the reference to `review.by`.
 #### Scenario: Development dependencies in the example
 - **WHEN** ADR-0019's pipeline example is read
 - **THEN** Syft writes the SBOM with `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` set to `true`, and Grype scans that SBOM
+
+#### Scenario: Agent fixes an unpublished vulnerability
+- **WHEN** an agent finds a vulnerability with no published advisory
+- **THEN** ADR-0019's Decision forbids describing it in an issue, a change artefact, a pull request, a commit message or a release note, and names a draft security advisory on GitHub and a confidential issue on GitLab as where it goes
+
+#### Scenario: Agent names part of a finding
+- **WHEN** an agent names the input and the control but no lower-trust principal that reaches them
+- **THEN** ADR-0019's Decision has it write nothing public and ask a person
+
+#### Scenario: Hardening note
+- **WHEN** an agent names neither a lower-trust principal nor a boundary crossed
+- **THEN** ADR-0019's Decision calls it a hardening note, which may be written in public
 
 ### Requirement: ADR-0020 asks who lets a new dependency in
 ADR-0020 SHALL ask `admission.approver` (`person`, `agent`), recommending
