@@ -9,7 +9,7 @@ authors: []
 supersedes: []
 instructions:
   - Never turn a failing vulnerability scan green by silencing it: no ignore rule, no lower `vulnerabilities.fail_on`, no removed or skipped job. Fix it by updating the dependency. When no fix exists or the vulnerable code is not reachable, propose one ignore rule that names the vulnerability and its reason, in a pull request of its own, and leave it to a person to approve and merge, whatever `review.by` says.
-  - Never describe a vulnerability that is not yet public in an issue, a change, a pull request, a commit message or a release note. It goes to the forge's private channel until its advisory is published: a draft security advisory on GitHub, a confidential issue on GitLab. When you cannot tell whether a finding is a vulnerability, write nothing public and ask a person.
+  - Never describe a vulnerability that is not yet public in an issue, a change, a pull request, a commit message or a release note. It goes to the forge's private channel until its advisory is published: a draft security advisory on GitHub, a confidential issue on GitLab. Sort a finding by what you can name: the lower-trust principal, its input, the control, the boundary crossed and the result. All five make a vulnerability; neither a principal nor a boundary makes a hardening note, which may be public; anything in between, write nothing public and ask a person.
 traits:
   vulnerabilities:
     sbom:
@@ -102,8 +102,11 @@ licences too.
    describes it: no issue, change, pull request, commit message or release
    note. On GitHub, it goes to a draft security advisory, and its fix to
    that advisory's temporary private fork; on GitLab, to a confidential
-   issue, and its fix to a private fork. An agent that cannot tell whether
-   what it found is exploitable writes nothing public and asks a person.
+   issue, and its fix to a private fork. An agent sorts what it found by
+   what it can name: the lower-trust principal, its input, the control,
+   the boundary crossed and the result. All five make a vulnerability.
+   Neither a principal nor a boundary makes a hardening note, which may be
+   public. Anything in between: it writes nothing public and asks a person.
    The channel must exist: a `SECURITY.md` says how to report privately,
    and on GitHub private vulnerability reporting is on.
 
@@ -285,4 +288,4 @@ a repository that already ruled must rule on again.
 
 - Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
 - Revision 3: rule 2 scans the development dependencies, and the pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.
-- Revision 4: rule 8 keeps a vulnerability that is not yet public in the forge's private channel, and asks for a `SECURITY.md` and private reporting. The keys are unchanged: nothing to rule on again; add a `SECURITY.md` and turn on private reporting if you have neither.
+- Revision 4: rule 8 keeps a vulnerability that is not yet public in the forge's private channel, sorts a finding by the five things an agent can name, and asks for a `SECURITY.md` and private reporting. The keys are unchanged: nothing to rule on again; add a `SECURITY.md` and turn on private reporting if you have neither.

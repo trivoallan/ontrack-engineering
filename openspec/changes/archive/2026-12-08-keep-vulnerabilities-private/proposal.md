@@ -17,7 +17,10 @@ is off, so nobody can report one privately either.
 
 - ADR-0019 moves to revision 4. Rule 8 keeps a vulnerability that is not
   yet public in the forge's private channel until its advisory is
-  published, asks a person when the agent cannot tell, and asks for a
+  published. It sorts a finding by five things an agent names (the
+  lower-trust principal, its input, the control, the boundary crossed, the
+  result): all five go private, none of principal and boundary is a
+  public hardening note, and part of them goes to a person. It asks for a
   `SECURITY.md` and private reporting. Its Context covers the repository's
   own code for this rule. A second instruction says the same to agents.
   The keys are unchanged.
