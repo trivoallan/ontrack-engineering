@@ -9,9 +9,9 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0028
 instructions:
-  - Write the term of the glossary at `writing.glossary`, never a form from the `avoid <language>` column of the language you are writing, in documentation, code comments, commit messages and pull requests.
-  - For a technical term the glossary lacks, follow `writing.loanwords`, and propose an entry in a pull request, which a person accepts.
-  - Keep each document within its `writing.reading_time` budget, at 200 words a minute; move what does not fit to the layer it belongs to instead of compressing it.
+  - "Write the term of the glossary at `writing.glossary`, never a form from the `avoid <language>` column of the language you are writing, in documentation, code comments, commit messages and pull requests."
+  - "For a technical term the glossary lacks, follow `writing.loanwords`, and propose an entry in a pull request, which a person accepts."
+  - "Keep each document within its `writing.reading_time` budget, at 200 words a minute; move what does not fit to the layer it belongs to instead of compressing it."
 traits:
   writing:
     glossary:
