@@ -9,8 +9,8 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0015
 instructions:
-  - Never write a secret's value into a file or a commit; read it through the mechanism `secrets.storage` names.
-  - When a secret has been pushed, do not rewrite history to remove it, no `git filter-repo`, no rebase, no force-push: say it must be revoked at its provider and a new one issued, and leave the history as it is.
+  - "Never write a secret's value into a file or a commit; read it through the mechanism `secrets.storage` names."
+  - "When a secret has been pushed, do not rewrite history to remove it, no `git filter-repo`, no rebase, no force-push: say it must be revoked at its provider and a new one issued, and leave the history as it is."
 traits:
   secrets:
     storage:

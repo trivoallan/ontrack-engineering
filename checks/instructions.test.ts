@@ -75,3 +75,21 @@ test('instructions: every trait key an ADR names exists', () => {
     assert.deepEqual(staleKeys(readFileSync(join(adrDir, f), 'utf8')), [], f);
   }
 });
+
+// An unquoted item holding `: ` parses as a mapping, or fails to parse (#252):
+// every item is a double-quoted string, with no `"` or `\` to escape.
+export function unquoted(text: string): string[] {
+  const front = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+  const block = front.match(/^instructions:\n((?: {2}- .*\n?)*)/m)?.[1] ?? '';
+  return block.split('\n').filter((l) => l && !/^ {2}- "[^"\\]*"$/.test(l));
+}
+
+test('instructions: an unquoted item is reported', () => {
+  assert.deepEqual(unquoted('---\ninstructions:\n  - Do it: now.\n  - "Ok: fine."\n---\n'), ['  - Do it: now.']);
+});
+
+test('instructions: every item is quoted', () => {
+  for (const f of readdirSync(adrDir).filter((n) => /^ADR-\d{4}-.*\.md$/.test(n))) {
+    assert.deepEqual(unquoted(readFileSync(join(adrDir, f), 'utf8')), [], f);
+  }
+});
