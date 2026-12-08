@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.12.2...v0.13.0) (2026-12-08)
+
+
+### Features
+
+* **adr:** keep vulnerabilities that are not yet public out of public writing ([#250](https://github.com/trivoallan/ontrack-engineering/issues/250)) ([76fc6fe](https://github.com/trivoallan/ontrack-engineering/commit/76fc6fe842b2a993fe28d141d42e12e359a47a0a))
+
 ## [0.12.2](https://github.com/trivoallan/ontrack-engineering/compare/v0.12.1...v0.12.2) (2026-12-07)
 
 
