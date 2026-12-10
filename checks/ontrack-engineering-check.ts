@@ -431,6 +431,13 @@ function dependencies(root: string, file: string, opts: Options): number {
   return autoMergeSetting(root, String(traits.automerge)) || rows;
 }
 
+// A GH_TOKEN that cannot see the repository: GraphQL answers "Could not resolve to a
+// Repository", REST a 404 on repos/<owner>/<name>. Name the token to pass, not the symptom.
+function blindToken(number: string, repo: string, stderr: string, rest = false): CheckError | null {
+  if (!(rest ? /HTTP 404/ : /Could not resolve to a Repository/).test(stderr)) return null;
+  return new CheckError(`${number}: GH_TOKEN cannot read ${repo}. Give this step GH_TOKEN: \${{ github.token }}; a GitHub App token needs this repository in its installation.`);
+}
+
 function autoMergeSetting(root: string, automerge: string): number {
   const name = `ADR-0018: dependencies.automerge is ${automerge}`;
   if (process.env.GITHUB_ACTIONS !== 'true') {
@@ -443,7 +450,7 @@ function autoMergeSetting(root: string, automerge: string): number {
   const r = spawnSync('gh', ['api', 'graphql', '-f', `query=${query}`, '-F', `owner=${owner}`, '-F', `name=${repo}`, '--jq', '.data.repository.autoMergeAllowed'], { cwd: root, encoding: 'utf8' });
   if (isEnoent(r.error)) throw new CheckError(`${name}, but gh is not installed, so "Allow auto-merge" cannot be read`);
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new CheckError(`${name}, but gh api graphql failed, so "Allow auto-merge" cannot be read: ${r.stderr.trim()}`);
+  if (r.status !== 0) throw blindToken('ADR-0018', `${owner}/${repo}`, r.stderr) ?? new CheckError(`${name}, but gh api graphql failed, so "Allow auto-merge" cannot be read: ${r.stderr.trim()}`);
   const allowed = r.stdout.trim();
   if (allowed === 'true') {
     console.log(`${name}, "Allow auto-merge" is on`);
@@ -571,7 +578,7 @@ function mergeSettings(root: string, file: string, text: string): number {
   const r = spawnSync('gh', ['api', 'graphql', '-f', `query=${query}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '--jq', '.data.repository'], { cwd: root, encoding: 'utf8' });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError('ADR-0009: gh is not installed, so the merge settings cannot be read');
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new CheckError(`ADR-0009: gh api graphql failed, so the merge settings cannot be read: ${r.stderr.trim()}`);
+  if (r.status !== 0) throw blindToken('ADR-0009', `${owner}/${name}`, r.stderr) ?? new CheckError(`ADR-0009: gh api graphql failed, so the merge settings cannot be read: ${r.stderr.trim()}`);
   let repo: Record<string, unknown>;
   try {
     repo = JSON.parse(r.stdout);
@@ -985,7 +992,7 @@ function branchRules(root: string, number: string, name: string): { branch: stri
     const r = spawnSync('gh', ['api', ...args], { cwd: root, encoding: 'utf8' });
     if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError(`${name}, but gh is not installed, so the ruleset cannot be read`);
     if (r.error) throw r.error;
-    if (r.status !== 0) throw new CheckError(`${name}, but gh api ${args[0]} failed: ${r.stderr.trim()}`);
+    if (r.status !== 0) throw (args[0] === `repos/${repo}` && blindToken(number, repo, r.stderr, true)) || new CheckError(`${name}, but gh api ${args[0]} failed: ${r.stderr.trim()}`);
     return r.stdout.trim();
   };
   const branch = gh(`repos/${repo}`, '--jq', '.default_branch');
