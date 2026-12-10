@@ -41,7 +41,7 @@ jobs:
       # updates it: keep it at mise.toml's min_version.
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.8
+          version: 2026.12.5
       # ADR-0020: install from package-lock.json without resolving again; a
       # lockfile out of date with package.json fails here, and so does any
       # install script not named in package.json's allowScripts. The tests

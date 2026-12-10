@@ -8,7 +8,7 @@
 
 # The mise version the workflows install (jdx/mise-action `version:`) and a
 # session installs (MISE_VERSION). An older mise refuses this file.
-min_version = "2026.11.8"
+min_version = "2026.12.5"
 
 [settings]
 lockfile = true
