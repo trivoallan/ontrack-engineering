@@ -34,7 +34,7 @@ jobs:
       # (Dependabot reads no run: line): drop this step once the Node version
       # above ships npm 12.
       - run: npm install --global npm@12.2.2 # zizmor: ignore[adhoc-packages] npm itself, exact version, no lockfile can hold it
-      # ADR-0025 (tools.manager: mise): gitleaks and zizmor at the versions
+      # ADR-0025 (tools.manager: mise): gitleaks, betterleaks and zizmor at the versions
       # mise.toml pins, checked against mise.lock (the action passes --locked
       # when the lockfile is there). The tests drive the pre-commit hook, which
       # runs that gitleaks. mise's own version is written here and nothing
