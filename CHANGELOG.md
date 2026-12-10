@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.13.1...v0.14.0) (2026-12-10)
+
+
+### Features
+
+* **adr:** the ADR-0019 check reads that Grype scans development dependencies ([#261](https://github.com/trivoallan/ontrack-engineering/issues/261)) ([ea78d39](https://github.com/trivoallan/ontrack-engineering/commit/ea78d393cc6ec1f9ecf049ab40c2a66d98590307))
+
+
+### Bug Fixes
+
+* **checks:** count the words of tables in the reading-time budget ([#262](https://github.com/trivoallan/ontrack-engineering/issues/262)) ([cfe4907](https://github.com/trivoallan/ontrack-engineering/commit/cfe49072037550429243b80295d239cd847b74c1))
+* **checks:** name the token to pass when GH_TOKEN cannot see the repository ([#259](https://github.com/trivoallan/ontrack-engineering/issues/259)) ([ed37e0a](https://github.com/trivoallan/ontrack-engineering/commit/ed37e0a55798ebbe38fc7bb6074fdc2b3ca5e184))
+
 ## [0.13.1](https://github.com/trivoallan/ontrack-engineering/compare/v0.13.0...v0.13.1) (2026-12-08)
 
 
