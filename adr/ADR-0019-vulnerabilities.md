@@ -3,10 +3,11 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: proposed
-revision: 4
+revision: 5
 date:
 authors: []
 supersedes: []
+check: npx --no-install ontrack-engineering-check ADR-0019
 instructions:
   - "Never turn a failing vulnerability scan green by silencing it: no ignore rule, no lower `vulnerabilities.fail_on`, no removed or skipped job. Fix it by updating the dependency. When no fix exists or the vulnerable code is not reachable, propose one ignore rule that names the vulnerability and its reason, in a pull request of its own, and leave it to a person to approve and merge, whatever `review.by` says."
   - "Never describe a vulnerability that is not yet public in an issue, a change, a pull request, a commit message or a release note. It goes to the forge's private channel until its advisory is published: a draft security advisory on GitHub, a confidential issue on GitLab. Sort a finding by what you can name: the lower-trust principal, its input, the control, the boundary crossed and the result. All five make a vulnerability; neither a principal nor a boundary makes a hardening note, which may be public; anything in between, write nothing public and ask a person."
@@ -179,6 +180,16 @@ Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001](ADR-0001-record-architecture-decisions.md).
 
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
+runs it from your repository's root. With `scanner: grype`, it reads the
+workflows and fails unless one runs Grype (`anchore/scan-action`, or
+`grype` in a `run:`) on `pull_request`, one on `schedule`, and each that
+runs Grype sets `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` to `true`,
+unless a tracked `.syft.yaml` sets `javascript.include-dev-dependencies:
+true` (rule 2). It reads the text, not the steps: it does not follow which
+SBOM Grype scans. With another scanner, or with ADR-0011's
+`forge.vendor: gitlab`, it says so and passes.
+
 ## Consequences
 
 ### Positive
@@ -277,9 +288,10 @@ then reconstructed from its tag, if the lockfile was complete.
 (ADR-0012) is `none` writes `sbom: none`.
 
 **What the check does not see.** The schema refuses an empty key and an
-unknown `sbom` or `fail_on`. It reads neither the workflows nor ADR-0011:
-`fail_on: critical` with `forge.gate: informative` passes it, and review
-catches it. An empty key is not a value: all three are required. The
+unknown `sbom` or `fail_on`. The check reads the workflows for rule 2
+only. It does not read ADR-0011: `fail_on: critical` with
+`forge.gate: informative` passes it, and review catches it. Nor does it
+read `--only-fixed` (rule 3). An empty key is not a value: all three are required. The
 value is written in this file and nowhere else; whoever needs it links
 here. See ADR-0001 for the check command.
 
@@ -289,3 +301,4 @@ a repository that already ruled must rule on again.
 - Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
 - Revision 3: rule 2 scans the development dependencies, and the pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.
 - Revision 4: rule 8 keeps a vulnerability that is not yet public in the forge's private channel, sorts a finding by the five things an agent can name, and asks for a `SECURITY.md` and private reporting. The keys are unchanged: nothing to rule on again; add a `SECURITY.md` and turn on private reporting if you have neither.
+- Revision 5: with `grype`, the check reads that a workflow runs Grype on pull requests and on a schedule, and that it scans the development dependencies (rule 2). The keys are unchanged: nothing to rule on again; add the `check:` line, and set `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` if the check fails.
