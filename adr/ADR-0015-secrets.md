@@ -3,7 +3,7 @@ adr: ADR-0015
 slug: secrets
 title: Secrets
 status: proposed
-revision: 2
+revision: 3
 date:
 authors: []
 supersedes: []
@@ -106,6 +106,9 @@ between a secret and a push. Install it as a pre-commit hook running:
 gitleaks git --pre-commit --staged --redact
 ```
 
+`betterleaks`, the successor gitleaks' author develops since gitleaks
+stopped taking new rules, takes the same command.
+
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001](ADR-0001-record-architecture-decisions.md).
@@ -113,10 +116,11 @@ Consequences heading, which stays. To rule, follow the steps in
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root, and it reads the keys you ruled:
 
-- with `gitleaks`, it runs `gitleaks git` on the commits between
+- with `gitleaks` or `betterleaks`, it runs that tool's `git` command, the
+  same for both, on the commits between
   `origin/HEAD` and `HEAD`, secrets redacted from its report, and fails on
   any finding. This is what catches, in CI, a commit whose local hook was
-  skipped with `--no-verify`. `gitleaks` must be installed where the check
+  skipped with `--no-verify`. The tool must be installed where the check
   runs. It is not an npm package, so the check never takes it from
   `node_modules/.bin`: it takes the one mise pins when
   [ADR-0025](ADR-0025-tools.md) rules `tools.manager: mise`, and the one on
@@ -230,3 +234,4 @@ whoever needs it links here. See ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: in a new repository with no `origin` remote, the check reads every commit instead of failing on a missing `origin/HEAD`. The keys are unchanged: nothing to rule on again.
+- Revision 3: the check runs `betterleaks` when `secrets.guard` names it, as it runs `gitleaks`. The keys are unchanged: nothing to rule on again.
