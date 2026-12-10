@@ -1567,7 +1567,7 @@ function writing(root: string, file: string, opts: Options): number {
   return wired === 0 && reading && !faults.length ? 0 : 1;
 }
 
-// ADR-0028 `writing.reading_time`: per budget ruled as a number, a Vale metric rule
+// ADR-0028 `writing.reading_time`: per budget ruled as a number, a Vale script rule
 // at 200 words a minute, a .vale.ini section that enables it, and warnings shown.
 const BUDGETS = [
   { key: 'adr', rule: 'Adr', section: 'docs/adr/local/*.md' },

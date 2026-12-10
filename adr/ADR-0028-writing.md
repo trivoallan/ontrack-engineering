@@ -3,7 +3,7 @@ adr: ADR-0028
 slug: writing
 title: Writing
 status: proposed
-revision: 2
+revision: 3
 date:
 authors: []
 supersedes: []
@@ -218,7 +218,8 @@ Consequences heading, which stays. To rule, follow the steps in
 
    Commit `.vale/styles/ReadingTime/Adr.yml`, `Change.yml` and `Docs.yml` for the
    budgets you rule as a number: `ontrack check` prints their content when
-   they are missing or out of date.
+   they are missing or out of date. Each is a Vale `script` rule that reads
+   the raw file, so table cells count: a `metric` rule never sees them.
 
    With `docs/en/` and `docs/fr/`, one section each:
    `[docs/en/**.md]` with `GlossaryEnglish`, `[docs/fr/**.md]` with
@@ -355,3 +356,4 @@ ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `docs`, `pull_request`; recommended 2, 2, 2 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.
+- Revision 3: the reading-time rule is a Vale `script` rule that counts the words of tables, as this ADR says it should; the `metric` rule of revision 2 counted none. The keys are unchanged: nothing to rule on again; replace `.vale/styles/ReadingTime/*.yml` with what the check prints. Pages heavy with tables may now warn.

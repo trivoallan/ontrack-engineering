@@ -1520,7 +1520,7 @@ say so.
 `ontrack-engineering-check ADR-0028` SHALL read `writing.reading_time`.
 It SHALL report every fault in one run, as the glossary part of the
 check already does. For `adr`, `change` and `docs`, when the value is a number N:
-- it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `metric` rule, level `warning`, formula `words / 200`, condition `> N`, whose message gives the reading time and the budget;
+- it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `script` rule, level `warning`, `scope: raw`, that counts the words of the file outside its frontmatter, fenced code, HTML comments and link targets, table cells included, and warns past N × 200 words with a message that gives the reading time and the budget;
 - it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/{proposal,design,tasks}.md]` for `change`, `[<docs.root>/**/*.{md,mdx}]` for `docs`, or `[<docs.root>/**/*.md]` when the documentation root tracks no `.mdx` file;
 - for `docs`, when `docs/adr/` lies under the documentation root, it SHALL fail when `.vale.ini` has no `[docs/adr/*/*.md]` section setting `ReadingTime.Docs = NO`, which keeps the ADRs out of the documentation budget;
 - for `change`, it SHALL fail when `.vale.ini` has no `[openspec/changes/archive/**/*.md]` section setting `ReadingTime.Change = NO`: Vale's `*` crosses folders, so the archive matches the `change` section;
@@ -1591,6 +1591,10 @@ file.
 #### Scenario: No MDX, old section
 - **WHEN** ADR-0028 rules `docs: 5` with `docs.root: docs`, the repository tracks no `.mdx` file under `docs/`, and `.vale.ini` enables `ReadingTime.Docs` in `[docs/**/*.md]`
 - **THEN** the check does not fail on `docs`
+
+#### Scenario: Tables counted
+- **WHEN** Vale runs the rule the package writes for 2 on a page whose only content is a table of 600 words
+- **THEN** it warns `Reading time is 3.02 min, over the 2-minute budget.` or the time the page's words give
 
 ### Requirement: Forge settings unreadable for want of a token
 When a check reads GitHub settings in GitHub Actions (ADR-0009 merge
