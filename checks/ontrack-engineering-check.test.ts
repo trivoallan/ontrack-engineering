@@ -859,6 +859,15 @@ test('ADR-0015: gitleaks status passed through, --from honoured', () => {
   assert.match(log(), /--log-opts=develop\.\.HEAD/);
 });
 
+test('ADR-0015: betterleaks runs with the gitleaks arguments', () => {
+  const dir = branched({ adrs: secretsAdr('betterleaks'), branch: 'feat/x' });
+  decoy(dir, 'betterleaks');
+  const log = stub(dir, 'betterleaks', '.tools');
+  const r = runWith(dir, ['ADR-0015'], { PATH: onTools(dir), FAKE_EXIT_git: '1' });
+  assert.equal(r.status, 1);
+  assert.match(log(), /^git --log-opts=origin\/HEAD\.\.HEAD --redact --verbose --no-banner$/m);
+});
+
 test('ADR-0015: no origin/HEAD', () => {
   const dir = branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x' });
   git(dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
@@ -930,6 +939,13 @@ test('ADR-0015 with gitleaks: no leak', realGitleaks, () => {
 test('ADR-0015 with gitleaks: leak in a branch commit, redacted', realGitleaks, () => {
   const key = privateKey();
   const r = runWith(branched({ adrs: secretsAdr('gitleaks'), branch: 'feat/x', commits: [{ id_rsa: key }] }), ['ADR-0015']);
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.stdout + r.stderr, keyLine(key));
+});
+
+test('ADR-0015 with betterleaks: leak in a branch commit, redacted', { skip: !onPath('betterleaks') && 'betterleaks not on PATH' }, () => {
+  const key = privateKey();
+  const r = runWith(branched({ adrs: secretsAdr('betterleaks'), branch: 'feat/x', commits: [{ id_rsa: key }] }), ['ADR-0015']);
   assert.notEqual(r.status, 0);
   assert.doesNotMatch(r.stdout + r.stderr, keyLine(key));
 });

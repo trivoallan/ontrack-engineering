@@ -467,7 +467,7 @@ function autoMergeSetting(root: string, automerge: string): number {
 // binary, `none` names nothing; `known` are the values this package's checks run.
 // Not a trait: the list follows from those ADRs' rulings, as TOOLS below.
 const PINNED: [adr: string, group: string, key: string, known: string[]][] = [
-  ['ADR-0015', 'secrets', 'guard', ['gitleaks']],
+  ['ADR-0015', 'secrets', 'guard', ['gitleaks', 'betterleaks']],
   ['ADR-0011', 'forge', 'audit', ['zizmor']],
 ];
 
@@ -698,13 +698,15 @@ const Secrets = z.object({ guard: one() });
 
 function secrets(root: string, file: string, { from }: Options): number {
   const { guard } = traitsOf(Secrets, 'ADR-0015', 'secrets', file, readFileSync(file, 'utf8'));
-  if (guard !== 'gitleaks') {
+  // betterleaks, gitleaks' successor by its author, takes the same arguments.
+  if (guard !== 'gitleaks' && guard !== 'betterleaks') {
     console.log(`ADR-0015: secrets.guard is ${guard}, nothing to check`);
     return 0;
   }
+  const name = `ADR-0015: secrets.guard is ${guard}`;
   // gitleaks exits 0 on a range git cannot read, having scanned nothing: the base is checked first.
-  const base = baseOf(root, 'ADR-0015: secrets.guard is gitleaks', from);
-  return runTool(root, 'gitleaks', ['git', `--log-opts=${base === null ? 'HEAD' : `${base}..HEAD`}`, '--redact', '--verbose', '--no-banner'], 'ADR-0015: secrets.guard is gitleaks');
+  const base = baseOf(root, name, from);
+  return runTool(root, guard, ['git', `--log-opts=${base === null ? 'HEAD' : `${base}..HEAD`}`, '--redact', '--verbose', '--no-banner'], name);
 }
 
 // Open values; `schema` is read only when the framework is openspec.

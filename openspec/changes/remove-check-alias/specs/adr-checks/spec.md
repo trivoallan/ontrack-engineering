@@ -289,14 +289,14 @@ SHALL fail and say the merge settings cannot be read.
 - **THEN** the check prints that the merge settings are not read and does not fail
 
 ### Requirement: ADR-0015 check
-When `secrets.guard` is `gitleaks`, `ontrack-engineering-check ADR-0015` SHALL run
-`gitleaks git` on the commits between `origin/HEAD` and `HEAD`, or between
-`<ref>` and `HEAD` with `--from <ref>`, with secrets redacted from its
-report, and SHALL exit `0` when gitleaks finds no leak and non-zero
-otherwise. When `secrets.guard` is `none` or another value, it SHALL print
-that there is nothing to check and exit `0`. When `secrets.guard` is absent
-or empty, it SHALL exit non-zero and say it is not set. `secrets.storage`
-SHALL NOT be checked.
+When `secrets.guard` is `gitleaks` or `betterleaks`, `ontrack-engineering-check ADR-0015`
+SHALL run that tool's `git` command on the commits between `origin/HEAD` and
+`HEAD`, or between `<ref>` and `HEAD` with `--from <ref>`, with secrets
+redacted from its report, and SHALL exit `0` when the tool finds no leak and
+non-zero otherwise. Both tools take the same arguments. When `secrets.guard`
+is `none` or another value, it SHALL print that there is nothing to check and
+exit `0`. When `secrets.guard` is absent or empty, it SHALL exit non-zero and
+say it is not set. `secrets.storage` SHALL NOT be checked.
 When the base is `origin/HEAD` and the repository has neither an `origin`
 remote nor a remote-tracking ref under `refs/remotes/origin/`, as a new
 project has, it SHALL scan every commit up to `HEAD` and print that no
@@ -323,6 +323,10 @@ exit non-zero, name the base, and say to fetch it, to set `origin/HEAD` with
 #### Scenario: New repository scanned whole
 - **WHEN** `secrets.guard` is `gitleaks` and the repository has no `origin` remote and no `origin/HEAD`
 - **THEN** gitleaks scans every commit up to `HEAD`
+
+#### Scenario: Guard betterleaks
+- **WHEN** `secrets.guard` is `betterleaks`
+- **THEN** the check runs `betterleaks git --log-opts=origin/HEAD..HEAD --redact --verbose --no-banner` and exits with its status
 
 ### Requirement: ADR-0016 check
 When `changes.framework` is `openspec`, `ontrack-engineering-check ADR-0016` SHALL
