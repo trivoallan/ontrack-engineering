@@ -2854,3 +2854,60 @@ test('ruleset: a 404 on the rules, not the repository, keeps the API error', () 
   assert.match(r.stderr, /gh api repos\/o\/r\/rules\/branches\/main failed: gh: Not Found \(HTTP 404\)/);
   assert.doesNotMatch(r.stderr, /GH_TOKEN cannot read/);
 });
+
+// --- ADR-0019 rule 2: Grype runs on pull requests and on a schedule, and scans the development dependencies.
+const vulnAdr = (scanner = 'grype'): Files => ({ 'ADR-0019-vulnerabilities.md': `  vulnerabilities:\n    sbom: cyclonedx\n    scanner: ${scanner}\n    fail_on: critical` });
+const grypeFlow = (on: string, env = "        env:\n          SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true'\n") =>
+  `on:\n${on}jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: anchore/sbom-action@abc # v0\n${env}        with:\n          output-file: sbom.cdx.json\n      - uses: anchore/scan-action@abc # v0\n        with:\n          sbom: sbom.cdx.json\n`;
+const bothTriggers = "  pull_request:\n  schedule:\n    - cron: '0 6 * * 1'\n";
+
+test('ADR-0019: Grype on pull requests and a schedule, with the development dependencies', () => {
+  const r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/vulnerabilities.yml': grypeFlow(bothTriggers) } }), 'ADR-0019');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /vulnerabilities\.yml runs Grype on pull_request/);
+  assert.match(r.stdout, /vulnerabilities\.yml runs Grype on schedule/);
+  assert.match(r.stdout, /every workflow that runs Grype sets SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES/);
+});
+
+test('ADR-0019: development dependencies left out', () => {
+  const r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/vulnerabilities.yml': grypeFlow(bothTriggers, '') } }), 'ADR-0019');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /vulnerabilities\.yml scans no development dependencies: Syft leaves them out of a lockfile by default; set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES/);
+});
+
+test('ADR-0019: a Syft configuration includes the development dependencies', () => {
+  const r = run(wired({ adrs: vulnAdr(), files: {
+    '.github/workflows/vulnerabilities.yml': grypeFlow(bothTriggers, ''),
+    '.syft.yaml': 'javascript:\n  search-remote-licenses: false\n  include-dev-dependencies: true\n',
+  } }), 'ADR-0019');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\.syft\.yaml includes the development dependencies/);
+});
+
+test('ADR-0019: grype on the command line, with the variable before syft', () => {
+  const flow = `on: [pull_request, schedule]\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true syft . -o cyclonedx-json=sbom.cdx.json\n      - run: grype sbom:./sbom.cdx.json --fail-on critical --only-fixed\n`;
+  const r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/scan.yml': flow } }), 'ADR-0019');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('ADR-0019: no schedule, and no workflow at all', () => {
+  let r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/vulnerabilities.yml': grypeFlow('  pull_request:\n') } }), 'ADR-0019');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no workflow that runs Grype is triggered by schedule/);
+  assert.doesNotMatch(r.stderr, /triggered by pull_request/);
+  r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/ci.yml': pinned } }), 'ADR-0019');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no workflow runs Grype/);
+});
+
+test('ADR-0019: another scanner, GitLab, and no scanner ruled', () => {
+  let r = run(wired({ adrs: vulnAdr('trivy') }), 'ADR-0019');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /vulnerabilities\.scanner is trivy, nothing to check/);
+  r = run(wired({ adrs: { ...vulnAdr(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab' } }), 'ADR-0019');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /not read on GitLab/);
+  r = run(wired({ adrs: { 'ADR-0019-vulnerabilities.md': '  vulnerabilities:\n    sbom: none' } }), 'ADR-0019');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /vulnerabilities\.scanner is not set/);
+});

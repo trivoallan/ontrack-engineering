@@ -92,6 +92,9 @@ jobs:
           node checks/ontrack-engineering-check.ts ADR-0011
           node checks/ontrack-engineering-check.ts ADR-0018
           node checks/ontrack-engineering-check.ts ADR-0024
+      # ADR-0019 (scanner: grype): a workflow runs Grype on pull requests and
+      # on a schedule, and scans the development dependencies (rule 2, #257).
+      - run: node checks/ontrack-engineering-check.ts ADR-0019
       # ADR-0016: the configured schema, openspec's validation, and no change
       # left in openspec/changes/ with every task checked (revision 3: a
       # change is archived in the pull request that checks its last task).

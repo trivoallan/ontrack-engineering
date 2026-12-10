@@ -1716,6 +1716,53 @@ function channels(root: string, file: string): boolean {
   return fail(`is ${listed.join(', ')}, but ${read.map(({ f }) => f).join(', ')} is not triggered by ${missing}`);
 }
 
+// --- ADR-0019 rule 2: with Grype, a workflow scans on pull requests and on a
+// schedule, and what it scans holds the development dependencies, which Syft
+// leaves out of a lockfile by default. Text-based, as the other workflow reads.
+const GRYPE_RUN = /anchore\/scan-action@|^\s*(?:-\s+)?(?:run:\s*)?(?:[\w./-]*\/)?grype(?:\s|$)/m;
+// In an `env:` map (`KEY: 'true'`) or before a command (`KEY=true syft …`).
+const DEV_ENV = /SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES(?:["']?\s*:\s*["']?true["']?\s*$|=["']?true\b)/m;
+const SYFT_CONFIGS = ['.syft.yaml', '.syft.yml', '.syft/config.yaml', '.syft/config.yml'];
+// `include-dev-dependencies: true` nested under `javascript:`, in a Syft configuration.
+const devInConfig = (text: string) => /^javascript:\s*$[\s\S]*?^\s+include-dev-dependencies:\s*true\s*$/m.test(text);
+
+function vulnerabilities(root: string, file: string): number {
+  const scanner = readTraits(readFileSync(file, 'utf8'), 'vulnerabilities')?.scanner;
+  if (typeof scanner !== 'string' || !scanner) throw new CheckError('ADR-0019: vulnerabilities.scanner is not set');
+  const name = `ADR-0019: vulnerabilities.scanner is ${scanner}`;
+  if (scanner !== 'grype') {
+    console.log(`${name}, nothing to check`);
+    return 0;
+  }
+  if (onGitLab(root)) {
+    console.log(`${name}, but the pipeline is not read on GitLab`);
+    return 0;
+  }
+  const files = tracked(root);
+  const scans = matching(files, WORKFLOWS)
+    .map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }))
+    .filter(({ text }) => GRYPE_RUN.test(text));
+  if (!scans.length) {
+    console.error(`${name}, but no workflow runs Grype: use anchore/scan-action, or run \`grype\``);
+    return 1;
+  }
+  const faults: string[] = [];
+  for (const event of ['pull_request', 'schedule']) {
+    const hit = scans.find(({ text }) => onEvents(text).includes(event));
+    if (hit) console.log(`${name}, ${hit.f} runs Grype on ${event}`);
+    else faults.push(`no workflow that runs Grype is triggered by ${event} (rule 2): ${scans.map(({ f }) => f).join(', ')}`);
+  }
+  const config = matching(files, SYFT_CONFIGS).find((f) => devInConfig(readFileSync(join(root, f), 'utf8')));
+  if (config) console.log(`${name}, ${config} includes the development dependencies`);
+  else {
+    const blind = scans.filter(({ text }) => !DEV_ENV.test(text)).map(({ f }) => f);
+    if (blind.length) faults.push(`${blind.join(', ')} scans no development dependencies: Syft leaves them out of a lockfile by default; set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true' on the step that writes the SBOM (rule 2)`);
+    else console.log(`${name}, every workflow that runs Grype sets SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES`);
+  }
+  for (const f of faults) console.error(`${name}, but ${f}`);
+  return faults.length ? 1 : 0;
+}
+
 const CHECKS: Record<string, Check> = {
   'ADR-0001': adrs,
   'ADR-0025': tools,
@@ -1730,6 +1777,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0009': branching,
   'ADR-0015': secrets,
   'ADR-0016': changes,
+  'ADR-0019': vulnerabilities,
   ...Object.fromEntries(Object.entries(WIRING).map(([n, entries]) => [n, wiring(n, entries)])),
   'ADR-0018': dependencies, // after WIRING, which also holds ADR-0018
   'ADR-0024': codeScanning, // after WIRING, which also holds ADR-0024
