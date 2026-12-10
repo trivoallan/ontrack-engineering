@@ -75,7 +75,7 @@ What is yours to decide is the **mechanism**.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `secrets.storage` | *anything but `env-file`*: `keychain` for a solo macOS repository | the files on disk hold references, so an agent reads them without leaking; the keychain is already installed, free, and needs no account |
+| `secrets.storage` | *a secret manager, anything but `env-file`*: the one your organization already provides, or `keychain` for a solo macOS repository | the files on disk hold references, so an agent reads them without leaking; the keychain is already installed, free, and needs no account |
 | `secrets.guard` | `gitleaks` | it scans the staged changes before each commit, and refuses the commit when it finds a secret |
 
 **What `keychain` looks like in practice**, with
@@ -91,9 +91,11 @@ security add-generic-password -a "$USER" -s openai-api-key -w
 export OPENAI_API_KEY="$(security find-generic-password -s openai-api-key -w)"
 ```
 
-`1password` (`op run --env-file=.env`, with `op://vault/item/field` values)
-and `sops` (an encrypted file, decrypted with `sops exec-env`) give the same
-property on other platforms or across machines.
+Any secret manager that resolves references gives the same property: when
+your organization provides one, use it. Without one, `1password`
+(`op run --env-file=.env`, with `op://vault/item/field` values) and `sops`
+(an encrypted file, decrypted with `sops exec-env`) work on other platforms
+or across machines.
 
 **`gitleaks` runs locally, and a local hook can be skipped.**
 `git commit --no-verify` bypasses it, and agents do reach for that flag when
@@ -164,10 +166,11 @@ It does not check `secrets.storage`.
 
 ## Alternatives Considered
 
-### References resolved by a manager (`keychain`, `1password`, `sops`)
+### References resolved by a secret manager
 
 Files hold the way to fetch a value, not the value. Recommended; the tool
-depends on your platform and on whether secrets are shared.
+depends on what your organization provides, on your platform, and on
+whether secrets are shared: `keychain`, `1password` and `sops` are examples.
 
 ### A `.env` file of clear values, gitignored (`env-file`)
 
@@ -211,7 +214,7 @@ which is when revocation becomes mandatory.
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `secrets.storage` | where secret values live **while you work** | a manager name such as `keychain`, `1password` or `sops`; `env-file`; or `none` (see below) |
+| `secrets.storage` | where secret values live **while you work** | the name of your secret manager, such as `keychain`, `1password` or `sops`; `env-file`; or `none` (see below) |
 | `secrets.guard` | what refuses a commit carrying a secret, **before it is made** | a tool name such as `gitleaks`, or `none` |
 
 **`storage: none` means this repository handles no secret at all**, not
