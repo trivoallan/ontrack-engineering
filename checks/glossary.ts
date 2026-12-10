@@ -111,31 +111,42 @@ export function renderFiles(g: Glossary, source: string): Map<string, string> {
 // ADR-0028 writing.reading_time: the Vale rule for a budget, at 200 words a minute.
 // A `script` rule on the raw file, as a `metric` rule never sees a table's cells:
 // tables count, fenced code, frontmatter, comments and link targets do not.
-export const readingRule = (minutes: number) => [
-  'extends: script',
-  `message: "Reading time over the ${minutes}-minute budget."`,
-  'level: warning',
-  'scope: raw',
-  'script: |',
-  '  text := import("text")',
-  '  fmt := import("fmt")',
-  '  matches := []',
-  '  body := text.re_replace(`(?s)\\A---\\n.*?\\n---\\n`, scope, "")',
-  '  body = text.re_replace(`(?s)<!--.*?-->`, body, "")',
-  '  body = text.re_replace(`\\]\\([^)]*\\)`, body, "]")',
-  '  body = text.re_replace(`https?://\\S+`, body, "")',
-  '  words := 0',
-  '  fenced := false',
-  '  for line in text.split(body, "\\n") {',
-  '    t := text.trim_space(line)',
-  '    if text.has_prefix(t, "```") || text.has_prefix(t, "~~~") {',
-  '      fenced = !fenced',
-  '    } else if !fenced {',
-  "      words += len(text.re_find(`[\\p{L}\\p{N}][\\p{L}\\p{N}'’-]*`, line, -1) || [])",
-  '    }',
-  '  }',
-  `  if words > ${minutes * 200} {`,
-  `    matches = append(matches, {begin: 0, end: 1, message: fmt.sprintf("Reading time is %.2f min, over the ${minutes}-minute budget.", words / 200.0)})`,
-  '  }',
-  '',
-].join('\n');
+// With `sections`, only the lines under those `## ` headings count (a track's ADRs).
+export const readingRule = (minutes: number, sections: string[] = []) => {
+  const only = sections.length > 0;
+  const what = only ? ` of ${sections.join(' and ')}` : '';
+  return [
+    'extends: script',
+    `message: "Reading time${what} over the ${minutes}-minute budget."`,
+    'level: warning',
+    'scope: raw',
+    'script: |',
+    '  text := import("text")',
+    '  fmt := import("fmt")',
+    '  matches := []',
+    '  body := text.re_replace(`(?s)\\A---\\n.*?\\n---\\n`, scope, "")',
+    '  body = text.re_replace(`(?s)<!--.*?-->`, body, "")',
+    '  body = text.re_replace(`\\]\\([^)]*\\)`, body, "]")',
+    '  body = text.re_replace(`https?://\\S+`, body, "")',
+    '  words := 0',
+    '  fenced := false',
+    ...(only ? [`  counted := [${sections.map((h) => `"## ${h}"`).join(', ')}]`, '  inside := false'] : []),
+    '  for line in text.split(body, "\\n") {',
+    '    t := text.trim_space(line)',
+    '    if text.has_prefix(t, "```") || text.has_prefix(t, "~~~") {',
+    '      fenced = !fenced',
+    ...(only ? [
+      '    } else if !fenced && text.has_prefix(t, "## ") {',
+      '      inside = false',
+      '      for h in counted { if t == h { inside = true } }',
+      '    } else if !fenced && inside {',
+    ] : ['    } else if !fenced {']),
+    "      words += len(text.re_find(`[\\p{L}\\p{N}][\\p{L}\\p{N}'’-]*`, line, -1) || [])",
+    '    }',
+    '  }',
+    `  if words > ${minutes * 200} {`,
+    `    matches = append(matches, {begin: 0, end: 1, message: fmt.sprintf("Reading time${what} is %.2f min, over the ${minutes}-minute budget.", words / 200.0)})`,
+    '  }',
+    '',
+  ].join('\n');
+};

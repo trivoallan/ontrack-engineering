@@ -2911,3 +2911,30 @@ test('ADR-0019: another scanner, GitLab, and no scanner ruled', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /vulnerabilities\.scanner is not set/);
 });
+
+// ADR-0028 writing.reading_time.track: a track's ADRs, Context and Decision only; empty takes `adr`.
+const trackPkg = { 'package.json': JSON.stringify({ name: 't', ontrack: { adr: 'adr', namespace: 't' } }) };
+const trackIni = `${READING_INI}\n[adr/*.md]\nReadingTime.Track = YES\n`;
+
+test('ADR-0028: track left out takes adr, outside a track says so', () => {
+  const r = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('3')), ...french() }, files: reading() }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /writing\.reading_time\.track is 3 \(from writing\.reading_time\.adr\), but package\.json names no ontrack\.adr folder/);
+});
+
+test('ADR-0028: track budget wired in a track repository', () => {
+  const files = { ...reading(), ...trackPkg, '.vale.ini': trackIni, '.vale/styles/ReadingTime/Track.yml': readingRule(3, ['Context', 'Decision']) };
+  const r = run(wired({ adrs: { ...writing('docs/glossary.md', `${budgets('3')}\n      track:`), ...french() }, files }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ReadingTime\/Track\.yml matches writing\.reading_time\.track: 3/);
+});
+
+test('ADR-0028: track rule and section missing, then track none', () => {
+  const missing = run(wired({ adrs: { ...writing('docs/glossary.md', `${budgets('3')}\n      track: 4`), ...french() }, files: { ...reading(), ...trackPkg } }), 'ADR-0028');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /ReadingTime\/Track\.yml is not tracked for writing\.reading_time\.track: 4; write it as:\nextends: script\nmessage: "Reading time of Context and Decision over the 4-minute budget\."/);
+  assert.match(missing.stderr, /no \[adr\/\*\.md\] section enabling the rule; add:\n\[adr\/\*\.md\]\nReadingTime\.Track = YES/);
+  const none = run(wired({ adrs: { ...writing('docs/glossary.md', `${budgets('3')}\n      track: none`), ...french() }, files: { ...reading(), ...trackPkg } }), 'ADR-0028');
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /writing\.reading_time\.track is none, nothing to check/);
+});
