@@ -2814,3 +2814,43 @@ test('ADR-0028: glossary not tracked', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /writing\.glossary is docs\/glossary\.md, but no tracked file matches docs\/glossary\.md/);
 });
+
+// --- A GH_TOKEN that cannot see the repository: the checks that read forge settings name the token to pass.
+function blind(cwd: string, args: string[], stderr: string) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "${stderr}" >&2; exit 1\n`, { mode: 0o755 });
+  return runWith(cwd, args, { PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+}
+const unresolved = "gh: Could not resolve to a Repository with the name 'o/r'.";
+const tokenHint = (number: string) => new RegExp(`${number}: GH_TOKEN cannot read o/r\\. Give this step GH_TOKEN: \\$\\{\\{ github\\.token \\}\\}; a GitHub App token needs this repository in its installation\\.`);
+
+test('ADR-0009: a token that cannot see the repository is named', () => {
+  const r = blind(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009', '--branch', 'feat/x'], unresolved);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, tokenHint('ADR-0009'));
+  assert.doesNotMatch(r.stderr, /Could not resolve/);
+});
+
+test('ADR-0018: a token that cannot see the repository is named', () => {
+  const r = blind(automerged(), ['ADR-0018'], unresolved);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, tokenHint('ADR-0018'));
+});
+
+test('ADR-0022: a token that cannot see the repository is named', () => {
+  const r = blind(wired({ adrs: reviewAdr('peer', '1', '[]') }), ['ADR-0022'], 'gh: Not Found (HTTP 404)');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, tokenHint('ADR-0022'));
+});
+
+test('ruleset: a 404 on the rules, not the repository, keeps the API error', () => {
+  const dir = wired({ adrs: reviewAdr('peer', '1', '[]') });
+  const bin = join(dir, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\ncase "$2" in */rules/branches/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1;; *) echo main;; esac\n', { mode: 0o755 });
+  const r = runWith(dir, ['ADR-0022'], { PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /gh api repos\/o\/r\/rules\/branches\/main failed: gh: Not Found \(HTTP 404\)/);
+  assert.doesNotMatch(r.stderr, /GH_TOKEN cannot read/);
+});
