@@ -1519,9 +1519,9 @@ say so.
 ### Requirement: ADR-0028 reading-time check
 `ontrack-engineering-check ADR-0028` SHALL read `writing.reading_time`.
 It SHALL report every fault in one run, as the glossary part of the
-check already does. For `adr`, `change` and `docs`, when the value is a number N:
-- it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `script` rule, level `warning`, `scope: raw`, that counts the words of the file outside its frontmatter, fenced code, HTML comments and link targets, table cells included, and warns past N × 200 words with a message that gives the reading time and the budget;
-- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/{proposal,design,tasks}.md]` for `change`, `[<docs.root>/**/*.{md,mdx}]` for `docs`, or `[<docs.root>/**/*.md]` when the documentation root tracks no `.mdx` file;
+check already does. For `adr`, `change`, `docs` and `track`, when the value is a number N:
+- it SHALL fail when `.vale/styles/ReadingTime/<Type>.yml` (`Adr.yml`, `Change.yml`, `Docs.yml`, `Track.yml`) is not tracked, or differs from the rule the package writes for N: a Vale `script` rule, level `warning`, `scope: raw`, that counts the words of the file outside its frontmatter, fenced code, HTML comments and link targets, table cells included, and warns past N × 200 words with a message that gives the reading time and the budget; for `track`, the same rule counts only the lines under `## Context` and `## Decision`, up to the next `## ` heading, and its message names them;
+- it SHALL fail when `.vale.ini` has no section for the files the budget covers that enables that rule: `[docs/adr/local/*.md]` for `adr`, `[openspec/changes/*/{proposal,design,tasks}.md]` for `change`, `[<docs.root>/**/*.{md,mdx}]` for `docs`, or `[<docs.root>/**/*.md]` when the documentation root tracks no `.mdx` file, `[<ontrack.adr>/*.md]` for `track`;
 - for `docs`, when `docs/adr/` lies under the documentation root, it SHALL fail when `.vale.ini` has no `[docs/adr/*/*.md]` section setting `ReadingTime.Docs = NO`, which keeps the ADRs out of the documentation budget;
 - for `change`, it SHALL fail when `.vale.ini` has no `[openspec/changes/archive/**/*.md]` section setting `ReadingTime.Change = NO`: Vale's `*` crosses folders, so the archive matches the `change` section;
 - it SHALL fail when `.vale.ini` sets `MinAlertLevel` above `warning`, which would hide the rule;
@@ -1532,9 +1532,12 @@ With `none`, it SHALL say that the budget has nothing to check. For
 SHALL say that `change` has no files to check, and not fail. For
 `docs`, when ADR-0008 rules no `docs.root`, it SHALL say that `docs` has
 no files to check, and not fail. For
-`pull_request`, it SHALL say that pull request bodies are not checked.
+`pull_request`, it SHALL say that pull request bodies are not checked. For
+`track`, when `package.json` names no `ontrack.adr` folder, it SHALL say
+that `track` has no files to check, and not fail. A `track` key that is
+absent or empty SHALL take the value of `adr`, and the check SHALL say so.
 
-An empty `writing.reading_time` key, or a value that is neither a positive
+An empty `writing.reading_time` key other than `track`, or a value that is neither a positive
 integer nor `none`, SHALL fail and name the key. When `writing.glossary` is
 `none` and a budget is a number, the check SHALL still verify that budget.
 The check SHALL NOT run Vale, and MUST NOT create, modify or delete any
@@ -1595,6 +1598,18 @@ file.
 #### Scenario: Tables counted
 - **WHEN** Vale runs the rule the package writes for 2 on a page whose only content is a table of 600 words
 - **THEN** it warns `Reading time is 3.02 min, over the 2-minute budget.` or the time the page's words give
+
+#### Scenario: Track takes the adr budget
+- **WHEN** ADR-0028 rules `adr: 3` and leaves `track` empty, and `package.json` holds `"ontrack": { "adr": "adr" }`
+- **THEN** the check expects `.vale/styles/ReadingTime/Track.yml` as the package writes it for 3 and an `[adr/*.md]` section enabling `ReadingTime.Track`
+
+#### Scenario: Not a track
+- **WHEN** ADR-0028 rules `adr: 3` and `package.json` names no `ontrack.adr` folder
+- **THEN** the check says that `track` has no files to check, and does not fail on it
+
+#### Scenario: Only the sections read to rule
+- **WHEN** Vale runs the `track` rule for 2 on an ADR whose Context and Decision hold 300 words and whose Consequences hold 900
+- **THEN** it does not warn
 
 ### Requirement: Forge settings unreadable for want of a token
 When a check reads GitHub settings in GitHub Actions (ADR-0009 merge

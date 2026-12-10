@@ -123,3 +123,12 @@ test('reading rule: a script rule on the raw file, warning past N × 200 words',
   assert.match(rule, /if words > 600 \{/);
   assert.match(rule, /over the 3-minute budget\.", words \/ 200\.0\)/);
 });
+
+// ADR-0028 revision 4: a track's ADRs count only the sections read to rule.
+test('reading rule: with sections, only the lines under those headings count', () => {
+  const rule = readingRule(2, ['Context', 'Decision']);
+  assert.match(rule, /message: "Reading time of Context and Decision over the 2-minute budget\."/);
+  assert.match(rule, /counted := \["## Context", "## Decision"\]/);
+  assert.match(rule, /\} else if !fenced && inside \{/);
+  assert.doesNotMatch(readingRule(2), /inside/);
+});

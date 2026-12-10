@@ -3,7 +3,7 @@ adr: ADR-0028
 slug: writing
 title: Writing
 status: proposed
-revision: 3
+revision: 4
 date:
 authors: []
 supersedes: []
@@ -21,6 +21,7 @@ traits:
       change:
       docs:
       pull_request:
+      track:
 ---
 
 # Writing
@@ -87,6 +88,7 @@ the repository keeps one glossary.
 | `writing.reading_time.change` | `2` | each `proposal.md`, `design.md` and `tasks.md` of a change in progress (`openspec/changes/`). Spec deltas follow the behaviour they describe, and the archive is frozen |
 | `writing.reading_time.docs` | `2` | each page under the documentation root ([ADR-0008](ADR-0008-documentation.md) `docs.root`), except the ADRs under `docs/adr/`. A how-to or explanation page that runs past two minutes holds two pages |
 | `writing.reading_time.pull_request` | `1` | a pull request body. No file holds it, so only the instruction carries it |
+| `writing.reading_time.track` | empty: the value of `adr` | in a repository that publishes a track, each of the track's ADRs, counting only `## Context` and `## Decision`: the part an importing team reads to rule. The rest is read once, as an archive |
 
 **Reading time.** A minute is 200 words, a rate for a reader who reads
 English as a second language. Fenced code does not count; tables do. A
@@ -214,9 +216,13 @@ Consequences heading, which stays. To rule, follow the steps in
 
    [docs/adr/*/*.md]
    ReadingTime.Docs = NO
+
+   # In a repository that publishes a track, its ADR folder (ontrack.adr).
+   [adr/*.md]
+   ReadingTime.Track = YES
    ```
 
-   Commit `.vale/styles/ReadingTime/Adr.yml`, `Change.yml` and `Docs.yml` for the
+   Commit `.vale/styles/ReadingTime/Adr.yml`, `Change.yml`, `Docs.yml` and `Track.yml` for the
    budgets you rule as a number: `ontrack check` prints their content when
    they are missing or out of date. Each is a Vale `script` rule that reads
    the raw file, so table cells count: a `metric` rule never sees them.
@@ -260,12 +266,14 @@ it fails when:
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
   for `vale` in `.gitlab-ci.yml`.
 
-With `writing.reading_time`, for `adr`, `change` and `docs` ruled as a number, it
+With `writing.reading_time`, for `adr`, `change`, `docs` and `track` ruled as a number, it
 fails when the rule under `.vale/styles/ReadingTime/` is missing or does not
 match the budget, when `.vale.ini` has no section enabling it, or when
 `MinAlertLevel` is above `warning`, and prints what to write. `change` has
 no files to check unless ADR-0016 rules `changes.framework: openspec`, and
-`docs` none unless ADR-0008 rules a `docs.root`.
+`docs` none unless ADR-0008 rules a `docs.root`, and `track` none unless
+`package.json` names the track's ADR folder in `ontrack.adr`. `track` left
+empty takes the value of `adr`.
 
 It does not run Vale on your prose, CI does. `writing.loanwords` is not
 checked.
@@ -345,10 +353,10 @@ need.
 | --- | --- | --- |
 | `writing.glossary` | where the glossary lives | a relative path, or `none` |
 | `writing.loanwords` | what an agent does with an English term the glossary lacks | `keep` or `translate` |
-| `writing.reading_time` | a reading budget in minutes, under `adr`, `change`, `docs` and `pull_request` | a positive whole number, or `none` |
+| `writing.reading_time` | a reading budget in minutes, under `adr`, `change`, `docs`, `pull_request` and `track` | a positive whole number, or `none`; `track` may be empty, which means the value of `adr` |
 
 **`rejected` means the repository keeps no glossary** and no reading
-budget, and lets agents pick their words. Every key is required: an empty key is not a value. The value
+budget, and lets agents pick their words. Every key is required: an empty key is not a value, except `reading_time.track`, which takes the value of `adr`. The value
 is written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
 
@@ -357,3 +365,4 @@ a repository that already ruled must rule on again.
 
 - Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `docs`, `pull_request`; recommended 2, 2, 2 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.
 - Revision 3: the reading-time rule is a Vale `script` rule that counts the words of tables, as this ADR says it should; the `metric` rule of revision 2 counted none. The keys are unchanged: nothing to rule on again; replace `.vale/styles/ReadingTime/*.yml` with what the check prints. Pages heavy with tables may now warn.
+- Revision 4: a new key, `writing.reading_time.track`, for a repository that publishes a track: each of its ADRs, counting only `## Context` and `## Decision`. Empty, it takes the value of `adr`. Nothing to rule on again; in a track repository, commit the `Track.yml` rule and the `.vale.ini` section `ontrack check` prints, or rule `track: none`.

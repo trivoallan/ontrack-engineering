@@ -1575,6 +1575,19 @@ const BUDGETS = [
   { key: 'change', rule: 'Change', section: 'openspec/changes/*/{proposal,design,tasks}.md', off: 'openspec/changes/archive/**/*.md', out: 'the archive' },
 ] as const;
 
+// A track's ADRs: only the part read to rule counts. The rest is read once, as an archive.
+const TRACK_SECTIONS = ['Context', 'Decision'];
+
+// The folder of a track's ADRs, from package.json `ontrack.adr`; '' when the repository publishes none.
+function trackDir(root: string): string {
+  try {
+    const dir = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))?.ontrack?.adr;
+    return typeof dir === 'string' ? dir.replace(/^\.\//, '').replace(/\/+$/, '') : '';
+  } catch {
+    return ''; // no package.json, or not JSON: no track to measure
+  }
+}
+
 // The lines of each `[section]` of a .vale.ini, by its header.
 function iniSections(text: string): Map<string, string[]> {
   const sections = new Map<string, string[]>([['', []]]);
@@ -1590,11 +1603,17 @@ function iniSections(text: string): Map<string, string[]> {
 function readingTime(root: string, file: string): boolean {
   const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
   const faults: string[] = [];
-  const numbers: { key: string; rule: string; section: string; also?: string; minutes: number; off?: string; out?: string }[] = [];
-  for (const key of ['adr', 'change', 'docs', 'pull_request']) {
-    const v = traits[`reading_time.${key}`];
+  const numbers: { key: string; rule: string; section: string; also?: string; minutes: number; sections?: string[]; off?: string; out?: string }[] = [];
+  for (const key of ['adr', 'change', 'docs', 'pull_request', 'track']) {
+    // `track` may be left out or empty: it then takes the value of `adr`, as
+    // ADR-0002's language overrides take `default`.
+    const own = traits[`reading_time.${key}`];
+    const v = key === 'track' && (own === undefined || own === '') ? traits['reading_time.adr'] : own;
     const name = `writing.reading_time.${key}`;
-    if (v === undefined || v === '') { faults.push(`${name} is not set in ${file}; the ADR is not ruled`); continue; }
+    if (v === undefined || v === '') {
+      if (key !== 'track') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
+      continue;
+    }
     if (v === 'none') { console.log(`ADR-0028: ${name} is none, nothing to check`); continue; }
     if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
     if (key === 'pull_request') { console.log(`ADR-0028: ${name} is ${v}; pull request bodies are not checked`); continue; }
@@ -1606,6 +1625,14 @@ function readingTime(root: string, file: string): boolean {
       // Vale reads MDX natively; the .md-only section is enough while the root tracks no .mdx page.
       const mdx = tracked(root).some((f) => f.startsWith(`${dir}/`) && f.endsWith('.mdx'));
       numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.{md,mdx}`, also: mdx ? undefined : `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined, out: 'the ADRs' });
+      continue;
+    }
+    if (key === 'track') {
+      // A repository that publishes a track names its ADR folder in package.json (`ontrack.adr`).
+      const dir = trackDir(root);
+      const from = own === undefined || own === '' ? ' (from writing.reading_time.adr)' : '';
+      if (!dir) { console.log(`ADR-0028: ${name} is ${v}${from}, but package.json names no ontrack.adr folder, so track has no files to check`); continue; }
+      numbers.push({ key, rule: 'Track', section: `${dir}/*.md`, minutes: Number(v), sections: TRACK_SECTIONS });
       continue;
     }
     const budget = BUDGETS.find((b) => b.key === key)!;
@@ -1622,7 +1649,7 @@ function readingTime(root: string, file: string): boolean {
     if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the reading-time warnings: set MinAlertLevel = warning');
     for (const b of numbers) {
       const path = `.vale/styles/ReadingTime/${b.rule}.yml`;
-      const want = readingRule(b.minutes);
+      const want = readingRule(b.minutes, b.sections);
       if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
         faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.reading_time.${b.key}: ${b.minutes}; write it as:\n${want}`);
       } else console.log(`ADR-0028: ${path} matches writing.reading_time.${b.key}: ${b.minutes}`);
