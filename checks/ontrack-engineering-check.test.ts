@@ -2707,7 +2707,7 @@ test('ADR-0028: several faults in one run', () => {
   assert.match(r.stderr, /\.vale\.ini is not tracked/);
 });
 
-// ADR-0028 writing.reading_time: the metric rules, their .vale.ini sections, warnings shown.
+// ADR-0028 writing.reading_time: the script rules, their .vale.ini sections, warnings shown.
 const READING_INI = `${INI().replace('MinAlertLevel = error', 'MinAlertLevel = warning')}\n[docs/adr/local/*.md]\nReadingTime.Adr = YES\n`;
 const reading = (minutes = 3): Record<string, string> =>
   ({ ...vale(), '.vale.ini': READING_INI, '.vale/styles/ReadingTime/Adr.yml': readingRule(minutes) });
@@ -2723,10 +2723,10 @@ test('ADR-0028: reading rule missing, then out of date', () => {
   const { '.vale/styles/ReadingTime/Adr.yml': _, ...files } = reading();
   const missing = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('3')), ...french() }, files }), 'ADR-0028');
   assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /ReadingTime\/Adr\.yml is not tracked for writing\.reading_time\.adr: 3; write it as:\nextends: metric/);
+  assert.match(missing.stderr, /ReadingTime\/Adr\.yml is not tracked for writing\.reading_time\.adr: 3; write it as:\nextends: script/);
   const stale = run(wired({ adrs: { ...writing('docs/glossary.md', budgets('4')), ...french() }, files: reading(3) }), 'ADR-0028');
   assert.notEqual(stale.status, 0);
-  assert.match(stale.stderr, /does not match writing\.reading_time\.adr: 4[\s\S]*condition: "> 4"/);
+  assert.match(stale.stderr, /does not match writing\.reading_time\.adr: 4[\s\S]*if words > 800 \{/);
 });
 
 test('ADR-0028: reading warnings hidden, or no section', () => {

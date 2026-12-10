@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseGlossary, renderFiles } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const generator = join(here, 'ontrack-engineering-glossary.ts');
@@ -114,4 +114,12 @@ test('generator: usage and missing file', () => {
   const r = gen(dir(), 'nope.md');
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /cannot read nope\.md/);
+});
+
+// ADR-0028 revision 3: a script rule on the raw file, so table cells count (#258).
+test('reading rule: a script rule on the raw file, warning past N × 200 words', () => {
+  const rule = readingRule(3);
+  assert.match(rule, /^extends: script\nmessage: "Reading time over the 3-minute budget\."\nlevel: warning\nscope: raw\nscript: \|\n/);
+  assert.match(rule, /if words > 600 \{/);
+  assert.match(rule, /over the 3-minute budget\.", words \/ 200\.0\)/);
 });
