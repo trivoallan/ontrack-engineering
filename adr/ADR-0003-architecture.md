@@ -20,12 +20,12 @@ Proposed
 
 ## Context
 
-While this key is empty, an agent adding a module to this repository
-invents a structure, and invents a different one each time, because it
-infers from whichever file it has open. Once the value is written, it knows
+While this key is empty, an agent adding a module to this repository invents
+a structure. It invents a different one each time, because it infers from
+whichever file it has open. Once the value is written, it knows
 where code goes and what may depend on what.
 
-The convention comes early because it is expensive to undo: a directory
+The convention comes early because it is expensive to undo. A directory
 layout and dependency boundaries change one module at a time, long after
 anyone stopped thinking about them.
 
@@ -38,18 +38,18 @@ Where the architecture is *documented* is a separate convention, proposed by
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `architecture.pattern` | `hexagonal` | **it suits agentic work**: the domain depends on no I/O, so an agent writes and tests it without a running environment, and changes an adapter without touching the domain |
+| `architecture.pattern` | `hexagonal` | **it suits agentic work**: the domain depends on no I/O. An agent writes and tests it without a running environment, and changes an adapter without touching the domain |
 
 The reason deserves unpacking, because it is not the usual one. A hexagonal
-pattern bounds what an agent has to hold in mind to change a rule: the
-domain alone, with no database, no network, no framework. It is also what
-makes a change checkable without standing up an environment, so an agent
-knows whether it broke something instead of assuming it did not.
+pattern bounds what an agent has to hold in mind to change a rule. That is
+the domain alone: no database, no network, no framework. It also makes a
+change checkable without standing up an environment. An agent then knows
+whether it broke something, instead of assuming it did not.
 
 **This recommendation does not bind your repository.** It holds for an
 application service of moderate size. Under about 500 lines, or for a
-repository that is not a service, `monolithic` is often the honest value;
-and if the convention has no object here, rule `rejected`.
+repository that is not a service, `monolithic` is often the honest value. If
+the convention has no object here, rule `rejected`.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
@@ -70,9 +70,9 @@ Consequences heading, which stays. To rule, follow the steps in
 
 ### Neutral
 
-- The pattern names the structure; the directory layout, package names and
-  dependency rules are still decided in this repository and described in
-  this ADR's body or in the architecture document.
+- The pattern names the structure. The directory layout, package names and
+  dependency rules are still decided in this repository. This ADR's body or
+  the architecture document describes them.
 
 ## Alternatives Considered
 

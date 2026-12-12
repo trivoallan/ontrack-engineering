@@ -24,8 +24,8 @@ Proposed
 ## Context
 
 While these keys are empty, an agent starting a piece of work does not know
-**how to name its branch**, whether it may **push to the default branch**,
-or whether its eight commits will land **as eight or as one**. All three
+**how to name its branch**. Nor whether it may **push to the default
+branch**, or whether its eight commits will land **as eight or as one**. All three
 get guessed, badly, and differently each time. Once the three values are
 written, it has nothing left to guess.
 
@@ -65,35 +65,34 @@ Consequences heading, which stays. To rule, follow the steps in
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root, and it reads the keys you ruled:
 
-- it checks the name of the branch being worked on: `--branch <name>` if
-  you append it to the line, else `GITHUB_HEAD_REF` (set on a pull request
-  in GitHub Actions, whose checkout has no branch), else GitLab CI's
-  `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, then `CI_COMMIT_BRANCH`, else the
-  current branch.
+- it checks the name of the branch being worked on. It takes the first it
+  finds: `--branch <name>` appended to the line, `GITHUB_HEAD_REF`, GitLab
+  CI's `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, `CI_COMMIT_BRANCH`, else the
+  current branch. `GITHUB_HEAD_REF` is set on a pull request in GitHub
+  Actions, whose checkout has no branch.
   The name must be `<prefix>/<description-in-kebab-case>` with a prefix from
   `branching.prefixes`;
 - on the default branch, or a checkout with no branch name, it has no
   name to check;
-- on a branch opened by the release tool ruled in ADR-0012
-  (`release-please--`, `releaser-pleaser--`) or the updater ruled in
-  ADR-0018 (`dependabot/`, `renovate/`), whose name is the tool's, it
-  does not check the name either. A branch that no ruling names
+- it does not check the name either on a branch named by a tool. That is the
+  release tool ruled in ADR-0012 (`release-please--`, `releaser-pleaser--`),
+  or the updater ruled in ADR-0018 (`dependabot/`, `renovate/`). A branch that no ruling names
   must follow the prefixes. Rule ADR-0012 and ADR-0018 with (or before) this
   ADR, or your bots' pull requests fail this check;
 - in GitHub Actions, it also reads the repository's settings, which change
-  in the forge's interface with no pull request: the merge method that
-  `branching.merge` names is the only one allowed, and with `github-flow`
-  a merged branch is deleted. Give the step the job's token
+  in the forge's interface with no pull request. The merge method that
+  `branching.merge` names is the only one allowed. With `github-flow`, a
+  merged branch is deleted. Give the step the job's token
   (`GH_TOKEN: ${{ github.token }}`); read access is enough, on every plan.
   Outside GitHub Actions, the settings are not read;
 - on GitLab (ADR-0011 `forge.vendor: gitlab`), it reads the project's
-  settings in GitLab CI, through the API with `curl`: `squash` wants
-  `squash_option: always` (`merge_method` is free, so a merge commit may
-  follow the squash), `merge-commit` wants `never` with `merge_method: merge`,
-  `rebase` wants `never` with `ff`; with `github-flow`, merged branches are
-  deleted. The job token cannot read these settings: give the job a
-  `GITLAB_TOKEN` variable, masked and protected, holding a project access
-  token with `read_api`; if the check says the API did not return the
+  settings in GitLab CI, through the API with `curl`. `squash` wants
+  `squash_option: always`; `merge_method` is free, so a merge commit may
+  follow the squash. `merge-commit` wants `never` with `merge_method:
+  merge`. `rebase` wants `never` with `ff`. With `github-flow`, merged
+  branches are deleted. The job token cannot read these settings. Give the
+  job a `GITLAB_TOKEN` variable, masked and protected, holding a project
+  access token with `read_api`. If the check says the API did not return the
   settings, raise the token's role. Without it, or outside GitLab CI, the
   settings are not read.
 
@@ -172,4 +171,4 @@ ADR-0001 for the check command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: in CI, the check reads the forge's merge settings: on GitHub, only the method of `branching.merge` allowed; on GitLab, `squash_option` and `merge_method` as `branching.merge` maps them; with `github-flow`, merged branches deleted. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0009 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the settings read. Align the settings if the check fails.
+- Revision 2: in CI, the check reads the forge's merge settings. On GitHub, only the method of `branching.merge` is allowed. On GitLab, `squash_option` and `merge_method` follow `branching.merge`. With `github-flow`, merged branches are deleted. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0009 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the settings read. Align the settings if the check fails.

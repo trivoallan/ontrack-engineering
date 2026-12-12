@@ -28,7 +28,7 @@ an agent loads when the task calls for them. Several ontrack-engineering ADRs na
 the skills that fit them in a `Suggested skills` line in their References.
 
 Skills are also a way in for content nobody reviewed. A skill fetched from
-the network on each run can change between two sessions; a skill committed
+the network on each run can change between two sessions. A skill committed
 to the repository can pre-approve tools through its `allowed-tools` field.
 What reaches the repository, from where, and pinned how, is the question.
 
@@ -36,8 +36,8 @@ ontrack-engineering targets **Claude Code** first, and covers **opencode** and
 **GitHub Copilot CLI** too: one repository can be worked on with several,
 by different contributors.
 While this key is empty, an agent does not know which hosts' project
-settings the repository expects, and installs skills however the last
-guide it read suggested. All three read `AGENTS.md`, where ontrack writes
+settings the repository expects. It installs skills however the last guide
+it read suggested. All three read `AGENTS.md`, where ontrack writes
 the rules this repository accepted; opencode does not read `CLAUDE.md`.
 
 ## Decision
@@ -68,23 +68,25 @@ host reads them, and a trait copying them would drift.
    `extraKnownMarketplaces` and turns each plugin on through
    `enabledPlugins`.
 2. **Pin every entry to a commit.** Each entry's `source` carries a `sha`,
-   the full 40-character commit of the plugin's own repository: `github`
-   with `repo`, `url` with a git URL, or `git-subdir` with `url` and `path`
-   for a plugin inside a larger repository. A third-party marketplace is
-   never used directly, because its entries may not be pinned: pinning that
-   marketplace's `ref` does not stop an unpinned entry from following its
-   repository's head. Updating a plugin means changing a `sha` in a pull
+   the full 40-character commit of the plugin's own repository. The source
+   is `github` with `repo`, or `url` with a git URL. For a plugin inside a
+   larger repository, it is `git-subdir` with `url` and `path`. A
+   third-party marketplace is never used directly, because its entries may
+   not be pinned. Pinning that marketplace's `ref` does not stop an unpinned
+   entry from following its repository's head. Updating a plugin means changing a `sha` in a pull
    request.
 3. **Vendor as a last resort.** A skill that no marketplace publishes is
    copied into `.claude/skills/<name>/`, fetched at a tag, checked against a
    hash, and committed. The pull request that adds it is reviewed like code,
    `allowed-tools` included. opencode reads `.claude/skills/` too, so a
    repository with both hosts keeps one copy.
-4. **Forbidden:** an entry with no `sha`, a third-party marketplace enabled
-   directly, a skill
-   declared through a `package.json` key (it would reach every repository
-   that installs the package), and a skill run through `npx -y` (it resolves
-   a different version on every run).
+4. **Forbidden:**
+   - an entry with no `sha`;
+   - a third-party marketplace enabled directly;
+   - a skill declared through a `package.json` key: it would reach every
+     repository that installs the package;
+   - a skill run through `npx -y`: it resolves a different version on every
+     run.
 5. **Skills an OpenSpec schema lists** are installed only on explicit
    request in the session, as [ADR-0016](ADR-0016-changes.md) rule 3 says.
 
@@ -97,10 +99,10 @@ claude plugin install <plugin>@<marketplace> --scope project
 ```
 
 Until then, `/plugin` reports the plugin as enabled in project settings but
-not installed. If a contributor already has the same plugin from its
-upstream marketplace, they turn that copy off in their untracked
-`.claude/settings.local.json` (`"<plugin>@<upstream>": false`), since two
-enabled plugins with one name conflict. The `marketplace/` path is resolved
+not installed. Two enabled plugins with one name conflict. A contributor who
+already has the same plugin from its upstream marketplace turns that copy
+off. They do it in their untracked `.claude/settings.local.json`
+(`"<plugin>@<upstream>": false`). The `marketplace/` path is resolved
 against the repository's main checkout, so every worktree shares it.
 Neither the marketplace nor vendored skills load in cloud sessions.
 
@@ -140,9 +142,9 @@ install step.
 
 **What ontrack-engineering fixes when the list holds `copilot`.** `copilot` means
 GitHub Copilot CLI. Copilot CLI reads `extraKnownMarketplaces`,
-`enabledPlugins` and `hooks` from `.claude/settings.json`, the marketplace
-it points at, and `.claude/skills/`, so the repository keeps the Claude Code
-files above, and their rules 1 to 5 apply as they are.
+`enabledPlugins` and `hooks` from `.claude/settings.json`. It reads the
+marketplace it points at, and `.claude/skills/`. So the repository keeps the
+Claude Code files above, and their rules 1 to 5 apply as they are.
 
 1. **Each contributor trusts the folder** in Copilot (Copilot lists trusted
    folders under `trustedFolders` in `~/.copilot/config.json`). Copilot CLI
@@ -229,8 +231,8 @@ in its place.
 ### Positive
 
 - Every contributor and every agent gets the same skills, at the same
-  commit, from a list kept in the repository, even when the upstream
-  marketplace pins nothing.
+  commit, from a list kept in the repository. That holds even when the
+  upstream marketplace pins nothing.
 - Updating a skill is a reviewed pull request that changes a SHA, never a
   silent change between two sessions.
 - A vendored skill is read in review before it can pre-approve a tool.
@@ -263,9 +265,9 @@ Recommended, for the reasons above.
 ### Upstream marketplaces, pinned by `ref`
 
 Less to maintain: declare each upstream marketplace with a commit SHA as
-its `ref`. But an upstream entry that points at another repository without
-a `sha` still follows that repository's head, and the consuming repository
-cannot fix someone else's marketplace file.
+its `ref`. But an upstream entry that points at another repository without a
+`sha` still follows that repository's head. The consuming repository cannot
+fix someone else's marketplace file.
 
 ### One ADR per agent host
 

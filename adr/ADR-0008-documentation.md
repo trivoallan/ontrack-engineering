@@ -25,12 +25,12 @@ Proposed
 ## Context
 
 While these keys are empty, an agent that has to write a page does not know
-**where to put it**, whether **it has to touch a navigation file**, or **what
-it may write in it**. It drops the file by guesswork, leaves a stale table
+**where to put it**. Nor whether **it has to touch a navigation file**, or
+**what it may write in it**. It drops the file by guesswork, leaves a stale table
 of contents behind, and may publish an internal URL in a page the world
-reads. Nor does it know **which version of the pages the site shows**: a
-site deployed from the default branch describes features no release has,
-and whoever installed the latest release copies an option that does not
+reads. Nor does it know **which version of the pages the site shows**. A
+site deployed from the default branch describes features no release has.
+Whoever installed the latest release then copies an option that does not
 exist yet. Once these four values are written, it knows.
 
 **This ADR governs the documentation written for whoever uses the
@@ -53,10 +53,10 @@ yours is the **tooling**, the **location** and the **audience**.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `docs.tool` | `starlight` | the fastest build measured (see References), navigation **generated from the directory tree** so adding a page touches no table of contents, built-in search, and LikeC4 views (ADR-0010) embedded through its Vite plugin with no generation step |
-| `docs.root` | `docs/` | an agent looking for where to put a page has nothing to guess, and sharing the directory with `docs/adr/` and `docs/architecture/` lets one site serve all three if you want it to; that is a convenience, not a constraint |
-| `docs.audience` | `public` | ontrack-engineering's repositories are public on GitHub, so their documentation is read by anyone whether or not that was intended; writing for that audience from the start is the honest default |
-| `docs.channels` | *by target*: `[release, main]` when ADR-0012's `delivery.target` is `package`, `[main]` when every merge reaches users | a package's users run a release, so the site's root must show that release, and the default branch stays readable under `next/` for whoever tests before the release; where every merge is deployed, the default branch *is* what users run |
+| `docs.tool` | `starlight` | the fastest build measured (see References). Navigation is **generated from the directory tree**, so adding a page touches no table of contents. Search is built in. LikeC4 views (ADR-0010) embed through its Vite plugin, with no generation step |
+| `docs.root` | `docs/` | an agent looking for where to put a page has nothing to guess. Sharing the directory with `docs/adr/` and `docs/architecture/` lets one site serve all three if you want it to. That is a convenience, not a constraint |
+| `docs.audience` | `public` | ontrack-engineering's repositories are public on GitHub, so anyone reads their documentation, intended or not. Writing for that audience from the start is the honest default |
+| `docs.channels` | *by target*: `[release, main]` when ADR-0012's `delivery.target` is `package`, `[main]` when every merge reaches users | a package's users run a release, so the site's root must show that release. The default branch stays readable under `next/` for whoever tests before the release. Where every merge is deployed, the default branch *is* what users run |
 
 **Starlight does not read `docs/` by default**: it expects
 `src/content/docs/`. Point its `docs` collection at `docs/` with Astro's
@@ -89,8 +89,8 @@ Each page then needs a `title:` in its frontmatter. Mermaid diagrams
 browser and adds nothing to the build.
 
 **`public` is the strict end of the scale, and that is the point.** A page
-read more widely than it was written for cannot be unpublished, while a
-page written for the public is never wrong for a smaller audience. For a
+read more widely than it was written for cannot be unpublished. A page
+written for the public is never wrong for a smaller audience. For a
 private repository, `team` or `single-user` is a legitimate value: it is
 taken, not suffered.
 
@@ -117,8 +117,8 @@ list:
 2. **Until a first release exists**, `main` is served at the root and
    `next/` does not exist.
 3. **One workflow deploys the site, and every run rebuilds every listed
-   channel.** GitHub Pages holds one site per repository and each deploy
-   replaces all of it: a workflow for tags and another for the default
+   channel.** GitHub Pages holds one site per repository, and each deploy
+   replaces all of it. A workflow for tags and another for the default
    branch would each erase the other's channel.
 4. **Each channel builds from its own checkout of its own commit.** A site
    often imports the code it documents, so the pages of one commit only
@@ -259,12 +259,13 @@ break every ruling. The list takes that value without breaking any.
 
 - Suggested skills: `write-for-humans` from `docs-hygiene@melodic-software`.
 - Build times measured on 2026-11-14, Apple M1 Pro, Node 22, three cold
-  builds each (outputs and caches removed), on 302 Markdown pages of which 30
-  hold a Mermaid diagram, plus one page with a LikeC4 view. Medians:
-  Docusaurus 3.10.2 default, 57.6 s (including 1.5 s of LikeC4 code
-  generation); Docusaurus 3.10.2 with `future.faster`, 10.4 s (including
-  1.6 s); Starlight 0.43.1 on Astro 7.4, 7.6 s (including the Pagefind
-  index). The development server was not measured.
+  builds each (outputs and caches removed). The site held 302 Markdown
+  pages, 30 of them with a Mermaid diagram, and one page with a LikeC4 view. The medians:
+  - Docusaurus 3.10.2 default: 57.6 s, of which 1.5 s of LikeC4 code generation.
+  - Docusaurus 3.10.2 with `future.faster`: 10.4 s, of which 1.6 s.
+  - Starlight 0.43.1 on Astro 7.4: 7.6 s, the Pagefind index included.
+
+  The development server was not measured.
 - [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [Diátaxis](https://diataxis.fr/) and the [Google developer documentation style guide](https://developers.google.com/style).
 
@@ -284,7 +285,7 @@ raw note belongs there. **Nothing checks it**: review does, which is why the
 value must be written rather than assumed.
 
 **Two of these keys are decided by looking at the repository**, not by
-reading this file: does a site already exist, and where do the pages live.
+reading this file. Does a site already exist? Where do the pages live?
 Only `docs.audience` is decided by reading.
 
 **`docs/adr/` does not move with `docs.root`.** It is where ontrack reads
@@ -307,4 +308,4 @@ ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: the ADR governs the user documentation only; the architecture document and the ADRs are ADR-0010's, and no path moves with `docs.root` any more. Keys and values are unchanged, but the scope of `docs.root` and `docs.audience` narrowed: check that your values still hold for the user documentation alone.
-- Revision 3: adds `docs.channels`, the versions of the pages the site publishes. A repository whose `docs.tool` is not `none` must rule on it, and its deploy workflow must run on the pushes the value names; with `docs.tool: none`, there is nothing to rule on.
+- Revision 3: adds `docs.channels`, the versions of the pages the site publishes. A repository whose `docs.tool` is not `none` must rule on it. Its deploy workflow must run on the pushes the value names. With `docs.tool: none`, there is nothing to rule on.

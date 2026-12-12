@@ -26,9 +26,9 @@ according to whatever seemed useful at the time. Once the value is written,
 it knows what it must reach before opening its pull request.
 
 ontrack-engineering already requires **test-driven development** and **three fixed
-bounds** on what "coverage" means. What is left to you is the **number**,
-because it depends on what this repository does and on what you are willing
-to defend in review.
+bounds** on what "coverage" means. What is left to you is the **number**. It
+depends on what this repository does, and on what you are willing to defend
+in review.
 
 ## Decision
 
@@ -110,8 +110,8 @@ repository runs.
 
 **An empty key is not a value**: this one is required, and `none` is a
 value where empty is not. **On this point the check does not protect
-you.** It can refuse a value outside a closed set, but here the value is a
-number or the word `none`, and no type covers both, so **an empty key
+you.** It can refuse a value outside a closed set. But here the value is a
+number or the word `none`, and no type covers both. So **an empty key
 passes**. Review catches it, and it is better to know that than to find out.
 The value is written in this file and nowhere else; whoever needs it links
 here. See ADR-0001 for the check command.

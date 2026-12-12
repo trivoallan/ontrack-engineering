@@ -25,9 +25,9 @@ framework, and picks a different one on the next repository. Once it is
 written, the agent sets up that framework without deliberating, and follows
 the rules below.
 
-**What this ADR does not decide:** the test runner and its command, which
-are read from the repository's own files, and the coverage threshold, which
-is [ADR-0007](ADR-0007-tests.md)'s. A repository with no user interface (a
+**What this ADR does not decide:** the test runner and its command, read
+from the repository's own files. Nor the coverage threshold, which is
+[ADR-0007](ADR-0007-tests.md)'s. A repository with no user interface (a
 service, a library, a command-line tool) rules this ADR `rejected`.
 
 ## Decision
@@ -36,7 +36,7 @@ service, a library, a command-line tool) rules this ADR `rejected`.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `frontend.framework` | `astro` | the same Vite toolchain as the documentation site ([ADR-0008](ADR-0008-documentation.md)), static HTML by default so a page ships no JavaScript it does not need, and islands in React, Vue or Svelte where a page needs interactivity |
+| `frontend.framework` | `astro` | the same Vite toolchain as the documentation site ([ADR-0008](ADR-0008-documentation.md)). Static HTML by default, so a page ships no JavaScript it does not need. Islands in React, Vue or Svelte where a page needs interactivity |
 
 **The value is the name the framework is installed under** (`astro`,
 `react`, `vue`, `svelte`, `@angular/core`…), with no version: the version
@@ -58,19 +58,19 @@ than `astro` says why in this ADR's body.
    `.mcp.json` that runs `npx -y <package>` resolves a different server on
    every run: delete it before the first commit, or pin it.
 5. **Style through design tokens.** No hard-coded colour, font weight or
-   spacing in components: they come from the design system's tokens or
+   spacing in components. They come from the design system's tokens or
    theme, so a change of theme is one change.
 6. **Self-host fonts.** A font loaded from a third-party host leaks visits,
-   needs a `font-src` entry in the Content Security Policy, and cannot be
-   pinned, since `@font-face` takes no integrity attribute. Fetch font and
+   and needs a `font-src` entry in the Content Security Policy. It cannot be
+   pinned either: `@font-face` takes no integrity attribute. Fetch font and
    icon files at a tag, never a branch, and check them against their
    published hashes.
 7. **Test end to end with Playwright.** Wait for the state you assert
    instead of reading it immediately, and check which element actually
    scrolls before scrolling.
-8. **Write down silent failures.** A setup step whose omission renders a
-   blank page with no error (an unregistered component, a missing theme
-   class) is listed in the repository's own documentation.
+8. **Write down silent failures.** Some setup steps render a blank page with
+   no error when omitted: an unregistered component, a missing theme class.
+   The repository's own documentation lists them.
 
 **Departing from a rule** is declared in your own ADR, with its reason.
 

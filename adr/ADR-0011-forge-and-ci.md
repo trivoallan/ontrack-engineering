@@ -68,10 +68,10 @@ governs it as a merge.
 update its own branch, then reports the new result. **With `none`:** a
 workflow runs on pushes to the default branch.
 
-**With `gitlab`**, measured on GitLab CE 19.6.2 on 2026-11-30: `blocking`
-is "Pipelines must succeed" on and "Skipped pipelines are considered
-successful" off; `up-to-date` is a fast-forward or semi-linear merge with
-automatic rebase off; `queue` and `zizmor` are not available; deploy
+**With `gitlab`**, measured on GitLab CE 19.6.2 on 2026-11-30. `blocking` is
+"Pipelines must succeed" on, and "Skipped pipelines are considered
+successful" off. `up-to-date` is a fast-forward or semi-linear merge, with
+automatic rebase off. `queue` and `zizmor` are not available. Deploy
 variables are protected.
 
 **Stages follow from other ADRs**; an agent adds no other. With `queue`,
@@ -88,10 +88,10 @@ variables are protected.
 | `deploy` | `deployment.manifests` is a relative path; one job per environment |
 | propose elsewhere | `deployment.manifests` is a URL |
 
-**Ask before writing, once.** None of the following follows from a trait:
-the names of the registry and cluster credentials, the namespace or the
-platform's service declaration, the apply tool (ontrack-engineering prescribes
-none), who reviews a change proposed elsewhere, and the service URL. **A
+**Ask before writing, once.** Nothing below follows from a trait. The
+names of the registry and cluster credentials. The namespace, or the
+platform's service declaration. The apply tool: ontrack-engineering
+prescribes none. Who reviews a change proposed elsewhere. The service URL. **A
 deploy job prints** the URL, the deployed commit and, on failure, the
 stage that failed and a link to its log.
 
@@ -127,7 +127,7 @@ runs it from your repository's root. It reads the keys you ruled:
 - `forge.gate`: with `blocking` or `informative`, at least one workflow in
   `.github/workflows/`. With `blocking`, **in GitHub Actions only**, it also
   reads the default branch's rules through `gh api`, as ADR-0022's check
-  does, and fails unless a ruleset requires at least one status check: that
+  does. It fails unless a ruleset requires at least one status check. That
   setting changes in the forge's interface, with no pull request. Give the
   step the job's token (`GH_TOKEN: ${{ github.token }}`); read access is
   enough. Outside GitHub Actions, it says it did not read the ruleset.
@@ -204,4 +204,4 @@ a repository that already ruled must rule on again.
 - Revision 4: `forge.review` moves to [ADR-0022](ADR-0022-review-and-merge.md) as `review.by`, with what it leaves beside each value of `forge.gate`. Rule on `review.by` there, then delete `forge.review` from this file: the check fails while it remains.
 - Revision 5: a new key, `forge.integration` (`queue`, `up-to-date` or `none`; recommended `queue` when an organization owns the repository, `up-to-date` otherwise), and what each value fixes. Rule on `forge.integration`; nothing else to rule on again.
 - Revision 6: a new key, `forge.vendor` (`github` or `gitlab`), and what each value of the other keys means on self-managed GitLab CE. An absent key reads as `github`: a repository on GitHub has nothing to rule on. A repository that ruled this ADR `rejected` because its forge is GitLab may rule it again, with `forge.vendor: gitlab`.
-- Revision 7: with `forge.gate: blocking`, the check reads the forge's setting: in GitHub Actions, that a ruleset requires at least one status check on the default branch; in GitLab CI with a `GITLAB_TOKEN`, that "Pipelines must succeed" is on. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0011 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the setting read. Turn the setting on if the check fails.
+- Revision 7: with `forge.gate: blocking`, the check reads the forge's setting. In GitHub Actions, a ruleset must require at least one status check on the default branch. In GitLab CI with a `GITLAB_TOKEN`, "Pipelines must succeed" must be on. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0011 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the setting read. Turn the setting on if the check fails.

@@ -36,9 +36,9 @@ Proposed
 ## Context
 
 While these keys are empty, an agent **picks its own words**. In a
-repository that writes in French it translates the terms the team says in
-English: a merge request becomes a « requête de fusion », a fork a
-« bifurcation », a webhook a « crochet Web ». These are the words of
+repository that writes in French, it translates the terms the team says in
+English. A merge request becomes a « requête de fusion », a fork a «
+bifurcation », a webhook a « crochet Web ». These are the words of
 GitLab's French interface, and agents reproduce them. The reader stops on
 each one, and some are ambiguous: GitLab translates both *commit* and
 *gate* as « validation ».
@@ -62,8 +62,8 @@ where a rule on style is not.
 **What ontrack-engineering fixes, whatever you rule:**
 
 1. **An agent writes the glossary's term, never a form from the `avoid`
-   column of the language it writes in**, in documentation, code comments,
-   commit messages and pull requests.
+   column of the language it writes in.** That holds in documentation, code
+   comments, commit messages and pull requests.
 2. **An agent that meets a term the glossary lacks may propose an entry**
    in a pull request. A person accepts it.
 3. **[Vale](https://vale.sh/) checks the glossary in CI, and blocks.** Its
@@ -74,15 +74,20 @@ where a rule on style is not.
    of steps, make a list. The reasoning stays in prose: a list of bullets
    loses the "because".
 
-**The glossary** is one Markdown table: one column per language the
-repository writes in, named as ADR-0002 names it (`english`, `french`);
-for each language that has forms to avoid, an `avoid <language>` column
-(`avoid french`) of comma-separated forms, each replaced by the row's value
-in that language; and an optional `definition` column. A term kept in
+**The glossary** is one Markdown table, with these columns:
+
+- one per language the repository writes in, named as ADR-0002 names it
+  (`english`, `french`);
+- for each language that has forms to avoid, an `avoid <language>` column
+  (`avoid french`). It holds comma-separated forms, each replaced by the
+  row's value in that language;
+- an optional `definition` column.
+
+A term kept in
 English holds the same value in every language column. A row may hold a
 phrase: a calque, avoided in one language, with its replacement. The
 glossary is a reference page: a definition says in one sentence what the
-term is, and why an entry was chosen goes in the pull request that adds it.
+term is. Why an entry was chosen goes in the pull request that adds it.
 
 **With arc42** ([ADR-0010](ADR-0010-architecture-documentation.md)),
 `12-glossary.md` holds a link to this glossary and no entry of its own:
@@ -110,10 +115,10 @@ belong moves to its layer.
 1. **`instructions:`**, copied into AGENTS.md and read in every session:
    the rules an agent breaks on any task. Three per ADR at most.
 2. **The ADR body:** the decision.
-3. **Everything else, outside the ADR:** what a check reads goes in the
-   check's output, how to do a task in a skill or a how-to page,
-   measurements in a page of the repository that measured them, and what
-   changed in the Revisions list.
+3. **Everything else, outside the ADR.** What a check reads goes in the
+   check's output. How to do a task goes in a skill or a how-to page.
+   Measurements go in a page of the repository that measured them. What
+   changed goes in the Revisions list.
 
 A rule is written once: when an instruction holds it, the body names it
 and does not repeat it. In this revision the reading-time rules only warn;
@@ -159,7 +164,7 @@ Vale matches each form literally, so an inflected form is one more form.
 
 For more entries, the [CNCF glossary](https://glossary.cncf.io/) and the
 [Kubernetes glossary](https://kubernetes.io/docs/reference/glossary/) exist
-in English and French: the English page gives the term, the French page's
+in English and French. The English page gives the term. The French page's
 title is a candidate for `avoid`.
 
 **French typography** is the only one the generator knows: guillemets « »
@@ -179,10 +184,10 @@ files=$(git diff --cached --name-only --diff-filter=ACM -- '*.md')
 ```
 
 `commit-msg` is the only place a commit message meets Vale. It drops git's
-comment lines and the Conventional Commits prefix (`fix(adr): `), whose
-colon French typography would flag, and uses the style of the commit
-language ADR-0002 rules, named in `.vale/commit.ini`
-(`StylesPath = styles`, then `[*]` and `BasedOnStyles = GlossaryFrench`):
+comment lines, and the Conventional Commits prefix (`fix(adr): `), whose
+colon French typography would flag. It uses the style of the commit language
+ADR-0002 rules. `.vale/commit.ini` names it (`StylesPath = styles`, then
+`[*]` and `BasedOnStyles = GlossaryFrench`):
 
 ```sh
 grep -v '^#' "$1" | sed -E '1s/^[a-z]+(\([^)]*\))?!?: //' | vale --config=.vale/commit.ini --ext=.md
@@ -276,27 +281,29 @@ Consequences heading, which stays. To rule, follow the steps in
 runs it from your repository's root. With `writing.glossary` set to a path,
 it fails when:
 
-- the glossary is not tracked, holds no table, has no language column, has
-  a plain `avoid` column or an `avoid <language>` column with no
-  `<language>` column, lists a form twice under one `avoid <language>`,
-  lists a form another row uses in that language, or lists forms on a row
-  whose cell in that language is empty;
+- the glossary is not tracked, holds no table, or has no language column;
+- the glossary has a plain `avoid` column, or an `avoid <language>` column
+  with no `<language>` column;
+- the glossary lists a form twice under one `avoid <language>`, or a form
+  another row uses in that language;
+- the glossary lists forms on a row whose cell in that language is empty;
 - a style the generator writes is not tracked or differs from what it
   writes, or a file under `.vale/styles/Glossary*/` is one it does not
   write;
-- `.vale.ini` is not tracked or does not name the style of the
-  documentation language ADR-0002 rules (`documentation`, else `default`),
-  or the glossary has no column for that language; without that ruling,
+- `.vale.ini` is not tracked, or does not name the style of the
+  documentation language ADR-0002 rules (`documentation`, else `default`);
+- the glossary has no column for that language. Without that ruling,
   `.vale.ini` must name one of the generated styles;
 - no workflow runs Vale so that it fails: the action with
   `fail_on_error: true`, or `vale` itself. On GitLab
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
   for `vale` in `.gitlab-ci.yml`.
 
-With `writing.reading_time`, for `adr`, `change`, `docs` and `track` ruled as a number, it
-fails when the rule under `.vale/styles/ReadingTime/` is missing or does not
-match the budget, when `.vale.ini` has no section enabling it, or when
-`MinAlertLevel` is above `warning`, and prints what to write. `change` has
+With `writing.reading_time`, for `adr`, `change`, `docs` and `track` ruled
+as a number, it fails in three cases. The rule under
+`.vale/styles/ReadingTime/` is missing or does not match the budget.
+`.vale.ini` has no section enabling it. Or `MinAlertLevel` is above
+`warning`. It prints what to write. `change` has
 no files to check unless ADR-0016 rules `changes.framework: openspec`, and
 `docs` none unless ADR-0008 rules a `docs.root`, and `track` none unless
 `package.json` names the track's ADR folder in `ontrack.adr`. `track` left
@@ -398,6 +405,6 @@ ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: a new key, `writing.reading_time` (`adr`, `change`, `docs`, `pull_request`; recommended 2, 2, 2 and 1 minutes), with a Vale rule that warns. Rule on `writing.reading_time`; nothing else to rule on again.
-- Revision 3: the reading-time rule is a Vale `script` rule that counts the words of tables, as this ADR says it should; the `metric` rule of revision 2 counted none. The keys are unchanged: nothing to rule on again; replace `.vale/styles/ReadingTime/*.yml` with what the check prints. Pages heavy with tables may now warn.
+- Revision 3: the reading-time rule is a Vale `script` rule that counts the words of tables, as this ADR says it should. The `metric` rule of revision 2 counted none. The keys are unchanged: nothing to rule on again; replace `.vale/styles/ReadingTime/*.yml` with what the check prints. Pages heavy with tables may now warn.
 - Revision 4: a new key, `writing.reading_time.track`, for a repository that publishes a track: each of its ADRs, counting only `## Context` and `## Decision`. Empty, it takes the value of `adr`. Nothing to rule on again; in a track repository, commit the `Track.yml` rule and the `.vale.ini` section `ontrack check` prints, or rule `track: none`.
 - Revision 5: a new key, `writing.sentence_length`, with one threshold per language. The recommended value is 25 words, in English and in French. A Vale `occurrence` rule warns past it. A fourth fixed rule: one idea per sentence, and a list for three or more parallel items. The two glossary instructions merge into one; their meaning is unchanged. Rule on `writing.sentence_length`. Until you do, the check skips it. Then commit the rule and the `.vale.ini` lines `ontrack check` prints.

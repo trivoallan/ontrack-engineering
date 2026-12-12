@@ -28,16 +28,16 @@ Proposed
 ## Context
 
 While these keys are empty, an agent writing in this repository does not
-know which language to name a function in, which language to comment in,
-or how to write a commit message. It guesses, and guesses differently each
+know three things. Which language to name a function in, which to comment
+in, and how to write a commit message. It guesses, and guesses differently each
 time. Once the values are written, it reads and applies them without asking
 you again.
 
 The convention exists because each medium has different readers.
-Documentation is read by the people who use and maintain the repository; a
-symbol by anyone who reads the code, including tools; a comment by whoever
-rereads a function in six months; a commit message by whoever walks the
-history in two years. "The same language everywhere" is a value, but it
+Each medium has its own readers. Documentation is read by the people who use
+and maintain the repository. A symbol is read by anyone who reads the code,
+tools included. A comment is read by whoever rereads a function in six
+months. A commit message is read by whoever walks the history in two years. "The same language everywhere" is a value, but it
 is one you choose, and `default` is where you say it.
 Which words to use within a language is
 [ADR-0028](ADR-0028-writing.md)'s.
@@ -91,16 +91,15 @@ Consequences heading, which stays. To rule, follow the steps in
 ### Everything in French
 
 Documentation, commits, symbols and comments in French. Natural for a
-French-speaking team writing for itself, but symbols in French read oddly
-next to every library and API, and the repository closes itself to
+French-speaking team writing for itself. But symbols in French read oddly
+next to every library and API. And the repository closes itself to
 non-French readers.
 
 ### French prose, English symbols
 
-`default: french`, `code: english`. A good fit
-for a French-speaking team; ontrack-engineering does not recommend it because its
-repositories are written for a wider audience, and two languages means one
-more rule to apply.
+`default: french`, `code: english`. A good fit for a French-speaking team.
+ontrack-engineering does not recommend it: its repositories are written for
+a wider audience, and two languages means one more rule to apply.
 
 ### Another split
 

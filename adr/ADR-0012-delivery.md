@@ -27,9 +27,9 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent finishing a change does not know
-whether merging puts it in front of users or only onto the default branch,
-nor what produces a version. Of all the conventions ontrack-engineering proposes, this is
+While these keys are empty, an agent finishing a change does not know what
+merging does. It may put the change in front of users, or only onto the
+default branch. Nor does the agent know what produces a version. Of all the conventions ontrack-engineering proposes, this is
 the one where a wrong guess reaches people outside the repository.
 
 **Releasing and deploying are two acts.** Releasing makes a named version
@@ -53,7 +53,7 @@ departure, declared in your own ADR.
 | --- | --- | --- |
 | `delivery.target` | *no recommendation* | it describes what this repository ships, which ontrack-engineering cannot know. It is the trait that changes most what an agent writes: an image job, platform configuration, a publish job, or nothing |
 | `delivery.environments` | staging on `merge`, production on `tag` | staging should mirror the default branch with no extra step; production runs a named version, so a rollback has a target. **The list itself is asked, never guessed** |
-| `delivery.release_tool` | `release-please` | ontrack-engineering assumes GitHub, and it is the most widely used tool there that turns Conventional Commits into a version, a changelog and a release pull request |
+| `delivery.release_tool` | `release-please` | ontrack-engineering assumes GitHub. There, it is the most widely used tool that turns Conventional Commits into a version, a changelog and a release pull request |
 | `delivery.release_notes` | `highlights` | a generated changelog lists commits, for whoever maintains the repository; it does not tell a consumer what the release brings or what they must do. A short text that heads the release does, and only a reader of the whole release can write it |
 | `delivery.registry` | *a form, not a value*: an address such as `ghcr.io/<owner>` | needed as soon as `delivery.target` is `container`; GitHub's registry needs no other account |
 | `deployment.manifests` | *a form, not a value*: a relative path or a URL | the form decides the pipeline (below), and only this repository knows where its manifests live |
@@ -101,11 +101,12 @@ only half the job (publishes without a changelog) still counts: say
 - **`changelog`:** the changelog `delivery.release_tool` generates, alone.
   Nothing is done when a release is made.
 - **`highlights`:** the changelog, plus a short text for readers that heads
-  the release's notes on the forge: what the release brings, what a
-  consumer must do, and, in a repository that ships ADRs, every ADR it
-  revises. With `release-please`, write it once the tag exists and prepend
-  it to the GitHub release (`gh release edit`): release-please rewrites its
-  release pull request at every merge, so text written there is lost. A
+  the release's notes on the forge. It says what the release brings and what
+  a consumer must do. In a repository that ships ADRs, it names every ADR
+  the release revises. With `release-please`, write it once the tag exists,
+  and prepend it to the GitHub release (`gh release edit`). release-please
+  rewrites its release pull request at every merge, so text written there is
+  lost. A
   release is not finished until its highlights are written.
 - **`none`:** there are no versions. It goes with
   `delivery.release_tool: none`.
@@ -172,9 +173,9 @@ so, and passes without reading anything for it.
 
 ### Neutral
 
-- When the repository does not deploy itself (`platform` with the
-  platform's own Git integration, or GitOps elsewhere), what happens after
-  the merge is outside this repository and is not checked here.
+- Some repositories do not deploy themselves: `platform` with the platform's
+  own Git integration, or GitOps elsewhere. There, what happens after the
+  merge is outside this repository, and is not checked here.
 
 ## Alternatives Considered
 
