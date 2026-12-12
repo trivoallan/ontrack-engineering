@@ -3,6 +3,10 @@
 
 When asked to review, rule on or supersede an ADR, run `npx ontrack review [adr]` and follow its output. When asked to record a new decision, run `npx ontrack decide` and follow its output. Before pushing, run `npx ontrack check` and fix what it reports.
 
+### Track freshness (local/ADR-0001-track-freshness)
+
+- When the freshness check fails, import the release it names in its own `chore:` pull request, then run `npx ontrack plan` and rule what it asks.
+
 ### Record architecture decisions (trivoallan/ADR-0001-record-architecture-decisions)
 
 ```yaml

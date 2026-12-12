@@ -63,6 +63,8 @@ run = [
   "node checks/ontrack-engineering-check.ts ADR-0024",
   "node checks/ontrack-engineering-check.ts ADR-0019",
   "node checks/ontrack-engineering-check.ts ADR-0016",
+  # docs/adr/local/ADR-0001: the imported release is fresh enough.
+  "node checks/track-freshness.ts",
 ]
 
 [tasks.check]
