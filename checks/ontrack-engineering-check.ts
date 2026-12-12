@@ -2280,6 +2280,95 @@ function taskRunner(root: string, file: string): number {
   return 0;
 }
 
+// --- ADR-0020: the cooldown's first-party exclusions, against the provenance the registry serves.
+
+const Admission = z.object({ approver: z.enum(['person', 'agent']), install_scripts: z.enum(['ignored', 'allowed']) });
+const SOURCE = /^https:\/\/github\.com\/[\w.-]+\/(?:[\w.-]+|\*)$/;
+const AUDIT: Row = { contains: { in: [...WORKFLOWS, '.gitlab-ci.yml'], any: ['npm audit signatures'] } };
+
+// The names `.npmrc` lifts the cooldown for: `min-release-age-exclude[]=<name>` lines,
+// or one `min-release-age-exclude=<name>`. Comments (`#`, `;`) and spaces around `=` ignored.
+function cooldownExcludes(root: string): string[] {
+  if (!tracked(root).includes('.npmrc')) return [];
+  return readFileSync(join(root, '.npmrc'), 'utf8').split(/\r?\n/).flatMap((line) => {
+    const m = line.replace(/^\s*[#;].*$/, '').match(/^\s*min-release-age-exclude(?:\[\])?\s*=\s*(.+?)\s*$/);
+    return m ? [scalar(m[1])] : [];
+  });
+}
+
+// Every registry package package-lock.json installs: its real name (an alias's `name`), its version.
+function lockInstalls(root: string): { name: string; version: string }[] {
+  const at = join(root, 'package-lock.json');
+  if (!existsSync(at)) throw new CheckError('ADR-0020: .npmrc excludes packages from the cooldown, but package-lock.json is missing');
+  let lock: { packages?: Record<string, { name?: string; version?: string; link?: boolean; resolved?: string }> };
+  try {
+    lock = JSON.parse(readFileSync(at, 'utf8'));
+  } catch {
+    throw new CheckError('ADR-0020: package-lock.json is not valid JSON');
+  }
+  return Object.entries(lock.packages ?? {}).flatMap(([path, entry]) => {
+    if (!path || entry.link || !entry.version) return [];
+    return [{ name: entry.name ?? path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length), version: entry.version }];
+  });
+}
+
+// The repository a version's SLSA provenance names, read from the registry's attestations
+// endpoint with curl (npm_config_registry, else npmjs.org). null: the version has no provenance.
+// The signatures are `npm audit signatures`' to verify; this reads what they sign.
+function attestedSource(name: string, version: string): string | null {
+  const registry = (process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/+$/, '');
+  const url = `${registry}/-/npm/v1/attestations/${name.replaceAll('/', '%2f')}@${version}`;
+  const r = spawnSync('curl', ['-sS', '--fail-with-body', url], { encoding: 'utf8' });
+  if (r.error) throw new CheckError('ADR-0020: curl is not installed, so the provenance of the excluded packages cannot be read');
+  if (r.status !== 0 && /\b404\b/.test(r.stderr)) return null;
+  if (r.status !== 0) throw new CheckError(`ADR-0020: ${url} could not be read: ${(r.stderr || r.stdout).trim()}`);
+  try {
+    const { attestations = [] } = JSON.parse(r.stdout) as { attestations?: { predicateType?: string; bundle?: { dsseEnvelope?: { payload?: string } } }[] };
+    for (const a of attestations) {
+      if (!a.predicateType?.startsWith('https://slsa.dev/provenance/')) continue;
+      const statement = JSON.parse(Buffer.from(a.bundle?.dsseEnvelope?.payload ?? '', 'base64').toString('utf8'));
+      const source = statement?.predicate?.buildDefinition?.externalParameters?.workflow?.repository;
+      if (typeof source === 'string') return source;
+    }
+  } catch {
+    throw new CheckError(`ADR-0020: ${url} did not return attestations that parse`);
+  }
+  return null;
+}
+
+function admission(root: string, file: string): number {
+  const text = readFileSync(file, 'utf8');
+  traitsOf(Admission, 'ADR-0020', 'admission', file, text);
+  const raw = readTraits(text, 'admission')?.first_party ?? '';
+  const excludes = cooldownExcludes(root);
+  if (!excludes.length) {
+    console.log(`ADR-0020: .npmrc excludes no package from the cooldown${raw === '' || (Array.isArray(raw) && !raw.length) ? '; admission.first_party is not ruled yet' : ''}`);
+    return 0;
+  }
+  if (raw === '' || (Array.isArray(raw) && !raw.length)) {
+    throw new CheckError(`ADR-0020: .npmrc excludes ${excludes.join(', ')} from the cooldown, but admission.first_party is not set in ${file}`);
+  }
+  const sources = raw === 'none' ? [] : Array.isArray(raw) ? raw : [raw];
+  const odd = sources.find((s) => !SOURCE.test(s));
+  if (odd) throw new CheckError(`ADR-0020: admission.first_party has an unknown value: ${odd}; give https://github.com/<owner>/<repo> or https://github.com/<owner>/*`);
+  let failed = false;
+  const fail = (msg: string) => { console.error(`ADR-0020: ${msg}`); failed = true; };
+  const audit = evaluate(AUDIT, tracked(root), root);
+  if (audit.fail) fail(`.npmrc excludes packages from the cooldown, but no workflow runs npm audit signatures to verify their attestations`);
+  const installs = lockInstalls(root);
+  for (const pattern of excludes) {
+    const hits = installs.filter((i) => wildcard(i.name, pattern));
+    if (!hits.length) console.log(`ADR-0020: ${pattern} is excluded from the cooldown, and package-lock.json installs no such package`);
+    for (const { name, version } of new Map(hits.map((h) => [`${h.name}@${h.version}`, h])).values()) {
+      const source = attestedSource(name, version);
+      if (source === null) fail(`${name}@${version} is excluded from the cooldown but has no provenance attestation`);
+      else if (!sources.some((s) => wildcard(source.replace(/\/+$/, ''), s))) fail(`${name}@${version} is excluded from the cooldown, but its provenance names ${source}, which admission.first_party does not list`);
+      else console.log(`ADR-0020: ${name}@${version} was built by ${source}`);
+    }
+  }
+  return failed ? 1 : 0;
+}
+
 const CHECKS: Record<string, Check> = {
   'ADR-0001': adrs,
   'ADR-0025': tools,
@@ -2298,6 +2387,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0015': secrets,
   'ADR-0016': changes,
   'ADR-0019': vulnerabilities,
+  'ADR-0020': admission,
   ...Object.fromEntries(Object.entries(WIRING).map(([n, entries]) => [n, wiring(n, entries)])),
   'ADR-0018': dependencies, // after WIRING, which also holds ADR-0018
   'ADR-0024': codeScanning, // after WIRING, which also holds ADR-0024

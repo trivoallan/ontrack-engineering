@@ -384,14 +384,20 @@ ADR-0019's `revision` SHALL NOT change for the reference to `review.by`.
 - **THEN** ADR-0019's Decision calls it a hardening note, which may be written in public
 
 ### Requirement: ADR-0020 asks who lets a new dependency in
-ADR-0020 SHALL ask `admission.approver` (`person`, `agent`), recommending
-`person`, and `admission.install_scripts` (`ignored`, `allowed`),
-recommending `ignored`. Its Decision SHALL fix, whatever the repository
+ADR-0020 SHALL be at revision 2 and ask `admission.approver` (`person`,
+`agent`), recommending `person`, `admission.install_scripts` (`ignored`,
+`allowed`), recommending `ignored`, and `admission.first_party` (a list of
+`https://github.com/<owner>/<repo>` or `https://github.com/<owner>/*`, or
+`none`), recommending `none` or the repositories the repository publishes
+from. It SHALL carry a `check:` line. Its Decision SHALL fix, whatever the repository
 rules:
 - the name of a new dependency comes from the package's own documentation
   or repository, and the registry entry matches that source;
 - the version added was published at least three days earlier, as ADR-0018
-  rule 2;
+  rule 2, except a package whose provenance attestation names a repository
+  listed in `admission.first_party`, excluded from the cooldown by name,
+  its dependencies still waiting, its signatures verified in CI with
+  `npm audit signatures`;
 - the pull request that adds a dependency declares its name, its version,
   why it is needed, and why the standard library or a few lines of code do
   not cover it;
@@ -411,7 +417,7 @@ name installed is the distribution name, never the import name.
 
 #### Scenario: Two traits
 - **WHEN** the `traits:` block of ADR-0020 is read
-- **THEN** it holds exactly `admission.approver` and `admission.install_scripts`
+- **THEN** it holds exactly `admission.approver`, `admission.install_scripts` and `admission.first_party`
 
 #### Scenario: Asking before installing
 - **WHEN** an agent in a repository that ruled `admission.approver: person` needs a package not in its manifest
@@ -436,6 +442,10 @@ name installed is the distribution name, never the import name.
 #### Scenario: Original to ontrack-engineering
 - **WHEN** ADR-0020's References are read
 - **THEN** they state that the ADR is original to ontrack-engineering
+
+#### Scenario: First-party release
+- **WHEN** a repository that lists `https://github.com/o/pkg` in `admission.first_party` installs `@o/pkg` the day it is published, and its provenance names that repository
+- **THEN** ADR-0020's Decision allows it, with `@o/pkg` named in `.npmrc`'s `min-release-age-exclude`, and shows the pnpm and uv equivalents
 
 ### Requirement: ADR-0021 asks what proves where an artifact was built
 ADR-0021 SHALL ask `supply_chain.build_level` (`0`, `1`, `2`, `3`), the SLSA
