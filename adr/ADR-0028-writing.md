@@ -265,7 +265,8 @@ it fails when:
 - the glossary has no column for that language. Without that ruling,
   `.vale.ini` must name one of the generated styles;
 - no workflow runs Vale so that it fails: the action with
-  `fail_on_error: true`, or `vale` itself. On GitLab
+  `fail_on_error: true`, `vale` itself, or a task whose command is `vale`
+  (`mise run`, `npm run`, [ADR-0031, task runner](ADR-0031-task-runner.md)). On GitLab
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
   for `vale` in `.gitlab-ci.yml`.
 

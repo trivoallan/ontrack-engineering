@@ -1529,6 +1529,29 @@ const WRITING_ROWS: Entry[] = [
 // A `vale` command line, in a GitHub step (`run: vale …`) or a GitLab script (`- vale …`).
 const VALE_RUN = /^\s*(?:-\s+)?(?:run:\s*)?vale(?:\s|$)/m;
 const valeFails = (text: string) => VALE_RUN.test(text) || (text.includes('vale-action') && /fail_on_error:\s*["']?true/.test(text));
+// ADR-0031: a step that runs a task (`mise run <task>`, `npm run <task>`) whose command is
+// `vale …`, read from the tracked mise.toml or package.json. ponytail: one level, no `depends`.
+const TASK_RUN = /^\s*(?:-\s+)?(?:run:\s*)?(mise|npm|pnpm|yarn)\s+run\s+["']?([\w:.-]+)["']?/gm;
+function taskRunsVale(root: string, files: string[], runner: string, task: string): boolean {
+  if (runner === 'mise') {
+    if (!files.includes('mise.toml')) return false;
+    const text = readFileSync(join(root, 'mise.toml'), 'utf8');
+    const name = task.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const header = new RegExp(`^\\[tasks\\.(?:"${name}"|${name})\\]\\s*$`, 'm').exec(text);
+    if (!header) return false;
+    const rest = text.slice(header.index + header[0].length);
+    const next = rest.search(/^\[/m);
+    const body = next === -1 ? rest : rest.slice(0, next);
+    // The `run` value, a string or an array of strings, up to the next key.
+    const run = body.match(/^run\s*=\s*([\s\S]*?)(?=^[\w-]+\s*=|(?![\s\S]))/m)?.[1] ?? '';
+    return /["']vale(?:\s|["'])/.test(run);
+  }
+  if (!files.includes('package.json')) return false;
+  const script = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts?.[task];
+  return typeof script === 'string' && /^vale(?:\s|$)/.test(script.trim());
+}
+const valeThroughTask = (root: string, files: string[], text: string) =>
+  [...text.matchAll(TASK_RUN)].some((m) => taskRunsVale(root, files, m[1], m[2]));
 const GENERATED = /^\.vale\/styles\/Glossary[^/]*\//;
 
 function writing(root: string, file: string, opts: Options): number {
@@ -1560,7 +1583,10 @@ function writing(root: string, file: string, opts: Options): number {
   if (!files.includes('.vale.ini')) faults.push('.vale.ini is not tracked');
   else faults.push(...valeIni(root, languages, styles));
   const gitlab = onGitLab(root);
-  const ci = matching(files, gitlab ? ['.gitlab-ci.yml'] : WORKFLOWS).find((f) => valeFails(readFileSync(join(root, f), 'utf8')));
+  const ci = matching(files, gitlab ? ['.gitlab-ci.yml'] : WORKFLOWS).find((f) => {
+    const text = readFileSync(join(root, f), 'utf8');
+    return valeFails(text) || valeThroughTask(root, files, text);
+  });
   if (ci) console.log(`ADR-0028: ${ci} runs Vale`);
   else faults.push(gitlab
     ? 'no .gitlab-ci.yml runs Vale so that it fails: add a job that runs `vale`'

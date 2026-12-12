@@ -2691,6 +2691,28 @@ test('ADR-0028: Vale not in CI, or not failing', () => {
   assert.equal(cli.status, 0, cli.stderr);
 });
 
+// ADR-0031: CI runs a task, and the task runs Vale.
+test('ADR-0028: Vale through a task runner', () => {
+  const { '.github/workflows/docs.yml': _, ...files } = vale();
+  const step = (cmd: string) => ({ ...files, '.github/workflows/ci.yml': `steps:\n  - run: ${cmd}\n` });
+  const mise = '[tasks.test]\nrun = "npm test"\n\n[tasks.lint]\ndescription = "Vale"\nrun = "vale $(git ls-files \'*.md\')"\n\n[tasks."check:docs"]\nrun = [\n  "true",\n  "vale docs/",\n]\n';
+  let r = run(wired({ adrs: writing(), files: { ...step('mise run lint'), 'mise.toml': mise } }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\.github\/workflows\/ci\.yml runs Vale/);
+  r = run(wired({ adrs: writing(), files: { ...step('mise run check:docs'), 'mise.toml': mise } }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  r = run(wired({ adrs: writing(), files: { ...step('mise run test'), 'mise.toml': mise } }), 'ADR-0028');
+  assert.match(r.stderr, /no workflow runs Vale so that it fails/);
+  r = run(wired({ adrs: writing(), files: step('mise run lint') }), 'ADR-0028');
+  assert.match(r.stderr, /no workflow runs Vale so that it fails/);
+  r = run(wired({ adrs: writing(), files: { ...step('npm run lint'), 'package.json': '{"scripts":{"lint":"vale docs/"}}\n' } }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stderr);
+  r = run(wired({ adrs: writing(), files: { ...step('npm run lint'), 'package.json': '{"scripts":{"lint":"eslint ."}}\n' } }), 'ADR-0028');
+  assert.match(r.stderr, /no workflow runs Vale so that it fails/);
+  r = run(wired({ adrs: writing(), files: step('npm run lint') }), 'ADR-0028');
+  assert.match(r.stderr, /no workflow runs Vale so that it fails/);
+});
+
 test('ADR-0028: GitLab looks in .gitlab-ci.yml', () => {
   const { '.github/workflows/docs.yml': _, ...files } = vale();
   const adrs = { ...writing(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab' };
