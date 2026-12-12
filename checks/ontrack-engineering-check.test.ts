@@ -2983,8 +2983,8 @@ test('ADR-0028: sentence length rule missing, stale, or not enabled', () => {
 
 test('ADR-0028: sentence length not ruled', () => {
   const absent = run(wired({ adrs: writing('none', budgets(), '') }), 'ADR-0028');
-  assert.notEqual(absent.status, 0);
-  assert.match(absent.stderr, /writing\.sentence_length is not set in .*; rule on it \(revision 5\)/);
+  assert.equal(absent.status, 0, absent.stdout + absent.stderr);
+  assert.match(absent.stdout, /writing\.sentence_length is not in .* \(revision 5\): nothing to check until you rule it/);
   const empty = run(wired({ adrs: writing('none', budgets(), sentences('')) }), 'ADR-0028');
   assert.match(empty.stderr, /writing\.sentence_length\.english is not set/);
   const bad = run(wired({ adrs: writing('none', budgets(), sentences('0')) }), 'ADR-0028');

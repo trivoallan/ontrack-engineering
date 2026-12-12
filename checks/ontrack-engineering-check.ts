@@ -1672,7 +1672,8 @@ function sentenceLength(root: string, file: string): boolean {
   const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
   const faults: string[] = [];
   const keys = Object.keys(traits).filter((k) => k.startsWith('sentence_length.'));
-  if (!keys.length) faults.push(`writing.sentence_length is not set in ${file}; rule on it (revision 5): a number of words per language, or none`);
+  // Absent: an ADR imported before revision 5, as a newer check meets an older ruling. Not a fault.
+  if (!keys.length) console.log(`ADR-0028: writing.sentence_length is not in ${file} (revision 5): nothing to check until you rule it`);
   const numbers: { language: string; max: number }[] = [];
   for (const k of keys) {
     const language = k.slice('sentence_length.'.length);

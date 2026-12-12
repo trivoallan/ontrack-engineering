@@ -20,4 +20,4 @@ ADR-0028 rules the words (the glossary) and the length (the reading time), not t
 
 ## Impact
 
-`checks/glossary.ts`, `checks/ontrack-engineering-check.ts`, their tests, `adr/ADR-0028-writing.md`, `.vale.ini` and `.vale/styles/SentenceLength/`. A repository that ruled revision 4 fails the ADR-0028 check until it rules `writing.sentence_length`.
+`checks/glossary.ts`, `checks/ontrack-engineering-check.ts`, their tests, `adr/ADR-0028-writing.md`, `.vale.ini` and `.vale/styles/SentenceLength/`. A repository that ruled revision 4 keeps passing: the check says the key is not ruled yet, and checks it once it is.
