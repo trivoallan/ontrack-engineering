@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { barePath } from './test-helpers.ts';
@@ -11,7 +11,7 @@ const daysAgo = (d: number) => new Date(NOW - d * 24 * 60 * 60 * 1000).toISOStri
 
 // A repository importing its own package `@o/t` as `self` at `imported`, and an
 // `npm` on PATH that prints `times` for `npm view @o/t time --json`, or fails.
-function repo(imported: string, times: Record<string, string> | null, extra: Record<string, object> = {}) {
+function repo(imported: string, times: Record<string, string> | Record<string, string>[] | null, extra: Record<string, object> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'freshness-'));
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@o/t' }));
   writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: {
@@ -23,11 +23,11 @@ function repo(imported: string, times: Record<string, string> | null, extra: Rec
   const bin = join(dir, '.bin');
   mkdirSync(bin);
   writeFileSync(join(bin, 'times.json'), JSON.stringify(times ?? {}));
-  writeFileSync(join(bin, 'npm'), `#!/bin/sh\n${times ? `cat "${join(bin, 'times.json')}"` : 'echo "E404 not found" >&2; exit 1'}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho "$@" > "${join(bin, 'argv')}"\n${times ? `cat "${join(bin, 'times.json')}"` : 'echo "E404 not found" >&2; exit 1'}\n`, { mode: 0o755 });
   return { dir, bin };
 }
 
-function run(imported: string, times: Record<string, string> | null, extra?: Record<string, object>) {
+function run(imported: string, times: Record<string, string> | Record<string, string>[] | null, extra?: Record<string, object>) {
   const { dir, bin } = repo(imported, times, extra);
   const path = process.env.PATH;
   process.env.PATH = [bin, barePath].join(':');
@@ -81,4 +81,19 @@ test('freshness: the package imported twice', () => {
   const r = run('0.12.0', base, { 'node_modules/again': { name: '@o/t', version: '0.11.0' } });
   assert.equal(r.ok, false);
   assert.match(r.lines[0], /installs @o\/t under 2 aliases at the root; expected one/);
+});
+
+test('freshness: npm 12 prints the times as an array, and sees past the cooldown', () => {
+  const { dir, bin } = repo('0.12.0', [{ ...base, '0.14.0': daysAgo(0.5) }]);
+  const path = process.env.PATH;
+  process.env.PATH = [bin, barePath].join(':');
+  let r;
+  try {
+    r = freshness(dir, NOW);
+  } finally {
+    process.env.PATH = path;
+  }
+  assert.equal(r.ok, false);
+  assert.match(r.lines[0], /behind 0\.14\.0/);
+  assert.match(readFileSync(join(bin, 'argv'), 'utf8'), /^view @o\/t time --json --min-release-age=0$/m);
 });

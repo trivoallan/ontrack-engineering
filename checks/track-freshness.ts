@@ -28,9 +28,12 @@ export function freshness(root: string, now = Date.now()): { ok: boolean; lines:
   if (imports.length !== 1) return { ok: false, lines: [`package-lock.json installs ${own} under ${imports.length} aliases at the root; expected one`] };
   const [[path, { version: imported }]] = imports as [string, { version: string }][];
   const alias = path.slice('node_modules/'.length);
-  const r = spawnSync('npm', ['view', own, 'time', '--json'], { cwd: root, encoding: 'utf8' });
+  // --min-release-age=0: npm 12 hides from `view` what .npmrc's cooldown would not install,
+  // and the lag counts every release. It prints the times as a one-element array.
+  const r = spawnSync('npm', ['view', own, 'time', '--json', '--min-release-age=0'], { cwd: root, encoding: 'utf8' });
   if (r.error || r.status !== 0) return { ok: false, lines: [`npm view ${own} time failed, so the latest release cannot be read: ${(r.stderr || String(r.error)).trim()}`] };
-  const times = JSON.parse(r.stdout) as Record<string, string>;
+  const out = JSON.parse(r.stdout) as Record<string, string> | Record<string, string>[];
+  const times: Record<string, string> = Array.isArray(out) ? Object.assign({}, ...out) : out;
   const at = parse(imported)!;
   const newer = Object.entries(times)
     .flatMap(([v, t]) => { const p = parse(v); return p && cmp(p, at) > 0 ? [{ v, p, t: Date.parse(t) }] : []; })
