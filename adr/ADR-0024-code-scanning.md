@@ -25,9 +25,9 @@ Proposed
 ## Context
 
 [ADR-0019](ADR-0019-vulnerabilities.md) scans what the repository depends
-on. Nothing reads the code the repository writes: an HTTP route that builds
-SQL from a parameter, a path taken from user input, a command assembled
-with a string.
+on. Nothing reads the code the repository writes. An HTTP route builds SQL
+from a parameter, a path comes from user input, a command is assembled with
+a string.
 
 While these keys are empty, an agent writing such code does not know
 **whether a tool will analyse it**. Facing an alert, it does not know
@@ -72,8 +72,8 @@ outside input. Any tool that writes SARIF is a value too.
    `informative` or `none`, a required check does not exist.
 2. **The scan runs in a workflow, pinned, on every change.**
    - It runs in a workflow (for CodeQL, the advanced setup), on every pull
-     request and every push to the default branch, with its actions
-     pinned by SHA (ADR-0011 rule 3).
+     request and every push to the default branch. Its actions are pinned by
+     SHA (ADR-0011 rule 3).
    - For CodeQL, set `tools: linked`. A SHA pin alone does not freeze the
      queries: on github.com the action uses the bundle GitHub recommends
      at run time. With `linked`, the bundle and its queries change only
@@ -93,15 +93,15 @@ outside input. Any tool that writes SARIF is a value too.
 4. **All code is scanned, tests included.** ontrack-engineering cannot tell what
    counts as test code in another repository, and a fixture that shells
    out is still a command built from a string.
-5. **Narrowing the scan is a person's call.** Dismissing an alert,
-   excluding a path (`paths-ignore`, `paths`, a tool's ignore file) and
-   removing a query or rule (`query-filters`, a narrower suite) all
-   silence a finding, and so does lowering `fail_on` or skipping the job
-   (`continue-on-error`, `|| true`, an `if:` that skips it). The agent
-   fixes the code, or proposes one of these with its reason, in a pull
-   request of its own, and a person dismisses it, or approves and merges
-   it, whatever [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by`
-   says, as ADR-0019 rule 4 has for an ignore rule.
+5. **Narrowing the scan is a person's call.** Several acts silence a
+   finding. Dismissing an alert. Excluding a path (`paths-ignore`, `paths`,
+   a tool's ignore file). Removing a query or rule (`query-filters`, a
+   narrower suite). Lowering `fail_on`. Skipping the job
+   (`continue-on-error`, `|| true`, an `if:` that skips it). The agent fixes
+   the code, or proposes one of these with its reason, in a pull request of
+   its own. A person dismisses it, or approves and merges it, whatever
+   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says. ADR-0019
+   rule 4 has the same for an ignore rule.
 
 **What `codeql` looks like in practice:**
 
@@ -153,10 +153,10 @@ only that the files they imply are committed, not what those files say:
   count. `none` has nothing to check.
 - `code_scanning.fail_on` must be written. With `codeql`, **in GitHub
   Actions only**, the check also reads the default branch's rules through
-  `gh api`, as ADR-0022's check does, and fails unless a ruleset requires
-  CodeQL's code scanning results with a security-alerts threshold of
-  `fail_on` (`critical`, `high_or_higher`, `medium_or_higher`, `all` for
-  `low`). Give the step the job's token (`GH_TOKEN: ${{ github.token }}`).
+  `gh api`, as ADR-0022's check does. It fails unless a ruleset requires
+  CodeQL's code scanning results, with a security-alerts threshold of
+  `fail_on`. That threshold is `critical`, `high_or_higher`,
+  `medium_or_higher`, or `all` for `low`. Give the step the job's token (`GH_TOKEN: ${{ github.token }}`).
   Outside GitHub Actions, it says it did not read the ruleset. With another
   tool, the threshold lives in the workflow's flags, which it does not
   read. Neither does it read `tools: linked`, or default setup, which
@@ -259,5 +259,5 @@ command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: rule 5 leaves narrowing the scan to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names a lower `fail_on`, `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
+- Revision 2: rule 5 leaves narrowing the scan to a person whatever ADR-0022's `review.by` says, in a pull request of its own. It names a lower `fail_on`, `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
 - Revision 3: with `codeql`, the check reads in GitHub Actions that a ruleset requires CodeQL's code scanning results at the threshold `fail_on` names. The keys are unchanged: nothing to rule on again. Give the ADR-0024 step `GH_TOKEN`, and align the ruleset if the check fails.

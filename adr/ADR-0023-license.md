@@ -22,8 +22,8 @@ Proposed
 ## Context
 
 **A repository with no licence may not be reused.** Without one, copyright
-law applies by default: whoever reads the code on GitHub may view and fork
-it there, but has no right to copy, change or distribute it. This holds
+law applies by default. Whoever reads the code on GitHub may view and fork
+it there. They have no right to copy, change or distribute it. This holds
 whether or not the repository publishes a package, so the convention does not
 wait for [ADR-0012](ADR-0012-delivery.md)'s `delivery.target`.
 
@@ -85,8 +85,8 @@ runs it from your repository's root:
   licence field equal to `license.spdx`;
 - unless the value is `UNLICENSED`, a licence file is committed at the root.
 
-It reads neither the licence file's text nor the manifests in subfolders:
-a `LICENSE` holding another licence than the one declared passes it, and
+It reads neither the licence file's text nor the manifests in subfolders. A
+`LICENSE` holding another licence than the one declared passes it, and
 review catches it.
 
 ## Consequences
@@ -142,8 +142,8 @@ reuse.
 
 A licence accompanies a package, but it also applies to a public repository
 that publishes nothing. Putting it in ADR-0012 would tie it to
-`delivery.target`, and would make every repository that ruled ADR-0012
-rule on it again for a convention that is not ADR-0012's.
+`delivery.target`. Every repository that ruled ADR-0012 would rule on it
+again, for a convention that is not ADR-0012's.
 
 ## References
 

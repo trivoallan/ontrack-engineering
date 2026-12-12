@@ -31,16 +31,16 @@ maintainer's afterwards, as [ADR-0022](ADR-0022-review-and-merge.md) says
 of its merges and approvals.
 
 **And the review stays a merge nobody enforces.** GitHub does not let a
-pull request's author approve it. When the agent opens pull requests as
-the maintainer, the maintainer is their author, so ADR-0022 can only be
-ruled `review.by: maintainer`: the review is the maintainer's merge, and
-what holds the agent back from merging is a deny entry in the agent host's
-settings, which its documentation says is not a security boundary.
+pull request's author approve it. When the agent opens pull requests as the
+maintainer, the maintainer is their author. So ADR-0022 can only be ruled
+`review.by: maintainer`: the review is the maintainer's merge. What holds
+the agent back from merging is a deny entry in the agent host's settings.
+Its documentation says that is not a security boundary.
 
 **An identity of its own changes both.** The agent's work is recorded under
-its name. Its pull requests have an author other than the maintainer, so
-the maintainer's approval is a `peer` review in ADR-0022's sense, and
-GitHub refuses the merge until it is given.
+its name. Its pull requests have an author other than the maintainer. So the
+maintainer's approval is a `peer` review in ADR-0022's sense, and GitHub
+refuses the merge until it is given.
 
 **An identity is only its own if the agent cannot reach the other one.** An
 agent that runs on the maintainer's machine, with the maintainer's `gh`
@@ -58,12 +58,12 @@ proposes.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `agent.identity` | `maintainer` on GitHub, `own` on GitLab (below) | on GitHub, for one person, a second identity, a token kept apart and an approval on every agent pull request cost more to set up and keep than the deny entries ADR-0022 already asks for |
+| `agent.identity` | `maintainer` on GitHub, `own` on GitLab (below) | on GitHub, for one person, a second identity costs more than the deny entries ADR-0022 already asks for. It needs a token kept apart, and an approval on every agent pull request |
 
-On GitHub, `own` is the stronger value. It is worth its setup when **the history must
-tell the agent from the person** (an audit, a repository others depend on),
-or when **the person's review must be an approval GitHub enforces** rather
-than a merge the agent host holds the agent back from. Rule `own` for
+On GitHub, `own` is the stronger value. It is worth its setup when **the
+history must tell the agent from the person**: an audit, a repository others
+depend on. Or when **the person's review must be an approval GitHub
+enforces**, rather than a merge the agent host holds the agent back from. Rule `own` for
 either reason, and say which.
 
 **What ontrack-engineering fixes when you rule `own`, on GitHub:**
@@ -97,9 +97,9 @@ pull request without approving it, exactly as under `maintainer`. GitHub
 holds the agent to waiting for a review; it cannot hold the maintainer to
 giving one.
 
-**`own` with `review.by: maintainer`** is possible: the agent is recorded
-apart, the ruleset keeps zero approvals, and the agent's write role lets
-GitHub accept its merge, so the deny entry on `gh pr merge` is again the
+**`own` with `review.by: maintainer`** is possible. The agent is recorded
+apart, and the ruleset keeps zero approvals. The agent's write role lets
+GitHub accept its merge. So the deny entry on `gh pr merge` is again the
 only thing that holds it back. It buys attribution, not enforcement.
 
 **A GitHub App or a machine account.**
@@ -116,8 +116,8 @@ Either satisfies the four rules. The machine account is simpler to run from
 a local session; the App leaves no long-lived token behind.
 
 **With `claude-code`** in [ADR-0017](ADR-0017-agent-tooling.md)'s
-`agent.hosts`, the sandbox keeps the maintainer's credential files out of the agent's
-shell commands, and permission rules keep them out of its Read tool. Both
+`agent.hosts`, the sandbox keeps the maintainer's credential files out of
+the agent's shell commands. Permission rules keep them out of its Read tool. Both
 are needed: a `sandbox.filesystem.denyRead` entry does not stop the Read
 tool, and a `Read(...)` deny rule is merged into the sandbox. In
 `.claude/settings.json`, beside the denies ADR-0022 asks for:
@@ -130,15 +130,15 @@ tool, and a `Read(...)` deny rule is merged into the sandbox. In
 }
 ```
 
-This reaches files only. If `gh` keeps the maintainer's token in the
-system keyring, as it does by default on macOS, a file rule does not reach
-it: run the agent where the maintainer's credentials do not exist (a
-container, another OS user, a cloud session), and hand it the agent's
-token, for example as `GH_TOKEN`.
+This reaches files only. If `gh` keeps the maintainer's token in the system
+keyring, as it does by default on macOS, a file rule does not reach it. Run
+the agent where the maintainer's credentials do not exist: a container,
+another OS user, a cloud session. Hand it the agent's token, for example as
+`GH_TOKEN`.
 
-**With `opencode`** in `agent.hosts`, shell commands run without a
-sandbox: a permission rule can keep a path out of its read tool, but a
-shell command still reads the file. Run the agent where the maintainer's credentials do not exist,
+**With `opencode`** in `agent.hosts`, shell commands run without a sandbox.
+A permission rule can keep a path out of its read tool, but a shell command
+still reads the file. Run the agent where the maintainer's credentials do not exist,
 as above, and hand it the agent's token.
 
 **With `copilot`** in `agent.hosts`, Copilot CLI does not read the
@@ -151,9 +151,9 @@ recommendation is `own`, with ADR-0022 `review.by: maintainer` and
 `review.approvals: 0`.** On GitHub, an agent with the write role can merge,
 so a required approval is what stops it. Self-managed GitLab CE requires no
 approval: **the role is the only thing that refuses the agent's merge**.
-Measured on GitLab CE 19.6.2 on 2026-11-30, a token with the Developer role is
-refused the merge where only Maintainers may merge, and a Maintainer's token
-is not. With `agent.identity: maintainer`, the agent holds a Maintainer's
+Measured on GitLab CE 19.6.2 on 2026-11-30: where only Maintainers may
+merge, a token with the Developer role is refused the merge. A Maintainer's
+token is not. With `agent.identity: maintainer`, the agent holds a Maintainer's
 credentials, and nothing on the forge keeps it from merging.
 
 With `own` on GitLab, these rules replace the four above, rule 4 aside:
@@ -172,8 +172,8 @@ With `own` on GitLab, these rules replace the four above, rule 4 aside:
 
 Set the default branch as ADR-0022 says. A Maintainer can change its
 protection and an instance administrator can do anything: neither is held
-by these rules. **Try it on your instance before you rely on it**: in a
-project made for that, with the agent's token, try to merge a green merge
+by these rules. **Try it on your instance before you rely on it**, in a
+project made for that, with the agent's token. Try to merge a green merge
 request, push to the default branch, and change its protection. All three
 are refused, and a Maintainer then merges the same merge request. If one
 goes through, the role does not hold there: rule ADR-0026 without it, and
@@ -190,8 +190,8 @@ If you rule `own` on GitHub, rule ADR-0022 `review.by: peer` with
 
 **There is no check of its own.** The identity and the token's isolation
 live on GitHub and on the maintainer's machine, not in a tracked file.
-ADR-0022's check already reads, in CI, the approvals the ruleset requires;
-it cannot see the bypass list, so the admin role's place in it is not
+ADR-0022's check already reads, in CI, the approvals the ruleset requires.
+It cannot see the bypass list, so the admin role's place in it is not
 verified either. On GitLab, it reads no setting at all: the token's role and
 the branch's protection are not verified.
 
@@ -202,8 +202,8 @@ the branch's protection are not verified.
 - An agent knows which credentials it is meant to use.
 - With `own`, the history tells the agent's work from the maintainer's.
 - With `own`, the forge refuses the agent's merge, whatever the agent host
-  allows: GitHub until the maintainer has approved its latest push, GitLab
-  always, by its role.
+  allows. GitHub refuses it until the maintainer has approved its latest
+  push. GitLab always refuses it, by its role.
 
 ### Negative
 

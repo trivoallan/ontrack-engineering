@@ -23,19 +23,19 @@ Proposed
 
 ## Context
 
-While this key is empty, an agent that needs to understand the system as a
-whole (its context, its building blocks, how it is deployed) has nowhere to
-look, so it rebuilds that picture from the code each time, and rebuilds it
-differently. An agent that changes the architecture does not know whether a
+Take an agent that needs to understand the system as a whole: its context,
+its building blocks, how it is deployed. While this key is empty, it has
+nowhere to look. It rebuilds that picture from the code each time, and
+rebuilds it differently. An agent that changes the architecture does not know whether a
 document or a diagram should change with it. Once these values are written,
 it knows where the document is, whether the diagrams are code it can edit,
 or that there is neither.
 
 This convention is separate from the code's pattern
 ([ADR-0003](ADR-0003-architecture.md)) because the two are ruled at
-different times. A pattern is chosen before the first module; a document
-is worth writing once there is something to describe, and a repository can
-rule on one without the other.
+different times. A pattern is chosen before the first module. A document is
+worth writing once there is something to describe. A repository can rule on
+one without the other.
 
 ## Decision
 
@@ -43,18 +43,18 @@ rule on one without the other.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `architecture.document` | `arc42` | its twelve sections give every architecture fact one fixed place, so an agent and a reader know where to look and where to write, and a missing section is visible as a missing file |
-| `architecture.diagrams` | `mermaid` | GitHub renders it from a fenced code block, and the recommended site (ADR-0008) renders it in the browser, so a diagram is text in the page that needs no build step and no image file |
+| `architecture.document` | `arc42` | its twelve sections give every architecture fact one fixed place. An agent and a reader know where to look and where to write. A missing section is visible as a missing file |
+| `architecture.diagrams` | `mermaid` | GitHub renders it from a fenced code block, and the recommended site (ADR-0008) renders it in the browser. A diagram is text in the page, with no build step and no image file |
 | `architecture.model` | `likec4` | the diagrams become code: one model in text files, several views generated from it, reviewed in a diff like the rest of the repository. An agent can read and change it, which it cannot do with an image |
 
 **The document is a directory, `docs/architecture/arc42/`, with one file
-per section.** One file per section keeps each change small, lets a pull
-request touch only the section it changes, and gives an agent a precise
-file to open. The path is fixed: it does not move with `docs.root`.
+per section.** One file per section keeps each change small. A pull request
+touches only the section it changes, and an agent gets a precise file to
+open. The path is fixed: it does not move with `docs.root`.
 
 **This package ships no template for now.** Create the twelve files below.
-Fill only those you have something to say in; a section with nothing to say
-yet keeps its file with one line saying so, rather than disappearing:
+Fill only those you have something to say in. A section with nothing to say
+yet keeps its file, with one line saying so, rather than disappearing:
 
 | File | arc42 section |
 | --- | --- |
@@ -77,14 +77,14 @@ decisions live; copying them would give two places to keep in step.
 **The model lives in `docs/architecture/model/`**, as LikeC4 `.c4` files:
 one model of the system's elements and relationships, from which the views
 are generated. The sections that show structure use views of that model
-rather than hand-drawn diagrams: Context and Scope (3), Building Block View
-(5) and Deployment View (7). A diagram drawn by hand next to the model would
+rather than hand-drawn diagrams. They are Context and Scope (3), Building
+Block View (5) and Deployment View (7). A diagram drawn by hand next to the model would
 be a second source, and it would drift.
 
 **What the model does not show is drawn in `mermaid`.** Sequences, state
-machines and flows (mostly in the Runtime View, section 6, and in
-Cross-cutting Concepts, section 8) are not structure, so they do not belong
-in the model. They are written as Mermaid code blocks in the section file
+machines and flows are not structure, so they do not belong in the model.
+They live mostly in the Runtime View (section 6) and in Cross-cutting
+Concepts (section 8). They are written as Mermaid code blocks in the section file
 itself. Never redraw in Mermaid an element the model already holds: that is
 the second source the model exists to avoid.
 
@@ -182,9 +182,9 @@ the others on its own.
 
 ### PlantUML for diagrams outside the model
 
-Richer sequence and state notation than Mermaid, but it needs a renderer:
-GitHub does not display it from a code block, and a documentation site
-needs a plugin or a rendering server.
+Richer sequence and state notation than Mermaid, but it needs a renderer.
+GitHub does not display it from a code block. A documentation site needs a
+plugin or a rendering server.
 
 ### Another architecture-as-code tool
 

@@ -80,11 +80,11 @@ is a secret in the repository ([ADR-0015](ADR-0015-secrets.md)).
    It moves, imports or forgets a resource with `moved`, `import` and
    `removed` blocks (`import` since Terraform 1.5, `removed` since
    Terraform 1.7 and OpenTofu 1.7). Reading stays open to it: `validate`,
-   `fmt`, `plan`. When a change is ready to apply, it saves the plan
-   (`plan -out=tfplan`) and gives the person the command that applies
-   that plan (`apply tfplan`), so the person applies exactly the plan
-   they read. It acts under the person's provider credentials, so an apply
-   it runs on request cannot be told apart from one it decided, as
+   `fmt`, `plan`. When a change is ready to apply, it saves the plan (`plan
+   -out=tfplan`). It gives the person the command that applies that plan
+   (`apply tfplan`). The person applies exactly the plan they read. It acts
+   under the person's provider credentials. So an apply it runs on request
+   cannot be told apart from one it decided, as
    [ADR-0022](ADR-0022-review-and-merge.md) says for a merge.
 
 **What ontrack-engineering recommends, and why.**
@@ -109,9 +109,9 @@ is a secret in the repository ([ADR-0015](ADR-0015-secrets.md)).
   [ADR-0011](ADR-0011-forge-and-ci.md), and the job that applies is the
   only one that reads them.
 
-**Where the provider tokens live follows from the two last keys.** A
-remote backend that runs the plans, such as HCP Terraform, can hold them
-as sensitive variables of the workspace; say so under Consequences, since
+**Where the provider tokens live follows from the two last keys.** A remote
+backend that runs the plans, such as HCP Terraform, can hold them as
+sensitive variables of the workspace. Say so under Consequences, since
 neither ADR-0015's `secrets.storage` nor the forge then holds them. With
 `apply: merge` on a runner, they are forge secrets.
 
@@ -123,9 +123,9 @@ Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001](ADR-0001-record-architecture-decisions.md).
 
-Under Consequences, **write what the tool does not manage** (a server
-read as a data source, a resource another team owns) **and what is changed
-outside it** (a setting a provider bug keeps out of the files). An agent
+Under Consequences, **write what the tool does not manage**: a server read
+as a data source, a resource another team owns. **Write what is changed
+outside it** too: a setting a provider bug keeps out of the files. An agent
 reads this list before it concludes that a resource is missing.
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
@@ -241,4 +241,4 @@ command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: rule 2 no longer lets a person ask the agent to apply: the agent saves the plan and gives the command, and moves, imports or forgets a resource with `moved`, `import` and `removed` blocks. The keys are unchanged: nothing to rule on again; a repository on a Terraform older than 1.7 cannot write `removed` blocks and forgets a resource by hand.
+- Revision 2: rule 2 no longer lets a person ask the agent to apply. The agent saves the plan and gives the command. It moves, imports or forgets a resource with `moved`, `import` and `removed` blocks. The keys are unchanged: nothing to rule on again. A repository on a Terraform older than 1.7 cannot write `removed` blocks, and forgets a resource by hand.

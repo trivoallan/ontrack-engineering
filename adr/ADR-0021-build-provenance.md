@@ -77,7 +77,7 @@ What is yours to decide is the level.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `supply_chain.build_level` | `2` | on GitHub-hosted runners the platform signs with a short-lived certificate bound to the workflow's identity, with no key to manage. It has a precondition: npm provenance needs a public source repository, and GitHub artifact attestations on a private or internal repository need GitHub Enterprise Cloud (on Free, Pro and Team, public repositories only). A private repository on those plans cannot reach `2` through them |
+| `supply_chain.build_level` | `2` | on GitHub-hosted runners the platform signs with a short-lived certificate bound to the workflow's identity, with no key to manage. It has a precondition: npm provenance needs a public source repository. GitHub artifact attestations on a private or internal repository need GitHub Enterprise Cloud. On Free, Pro and Team, they need a public repository. A private repository on those plans cannot reach `2` through them |
 
 **What `2` looks like in practice.** The mechanism follows from where you
 publish:
@@ -139,9 +139,9 @@ so, and passes without reading anything.
 - Level 2 does not protect against a step that tampers with the build
   from inside the workflow.
 - The protection exists only where someone verifies.
-- A private repository on GitHub Free, Pro or Team cannot use npm
-  provenance or GitHub artifact attestations: level `2` there takes a
-  public repository or GitHub Enterprise Cloud.
+- A private repository on GitHub Free, Pro or Team cannot use npm provenance
+  or GitHub artifact attestations. Level `2` there takes a public repository
+  or GitHub Enterprise Cloud.
 
 ### Neutral
 

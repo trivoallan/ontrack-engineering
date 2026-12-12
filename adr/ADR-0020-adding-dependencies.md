@@ -63,9 +63,10 @@ what it imports installs whatever took that name.
    documentation gives, never the import name.
 2. **The version added is at least three days old**, the cooldown of
    ADR-0018 rule 2, for the same reason, and written in the configuration.
-3. **Every addition is declared** in the pull request that brings it: its
-   name, its version, the source of rule 1, why it is needed, and why the
-   standard library or a few lines of code do not cover it. The cheapest
+3. **Every addition is declared** in the pull request that brings it. The
+   pull request gives its name, its version and the source of rule 1. It
+   says why it is needed, and why the standard library or a few lines of
+   code do not cover it. The cheapest
    dependency to admit is the one not added.
 4. **Provenance is reported, not required.** The declaration says whether
    the package carries a provenance attestation. Requiring one would
@@ -193,7 +194,7 @@ already known to be bad. Both go stale; the fixed rules do not.
 
 ### Requiring provenance
 
-Strong for what it covers, and it covers too little: most packages on npm
+Strong for what it covers, and it covers too little. Most packages on npm
 and PyPI carry none, so the rule would be departed from at once.
 
 ### npm only, with "the equivalent" for Python

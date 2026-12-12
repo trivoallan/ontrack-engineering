@@ -23,7 +23,7 @@ Proposed
 ## Context
 
 [ADR-0011](ADR-0011-forge-and-ci.md) rule 3 pins every action by commit
-SHA. A pin does not move, so it does not update either: without a tool that
+SHA. A pin does not move, so it does not update either. Without a tool that
 proposes the new SHA, it stays where it was written, security fixes
 included. The same holds for every dependency a lockfile freezes.
 
@@ -45,11 +45,10 @@ about the code.
 **Automerge is the exception
 [ADR-0022](ADR-0022-review-and-merge.md) allows** to its rule that a
 person reviews: a workflow the repository ruled merges the update, not an
-agent. With ADR-0022's `review.by: peer`, the ruleset requires an
-approval, so Dependabot is the one actor in its bypass list, and its
-automerge passes the approval rule; no other actor goes there, except the
-repository admin role under
-[ADR-0026](ADR-0026-agent-identity.md)'s `agent.identity: own`.
+agent. With ADR-0022's `review.by: peer`, the ruleset requires an approval.
+So Dependabot is the one actor in its bypass list, and its automerge passes
+the approval rule. No other actor goes there, except the repository admin
+role under [ADR-0026](ADR-0026-agent-identity.md)'s `agent.identity: own`.
 
 **Not concerned:** security alerts that report a vulnerable dependency
 without proposing an update. They inform, under
@@ -190,11 +189,15 @@ nothing by itself, which costs a workflow.
 
 ### `renovate`
 
-Native automerge per rule (`packageRules` with `matchUpdateTypes`),
-`minimumReleaseAge`, a preset that pins actions to SHAs
-(`helpers:pinGitHubActionDigests`), regex managers for versions in a
-Dockerfile or a Makefile, and a dashboard issue listing every pending
-update. The cost: a third-party GitHub App with write access, or a
+It brings:
+
+- native automerge per rule (`packageRules` with `matchUpdateTypes`);
+- `minimumReleaseAge`;
+- a preset that pins actions to SHAs (`helpers:pinGitHubActionDigests`);
+- regex managers for versions in a Dockerfile or a Makefile;
+- a dashboard issue listing every pending update.
+
+The cost: a third-party GitHub App with write access, or a
 self-hosted runner to maintain. Its multi-forge reach buys nothing here,
 since ADR-0011 fixes GitHub. A legitimate value when pinning or custom
 managers matter more than the app.

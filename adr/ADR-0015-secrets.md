@@ -26,8 +26,8 @@ Proposed
 ## Context
 
 While these keys are empty, an agent that needs an API key **puts it where
-it is easiest to reach**: a `.env` file, a test fixture, a configuration
-default. The gitignore covers the first case, if someone wrote it. Nothing
+it is easiest to reach**. That is a `.env` file, a test fixture, a
+configuration default. The gitignore covers the first case, if someone wrote it. Nothing
 covers the other two, and nothing stops the commit.
 
 **A secret is any value that grants access on its own**: API key, token,
@@ -36,8 +36,8 @@ a secret; its value is.
 
 **The agent is itself a leak channel, and git is not the only exit.** A
 `.env` file of clear values, gitignored, never reaches the repository. But
-an agent reads it as soon as it looks for why a variable is missing, and
-the value goes into the model's context and into the session transcripts.
+an agent reads it as soon as it looks for why a variable is missing. The
+value then goes into the model's context and into the session transcripts.
 A file that holds only **references** to values (the way to fetch them, not
 the values) can be read without leaking anything.
 
@@ -119,16 +119,15 @@ Consequences heading, which stays. To rule, follow the steps in
 runs it from your repository's root, and it reads the keys you ruled:
 
 - with `gitleaks` or `betterleaks`, it runs that tool's `git` command, the
-  same for both, on the commits between
-  `origin/HEAD` and `HEAD`, secrets redacted from its report, and fails on
-  any finding. This is what catches, in CI, a commit whose local hook was
+  same for both. It scans the commits between `origin/HEAD` and `HEAD`,
+  redacts secrets from its report, and fails on any finding. This is what catches, in CI, a commit whose local hook was
   skipped with `--no-verify`. The tool must be installed where the check
   runs. It is not an npm package, so the check never takes it from
-  `node_modules/.bin`: it takes the one mise pins when
-  [ADR-0025](ADR-0025-tools.md) rules `tools.manager: mise`, and the one on
-  the `PATH` otherwise. The check fails when its base is
-  not a commit it can read, since it would scan nothing; in a new repository
-  with no `origin` remote yet, it scans every commit. If your CI checkout
+  `node_modules/.bin`. It takes the one mise pins when
+  [ADR-0025](ADR-0025-tools.md) rules `tools.manager: mise`. Otherwise it
+  takes the one on the `PATH`. The check fails when its base is not a commit
+  it can read, since it would scan nothing. In a new repository with no
+  `origin` remote yet, it scans every commit. If your CI checkout
   has no `origin/HEAD`, append the base, as in
   `check: npx --no-install ontrack-engineering-check ADR-0015 --from origin/main`.
   A checkout that holds only the branch under test, as GitLab CI's does, has

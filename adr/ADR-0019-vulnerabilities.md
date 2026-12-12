@@ -33,7 +33,7 @@ a CVE published this morning against a version you already released does
 not wait for them.
 
 While these keys are empty, an agent that meets a red vulnerability scan
-does one of two things: it ignores the finding to turn the check green, or
+does one of two things. It ignores the finding to turn the check green. Or
 it stops every change until someone looks. And nobody can say, a month
 after a release, which versions of which packages that release contained.
 
@@ -55,11 +55,10 @@ before the advisory, they tell attackers what to exploit in the versions
 already installed. Scanner alerts do not leak: the forge shows them only to
 people with write access.
 
-**Not concerned:** secrets ([ADR-0015](ADR-0015-secrets.md)), static analysis
-of your own code ([ADR-0024](ADR-0024-code-scanning.md)) except where rule 8
-keeps its findings private, and licence
-compliance, even though an SBOM lists
-licences too.
+**Not concerned:** secrets ([ADR-0015](ADR-0015-secrets.md)), and static
+analysis of your own code ([ADR-0024](ADR-0024-code-scanning.md)), except
+where rule 8 keeps its findings private. Nor licence compliance, even though
+an SBOM lists licences too.
 
 ## Decision
 
@@ -70,8 +69,8 @@ licences too.
    `fail_on` other than `none` blocks nothing, and writing it claims a gate
    that does not exist. That combination is forbidden.
 2. **The scan runs on every pull request and on a schedule** on the default
-   branch, at least weekly: the first catches what a change brings in, the
-   second what the database learned since. It reads the development
+   branch, at least weekly. The first catches what a change brings in. The
+   second catches what the database learned since. It reads the development
    dependencies too: they run in CI and on contributors' machines. Syft,
    which Grype catalogs with, leaves them out of a lockfile by default.
 3. **Only a fixable vulnerability fails the check** (`--only-fixed` for
@@ -83,27 +82,27 @@ licences too.
    it). It fixes by updating the dependency, through ADR-0018's updater
    when one is ruled. When no fixed version exists, or the vulnerable code
    is not reachable, it proposes an ignore rule in a pull request of its
-   own, and a person approves and merges it, whatever
-   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says: delegating
-   merges is not lowering the threshold, and an ignore rule riding in a
+   own. A person approves and merges it, whatever
+   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says. Delegating
+   merges is not lowering the threshold. And an ignore rule riding in a
    feature pull request is approved with the rest.
 5. **Every ignore rule names one vulnerability and says why**: in
    `.grype.yaml`, an entry under `ignore:` with `vulnerability:` and
    `reason:`. An ignore by severity, by package alone or without a reason
    is not an answer, it is a switch turned off.
 6. **The SBOM is built from what is released**, by the release job, and
-   published with it: attached to the GitHub release, and for an image,
-   attested to its digest. An SBOM regenerated later from the source
+   published with it. It is attached to the GitHub release, and for an
+   image, attested to its digest. An SBOM regenerated later from the source
    describes the source on that later day, not the release.
 7. **The scanner and its actions obey ADR-0011**: pinned by SHA (rule 3),
    explicit `permissions:`, no secret.
 8. **A vulnerability that is not yet public stays in the forge's private
-   channel** until its advisory is published, whether a scan, a review or
-   a person found it, in a dependency or in your own code. Nothing public
+   channel** until its advisory is published. That holds whoever found it, a
+   scan, a review or a person, in a dependency or in your own code. Nothing public
    describes it: no issue, change, pull request, commit message or release
    note. On GitHub, it goes to a draft security advisory, and its fix to
-   that advisory's temporary private fork; on GitLab, to a confidential
-   issue, and its fix to a private fork. An agent sorts what it found by
+   that advisory's temporary private fork. On GitLab, it goes to a
+   confidential issue, and its fix to a private fork. An agent sorts what it found by
    what it can name: the lower-trust principal, its input, the control,
    the boundary crossed and the result. All five make a vulnerability.
    Neither a principal nor a boundary makes a hardening note, which may be
@@ -119,7 +118,7 @@ What is yours to decide is the format, the tool, and the threshold.
 | --- | --- | --- |
 | `vulnerabilities.sbom` | `cyclonedx` | designed for security use (vulnerabilities, VEX); Grype reads it as well as SPDX |
 | `vulnerabilities.scanner` | `grype` | a single binary with no account, it scans an SBOM, a directory or an image, and its threshold and ignore rules are plain configuration |
-| `vulnerabilities.fail_on` | `critical` | a critical vulnerability with a fix available justifies stopping a merge; below that, a blocking check is turned off sooner or later, by a person or an agent, and then blocks nothing at all |
+| `vulnerabilities.fail_on` | `critical` | a critical vulnerability with a fix available justifies stopping a merge. Below that, a person or an agent turns a blocking check off sooner or later, and then it blocks nothing at all |
 
 Grype's SBOM companion is [Syft](https://github.com/anchore/syft), from the
 same publisher; ruling `sbom: cyclonedx` with `scanner: grype` means Syft
@@ -182,11 +181,11 @@ Consequences heading, which stays. To rule, follow the steps in
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root. With `scanner: grype`, it reads the
-workflows and fails unless one runs Grype (`anchore/scan-action`, or
-`grype` in a `run:`) on `pull_request`, one on `schedule`, and each that
-runs Grype sets `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` to `true`,
-unless a tracked `.syft.yaml` sets `javascript.include-dev-dependencies:
-true` (rule 2). It reads the text, not the steps: it does not follow which
+workflows. It fails unless one runs Grype (`anchore/scan-action`, or `grype`
+in a `run:`) on `pull_request`, and one on `schedule`. Each that runs Grype
+must set `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` to `true` (rule 2). A
+tracked `.syft.yaml` that sets `javascript.include-dev-dependencies: true`
+does too. It reads the text, not the steps: it does not follow which
 SBOM Grype scans. With another scanner, or with ADR-0011's
 `forge.vendor: gitlab`, it says so and passes.
 
@@ -232,22 +231,22 @@ every run unless cached (`cache-db`).
 One tool for the SBOM, the scan, images, and infrastructure files. A
 legitimate value, especially for a repository that also wants its
 Dockerfiles or Terraform checked. Its cost: a wider tool means a wider
-action to trust, and rule 3 of ADR-0011 (pin by SHA) applies to it as to
-any other.
+action to trust. Rule 3 of ADR-0011 (pin by SHA) applies to it as to any
+other.
 
 ### GitHub only (Dependabot alerts, `dependency-review-action`)
 
 Nothing to install: the dependency graph exports an SPDX SBOM, alerts
 report vulnerable dependencies, and `actions/dependency-review-action` can
 fail a pull request that adds one. Its limits: it sees manifests the
-dependency graph understands, not an image's operating-system packages,
-and the SBOM it exports describes the default branch today, not a release.
+dependency graph understands, not an image's operating-system packages. The
+SBOM it exports describes the default branch today, not a release.
 Write `github` as the scanner if that is enough for you.
 
 ### `fail_on: high`
 
 Stricter. Each high finding with a fix stops the merges until the update
-lands; on a repository without automerge
+lands. On a repository without automerge
 ([ADR-0018](ADR-0018-dependencies.md)), that is often enough to have the
 gate turned off.
 
@@ -298,7 +297,7 @@ here. See ADR-0001 for the check command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own, and names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
-- Revision 3: rule 2 scans the development dependencies, and the pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.
-- Revision 4: rule 8 keeps a vulnerability that is not yet public in the forge's private channel, sorts a finding by the five things an agent can name, and asks for a `SECURITY.md` and private reporting. The keys are unchanged: nothing to rule on again; add a `SECURITY.md` and turn on private reporting if you have neither.
-- Revision 5: with `grype`, the check reads that a workflow runs Grype on pull requests and on a schedule, and that it scans the development dependencies (rule 2). The keys are unchanged: nothing to rule on again; add the `check:` line, and set `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` if the check fails.
+- Revision 2: rule 4 leaves an ignore rule to a person whatever ADR-0022's `review.by` says, in a pull request of its own. It names `continue-on-error`, `|| true` and a skipping `if:` as silencing. The keys are unchanged: nothing to rule on again.
+- Revision 3: rule 2 scans the development dependencies. The pipeline example has Syft write the SBOM with them, since Grype alone leaves them out of a lockfile. The keys are unchanged: nothing to rule on again; a pipeline copied from revision 2 scans only the runtime dependencies.
+- Revision 4: rule 8 keeps a vulnerability that is not yet public in the forge's private channel. It sorts a finding by the five things an agent can name, and asks for a `SECURITY.md` and private reporting. The keys are unchanged: nothing to rule on again; add a `SECURITY.md` and turn on private reporting if you have neither.
+- Revision 5: with `grype`, the check reads that a workflow runs Grype on pull requests and on a schedule. It also reads that it scans the development dependencies (rule 2). The keys are unchanged: nothing to rule on again; add the `check:` line, and set `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` if the check fails.

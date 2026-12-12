@@ -21,18 +21,18 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent writing an entry point (an HTTP route,
-a command, a configuration reader) does not know **what to describe the
-shape of incoming data with**. It writes a hand-made check, different at
+Take an agent writing an entry point: an HTTP route, a command, a
+configuration reader. While these keys are empty, it does not know **what to
+describe the shape of incoming data with**. It writes a hand-made check, different at
 every boundary, or none at all, and lets a missing field become a default
 nobody wanted.
 
 **A boundary is any point where data enters without the running code
 having produced it**: request body, configuration file, queue message,
 environment variable, command-line argument. Two less obvious cases count
-too: **a row read from a database**, which an older version of the code may
-have written, and **a semi-structured column** (`jsonb`, a blob), even inside
-an otherwise validated row.
+too. **A row read from a database**, which an older version of the code may
+have written. And **a semi-structured column** (`jsonb`, a blob), even
+inside an otherwise validated row.
 
 **Why declare rather than check by hand.** Three reasons, in the order they
 bite:
@@ -40,22 +40,22 @@ bite:
 1. **A hand-written check is opt-in, and its coverage decays on its own.**
    Adding a field adds an unvalidated field, silently. The argument holds
    fully for `boundary`, where the model *is* the type. It holds only half
-   for `data_files`: adding a key to a file without adding it to the schema
-   is still possible, but the omission **shows**, because the schema sits
+   for `data_files`. Adding a key to a file without adding it to the schema
+   is still possible. But the omission **shows**, because the schema sits
    next to the file.
 2. **A schema can be read without running anything.** A check buried in a
    function only says what it accepts to someone who reads and runs it.
 3. **A schema is a machine-readable contract.** An agent that must produce
-   conforming data reads the schema; without one it guesses from an example,
-   and **an example never says what is required**, only what was present
-   that day.
+   conforming data reads the schema. Without one it guesses from an example.
+   **An example never says what is required**, only what was present that
+   day.
 
 **Two moments, two guarantees, and neither replaces the other.** `boundary`
 validates **when the program reads** the data: the only protection at run
 time, including against a file edited later. `data_files` validates
-**statically**, when the file is written: the only one that shows the error
-in the editor of whoever makes it, and the only one a reviewer can exercise
-without running the program. A repository that holds data files needs both.
+**statically**, when the file is written. It is the only one that shows the
+error in the editor of whoever makes it. It is the only one a reviewer can
+exercise without running the program. A repository that holds data files needs both.
 
 **Not concerned:** internal structures that your own code produces and
 consumes. They crossed no boundary, and the language already checks them.
@@ -63,10 +63,10 @@ consumes. They crossed no boundary, and the language already checks them.
 ## Decision
 
 **What ontrack-engineering fixes:** data is validated at every boundary. What is
-yours to decide is the **mechanism**. A repository that cannot use any of
-the recommended mechanisms (a performance-critical path, a zero-dependency
-constraint) names another and says why: it departs from the means, never
-from the requirement.
+yours to decide is the **mechanism**. Some repositories cannot use any of
+the recommended mechanisms: a performance-critical path, a zero-dependency
+constraint. Such a repository names another and says why. It departs from
+the means, never from the requirement.
 
 **What ontrack-engineering recommends, and why.**
 
@@ -76,11 +76,15 @@ from the requirement.
 | `validation.data_files` | `json-schema` | the one format editors already consume, and YAML and TOML map onto it. One schema serves the file, the editor, the review and the agent |
 
 **The grid used to set other options aside**, so you can apply it to a
-language not listed here. In order, an option falls if it: **describes
-without validating** at run time; validates **by hand**, field by field, so
-an added field is an uncovered field; exposes **no exportable schema**; or,
-all else equal, has the narrowest ecosystem. For Go, `go-playground/validator`
-passes this grid.
+language not listed here. In order, an option falls if it:
+
+1. **describes without validating** at run time;
+2. validates **by hand**, field by field, so an added field is an uncovered
+   field;
+3. exposes **no exportable schema**;
+4. or, all else equal, has the narrowest ecosystem.
+
+For Go, `go-playground/validator` passes this grid.
 
 **The value's format:** the name the library is installed under (`pydantic`,
 `zod`), with no version. The version lives in your dependency file; copied
@@ -90,7 +94,7 @@ here, it would go stale with nothing to say so.
 Schemas *to type code* would give two sources that drift, which is why the
 boundary recommendation is a type-first library. A data file read by no type
 has no second source to drift from. Where both exist (a file read by a
-model), **the model is authoritative**, and the schema is derived from it or
+model), **the model is authoritative**. The schema is derived from it, or
 aligned by hand in the same pull request.
 
 Everything below disappears when you rule, from this sentence up to the
@@ -145,9 +149,9 @@ Trust what comes in. Tenable only for a repository with no boundary; rule
 | `validation.data_files` | what validates a data file **statically**, without running the program that reads it | `json-schema`, another named mechanism, or `none` |
 
 **`boundary: none` exists, and does not mean "we do not validate".** It
-means this repository **reads no data at run time**: it holds files, and
-nothing runs to consume them, as in a configuration, schema or text
-repository, which still needs `data_files`. A repository that runs code and
+means this repository **reads no data at run time**. It holds files, and
+nothing runs to consume them. A configuration, schema or text repository is
+one, and it still needs `data_files`. A repository that runs code and
 chooses not to validate does not write `none`: it is not compliant, and
 review has to say so.
 
