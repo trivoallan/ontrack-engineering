@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { privateKey, keyLine, onPath, barePath } from './test-helpers.ts';
-import { parseGlossary, readingRule, renderFiles } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles, sentenceRule } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'ontrack-engineering-check.ts');
@@ -2590,8 +2590,10 @@ test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
 // ADR-0028: the glossary row, the generated styles in sync, .vale.ini, Vale in CI.
 const budgets = (adr = 'none', change = 'none', pr = 'none', docs = 'none') =>
   `\n    reading_time:\n      adr: ${adr}\n      change: ${change}\n      docs: ${docs}\n      pull_request: ${pr}`;
-const writing = (glossary = 'docs/glossary.md', reading = budgets()) =>
-  ({ 'ADR-0028-writing.md': `  writing:\n    glossary: ${glossary}\n    loanwords: keep${reading}` });
+const sentences = (english = 'none', french = 'none') =>
+  `\n    sentence_length:\n      english: ${english}\n      french: ${french}`;
+const writing = (glossary = 'docs/glossary.md', reading = budgets(), sentence = sentences()) =>
+  ({ 'ADR-0028-writing.md': `  writing:\n    glossary: ${glossary}\n    loanwords: keep${reading}${sentence}` });
 const french = (key = 'default') => ({ 'ADR-0002-localization.md': `  localization:\n    language:\n      ${key}: french` });
 const GLOSSARY = '| english | french | avoid french | definition |\n| --- | --- | --- | --- |\n| merge request | merge request | requête de fusion | |\n';
 const INI = (style = 'GlossaryFrench') => `StylesPath = .vale/styles\nMinAlertLevel = error\n\n[*.{md,mdx}]\nBasedOnStyles = ${style}\n`;
@@ -2953,4 +2955,38 @@ test('ADR-0028: track rule and section missing, then track none', () => {
   const none = run(wired({ adrs: { ...writing('docs/glossary.md', `${budgets('3')}\n      track: none`), ...french() }, files: { ...reading(), ...trackPkg } }), 'ADR-0028');
   assert.equal(none.status, 0, none.stderr);
   assert.match(none.stdout, /writing\.reading_time\.track is none, nothing to check/);
+});
+
+// ADR-0028 writing.sentence_length: one occurrence rule per language, enabled in some section.
+const SENTENCE_INI = 'MinAlertLevel = warning\n[adr/*.md]\nSentenceLength.English = YES\n';
+
+test('ADR-0028: sentence length wired', () => {
+  const files = { '.vale.ini': SENTENCE_INI, '.vale/styles/SentenceLength/English.yml': sentenceRule(25) };
+  const r = run(wired({ adrs: writing('none', budgets(), sentences('25')), files }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /SentenceLength\/English\.yml matches writing\.sentence_length\.english: 25/);
+  assert.match(r.stdout, /enables SentenceLength\.English in \[adr\/\*\.md\]/);
+  assert.match(r.stdout, /writing\.sentence_length\.french is none, nothing to check/);
+});
+
+test('ADR-0028: sentence length rule missing, stale, or not enabled', () => {
+  const missing = run(wired({ adrs: writing('none', budgets(), sentences('none', '25')), files: { '.vale.ini': SENTENCE_INI } }), 'ADR-0028');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /SentenceLength\/French\.yml is not tracked for writing\.sentence_length\.french: 25; write it as:\nextends: occurrence/);
+  assert.match(missing.stderr, /enables SentenceLength\.French in no section; add it[^\n]*\n\[docs\/adr\/local\/\*\.md\]\nSentenceLength\.French = YES/);
+  const stale = run(wired({ adrs: writing('none', budgets(), sentences('30')), files: { '.vale.ini': SENTENCE_INI, '.vale/styles/SentenceLength/English.yml': sentenceRule(25) } }), 'ADR-0028');
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /does not match writing\.sentence_length\.english: 30[\s\S]*max: 30/);
+  const hidden = run(wired({ adrs: writing('none', budgets(), sentences('25')), files: { '.vale.ini': SENTENCE_INI.replace('warning', 'error'), '.vale/styles/SentenceLength/English.yml': sentenceRule(25) } }), 'ADR-0028');
+  assert.match(hidden.stderr, /hides the sentence-length warnings/);
+});
+
+test('ADR-0028: sentence length not ruled', () => {
+  const absent = run(wired({ adrs: writing('none', budgets(), '') }), 'ADR-0028');
+  assert.notEqual(absent.status, 0);
+  assert.match(absent.stderr, /writing\.sentence_length is not set in .*; rule on it \(revision 5\)/);
+  const empty = run(wired({ adrs: writing('none', budgets(), sentences('')) }), 'ADR-0028');
+  assert.match(empty.stderr, /writing\.sentence_length\.english is not set/);
+  const bad = run(wired({ adrs: writing('none', budgets(), sentences('0')) }), 'ADR-0028');
+  assert.match(bad.stderr, /writing\.sentence_length\.english is not a positive whole number or none: 0/);
 });

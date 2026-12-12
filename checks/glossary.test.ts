@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseGlossary, readingRule, renderFiles } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles, sentenceRule } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const generator = join(here, 'ontrack-engineering-glossary.ts');
@@ -131,4 +131,11 @@ test('reading rule: with sections, only the lines under those headings count', (
   assert.match(rule, /counted := \["## Context", "## Decision"\]/);
   assert.match(rule, /\} else if !fenced && inside \{/);
   assert.doesNotMatch(readingRule(2), /inside/);
+});
+
+test('sentence rule: a Vale occurrence rule per sentence, warning past the threshold', () => {
+  const rule = sentenceRule(25);
+  assert.match(rule, /^extends: occurrence\n/);
+  assert.match(rule, /\nlevel: warning\nscope: sentence\nmax: 25\n/);
+  assert.match(rule, /Sentence of more than 25 words/);
 });

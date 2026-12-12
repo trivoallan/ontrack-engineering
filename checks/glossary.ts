@@ -108,6 +108,19 @@ export function renderFiles(g: Glossary, source: string): Map<string, string> {
   return files;
 }
 
+// ADR-0028 writing.sentence_length: the Vale rule for one language's threshold.
+// Vale's `sentence` scope covers paragraphs, list items, headings and table cells;
+// code spans do not count. A word is the reading rule's: « l'agent » counts as one.
+export const sentenceRule = (max: number) => [
+  'extends: occurrence',
+  `message: "Sentence of more than ${max} words: put one idea in each sentence, or make a list."`,
+  'level: warning',
+  'scope: sentence',
+  `max: ${max}`,
+  "token: '[\\p{L}\\p{N}][\\p{L}\\p{N}''’-]*'",
+  '',
+].join('\n');
+
 // ADR-0028 writing.reading_time: the Vale rule for a budget, at 200 words a minute.
 // A `script` rule on the raw file, as a `metric` rule never sees a table's cells:
 // tables count, fenced code, frontmatter, comments and link targets do not.
