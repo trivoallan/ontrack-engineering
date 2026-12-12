@@ -3,7 +3,7 @@ adr: ADR-0017
 slug: agent-tooling
 title: Agent tooling
 status: accepted
-revision: 3
+revision: 4
 date: 2026-11-17
 authors: [Tristan Rivoallan]
 supersedes: []

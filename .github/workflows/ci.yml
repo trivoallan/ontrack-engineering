@@ -59,6 +59,11 @@ jobs:
       # gate blocks on runs a mise.toml task, the one a contributor runs with
       # `mise run check` before pushing. The commands live there, not here.
       - run: mise run setup
+      # ADR-0020 rule 2 exception: .npmrc lets our own packages skip the
+      # cooldown. Their registry signatures and provenance attestations are
+      # verified here, on every pull request. Not a mise task: it needs
+      # Sigstore's network, and the ADR-0020 check looks for it in a workflow.
+      - run: npm audit signatures
       # package.json "test": tsc --noEmit, then node --test on checks/*.test.ts.
       - run: mise run test
       # ADR-0028: Vale, at mise.toml's version, on the tracked Markdown with the
