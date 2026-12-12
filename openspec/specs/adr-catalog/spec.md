@@ -1699,7 +1699,7 @@ ADR-0028 SHALL be at revision 7, with no `writing.reading_time` key, no reading-
 - **THEN** it holds no `reading_time` key and its `revision` is `7`
 
 ### Requirement: ADR-0030 rules pipeline optimization
-ADR-0030 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0030`, a `summary:`, and the keys `pipeline.timeout` and `pipeline.cache`. It SHALL recommend `30` and `untrusted-only`. Its Decision SHALL fix four rules: no `paths:` or `paths-ignore:` on a workflow that produces a required check or runs on `merge_group`, and no narrowed scan; no cache in a job that publishes, deploys, signs, reads a secret or holds a write permission; `timeout-minutes` on every job; and a `concurrency` group keyed on the pull request that cancels pull request runs only. It SHALL hold three instructions.
+ADR-0030 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0030`, a `summary:`, and the keys `pipeline.timeout` and `pipeline.cache`. It SHALL recommend `30` and `untrusted-only`. Its Decision SHALL state four forge-neutral rules: skip jobs, never the pipeline a merge waits for, and never narrow a scan; no cache in a job that publishes, deploys, signs, reads a secret or holds a write permission; a timeout on every job; and a new push cancels the superseded run, never one on the default branch or a release. It SHALL give each rule's form on GitHub Actions and on GitLab CI, and link a how-to page with examples. Its three instructions SHALL name no forge's syntax.
 
 #### Scenario: Keys
 - **WHEN** ADR-0030's `traits:` block is read

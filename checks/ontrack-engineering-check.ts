@@ -1935,7 +1935,7 @@ function vulnerabilities(root: string, file: string): number {
 }
 
 // ADR-0030 pipeline optimization: the four rules, read from the committed
-// workflows with the indentation reader above. GitHub Actions only.
+// workflows with the indentation reader above, or from .gitlab-ci.yml.
 const Pipeline = z.object({
   timeout: z.string().regex(/^(?:[1-9]\d*|none)$/, 'a positive whole number or none'),
   cache: z.enum(['untrusted-only', 'none']),
@@ -2023,13 +2023,134 @@ function trusted(job: Job, workflowPermissions: string | null): string | null {
   return null;
 }
 
+// --- ADR-0030 on GitLab CI: the same four rules, read from .gitlab-ci.yml.
+// ponytail: the root file only, `extends:` followed within it; an `include:` is not read.
+const GITLAB_KEYWORDS = new Set(['default', 'workflow', 'stages', 'variables', 'include', 'image', 'services', 'cache', 'before_script', 'after_script', 'spec']);
+
+// The top-level blocks of .gitlab-ci.yml, by key: jobs, hidden templates and keywords.
+function gitlabBlocks(text: string): Map<string, Job> {
+  const blocks = new Map<string, Job>();
+  let current: Job | null = null;
+  for (const l of text.split(/\r?\n/)) {
+    if (!l.trim() || l.trimStart().startsWith('#')) continue;
+    if (indent(l) === 0) {
+      const key = l.match(/^["']?([^"':]+)["']?:/)?.[1];
+      current = key ? { id: key, level: -1, lines: [] } : null;
+      if (current) blocks.set(current.id, current);
+      continue;
+    }
+    if (!current) continue;
+    if (current.level === -1) current.level = indent(l);
+    current.lines.push(l);
+  }
+  return blocks;
+}
+
+// A job's own key, else the first template it extends that sets it, else `default:`'s.
+function gitlabKey(blocks: Map<string, Job>, job: Job, key: string, seen = new Set<string>()): { inline: string; block: string[] } | null {
+  const own = jobKey(job, key);
+  if (own) return own;
+  seen.add(job.id);
+  const ext = jobKey(job, 'extends');
+  const parents = ext ? (flow(ext.inline) ?? (ext.inline ? [ext.inline] : ext.block.map((l) => scalar(l.trim().replace(/^-\s*/, ''))))) : [];
+  for (const p of parents.reverse()) {
+    const parent = blocks.get(p);
+    if (parent && !seen.has(p)) {
+      const hit = gitlabKey(blocks, parent, key, seen);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+// A GitLab duration ("1h 30m", "45 minutes", "3600") in minutes; null when it does not parse.
+function minutes(v: string): number | null {
+  const t = v.trim().toLowerCase();
+  if (/^\d+$/.test(t)) return Number(t) / 60;
+  const units: Record<string, number> = { d: 1440, h: 60, m: 1, s: 1 / 60 };
+  let total = 0;
+  let rest = t;
+  for (const m of t.matchAll(/(\d+)\s*(d(?:ays?)?|h(?:ours?|rs?)?|m(?:in(?:utes?|s)?)?|s(?:ec(?:onds?|s)?)?)\b/g)) {
+    total += Number(m[1]) * units[m[2][0]];
+    rest = rest.replace(m[0], '');
+  }
+  return total && !rest.replace(/\band\b|[\s,]/g, '') ? total : null;
+}
+
+const GL_SCAN = /\b(?:grype|trivy|semgrep|codeql|zizmor|gitleaks|betterleaks)\b/;
+
+function gitlabPipeline(root: string, timeout: string, cache: string): string[] {
+  const faults: string[] = [];
+  if (!tracked(root).includes('.gitlab-ci.yml')) {
+    console.log('ADR-0030: no .gitlab-ci.yml is committed, nothing to check');
+    return faults;
+  }
+  const text = readFileSync(join(root, '.gitlab-ci.yml'), 'utf8');
+  const blocks = gitlabBlocks(text);
+  const lines = (b: { inline: string; block: string[] } | null) => (b ? [b.inline, ...b.block].join('\n') : '');
+  const workflow = blocks.get('workflow');
+  const def = blocks.get('default');
+  // Rule 1: `changes:` never decides whether the pipeline runs.
+  if (workflow && /^\s*(?:-\s*)?changes:/m.test(workflow.lines.join('\n'))) {
+    faults.push('.gitlab-ci.yml has changes: under workflow: rules, so a merge request outside the paths gets no pipeline, and "Pipelines must succeed" blocks it; narrow the jobs instead (rule 1)');
+  }
+  // Rule 4: superseded merge request pipelines are cancelled, never the default branch's.
+  const wf = workflow?.lines.join('\n') ?? '';
+  if (!/CI_DEFAULT_BRANCH[\s\S]*?on_new_commit:\s*none/.test(wf)) {
+    faults.push('.gitlab-ci.yml does not keep the default branch from being cancelled: add a workflow: rules entry for $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH with auto_cancel: on_new_commit: none (rule 4)');
+  }
+  const jobs = [...blocks.values()].filter((b) => !GITLAB_KEYWORDS.has(b.id) && !b.id.startsWith('.'));
+  if (!jobs.some((j) => scalar(gitlabKey(blocks, j, 'interruptible')?.inline ?? (def ? jobKey(def, 'interruptible')?.inline ?? '' : '')) === 'true')) {
+    faults.push('no job in .gitlab-ci.yml is interruptible, so a new push leaves the superseded pipeline running: set interruptible: true under default: (rule 4)');
+  }
+  const globalCache = blocks.get('cache') ?? (def ? jobKey(def, 'cache') : null);
+  for (const job of jobs) {
+    const at = `.gitlab-ci.yml job ${job.id}`;
+    const pick = (key: string) => gitlabKey(blocks, job, key) ?? (def ? jobKey(def, key) : null);
+    const script = ['script', 'before_script', 'after_script'].map((k) => lines(gitlabKey(blocks, job, k))).join('\n');
+    // Rule 1: a scan is never narrowed.
+    if (GL_SCAN.test(script) && /^\s*(?:-\s*)?changes:/m.test(lines(gitlabKey(blocks, job, 'rules')) + lines(gitlabKey(blocks, job, 'only')))) {
+      faults.push(`${at} runs a scan and has changes: in its rules; scans are never narrowed (rule 1)`);
+    }
+    // Rule 3: a timeout on every job, within pipeline.timeout.
+    const t = pick('timeout')?.inline;
+    if (!t) faults.push(`${at} has no timeout, and none under default:, so it runs until the project's timeout (rule 3)`);
+    else {
+      const m = minutes(scalar(t));
+      if (m === null) console.log(`ADR-0030: ${at} sets timeout: ${t}, not read`);
+      else if (timeout !== 'none' && m > Number(timeout)) faults.push(`${at} has timeout: ${scalar(t)}, over pipeline.timeout ${timeout} minutes (rule 3)`);
+    }
+    // Rule 4: a job that deploys or releases is never interrupted.
+    const deploys = pick('environment') || gitlabKey(blocks, job, 'release');
+    if (deploys && scalar(pick('interruptible')?.inline ?? '') === 'true') {
+      faults.push(`${at} deploys or releases and is interruptible; set interruptible: false on it (rule 4)`);
+    }
+    // Rule 2: a cache only where nothing is trusted.
+    const own = gitlabKey(blocks, job, 'cache');
+    const cached = own ? !/^\s*\[\s*\]\s*$/.test(own.inline) : !!globalCache;
+    if (!cached) continue;
+    if (cache === 'none') {
+      faults.push(`${at} uses a cache, and pipeline.cache is none (rule 2)`);
+      continue;
+    }
+    const why = deploys ? 'it deploys or releases'
+      : gitlabKey(blocks, job, 'id_tokens') ? 'it holds an ID token'
+        : gitlabKey(blocks, job, 'secrets') ? 'it reads secrets'
+          : null;
+    if (why) faults.push(`${at} uses a cache, but ${why}; set cache: [] on it (rule 2)`);
+  }
+  return faults;
+}
+
 function pipeline(root: string, file: string): number {
   const { timeout, cache } = traitsOf(Pipeline, 'ADR-0030', 'pipeline', file, readFileSync(file, 'utf8'));
   const name = `ADR-0030: pipeline.timeout is ${timeout}, pipeline.cache is ${cache}`;
   console.log(name);
   if (onGitLab(root)) {
-    console.log('ADR-0030: forge.vendor is gitlab, and this revision reads GitHub Actions workflows only: not checked');
-    return UNCHECKED;
+    const faults = gitlabPipeline(root, timeout, cache);
+    for (const f of faults) console.error(`ADR-0030: ${f}`);
+    if (!faults.length) console.log('ADR-0030: .gitlab-ci.yml follows the rules');
+    return faults.length ? 1 : 0;
   }
   const workflows = matching(tracked(root), WORKFLOWS).map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }));
   if (!workflows.length) {

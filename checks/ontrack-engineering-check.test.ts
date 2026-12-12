@@ -3193,8 +3193,48 @@ test('ADR-0030: paths filters on merge_group, on a scan, and on a required check
   assert.match(free.stdout, /docs\.yml filters on paths and produces no required check/);
 });
 
-test('ADR-0030: GitLab is not checked in this revision', () => {
-  const r = run(wired({ adrs: { ...pipe(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab\n    gate: blocking' } }), 'ADR-0030');
-  assert.equal(r.status, 78, r.stdout + r.stderr);
-  assert.match(r.stdout, /reads GitHub Actions workflows only: not checked/);
+// On GitLab: .gitlab-ci.yml, with ADR-0011 forge.vendor: gitlab.
+const glAdrs = (timeout = '30', cache = 'untrusted-only') => ({ ...pipe(timeout, cache), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab\n    gate: blocking' });
+const GL_WORKFLOW = 'workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n      auto_cancel:\n        on_new_commit: none\n    - when: always\n';
+const GL_DEFAULT = 'default:\n  interruptible: true\n  timeout: 20 minutes\n';
+
+test('ADR-0030: a .gitlab-ci.yml that follows the four rules passes', () => {
+  const ci = GL_WORKFLOW + GL_DEFAULT + 'stages: [test, deploy]\n.node:\n  cache:\n    paths: [node_modules/]\n'
+    + 'test:\n  extends: .node\n  script: [npm test]\n  rules:\n    - changes: [src/**/*]\n'
+    + 'scan:\n  timeout: 1h\n  script:\n    - grype .\n'
+    + 'deploy:\n  environment: prod\n  interruptible: false\n  timeout: 10m\n  script: [./deploy]\n';
+  const r = run(wired({ adrs: glAdrs('60'), files: { '.gitlab-ci.yml': ci } }), 'ADR-0030');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /\.gitlab-ci\.yml follows the rules/);
+});
+
+test('ADR-0030: GitLab faults, one per rule', () => {
+  const ci = 'workflow:\n  rules:\n    - changes: [src/**/*]\n' + 'cache:\n  paths: [x/]\n'
+    + 'test:\n  timeout: 2h\n  script: [npm test]\n'
+    + 'scan:\n  timeout: 5m\n  script: [trivy fs .]\n  rules:\n    - changes: [package-lock.json]\n'
+    + 'release:\n  timeout: 5m\n  interruptible: true\n  release:\n    tag_name: v1\n  script: [echo]\n'
+    + 'sign:\n  id_tokens:\n    T:\n      aud: x\n  script: [cosign]\n';
+  const r = run(wired({ adrs: glAdrs(), files: { '.gitlab-ci.yml': ci } }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changes: under workflow: rules/);
+  assert.match(r.stderr, /does not keep the default branch from being cancelled/);
+  assert.match(r.stderr, /job test has timeout: 2h, over pipeline\.timeout 30 minutes/);
+  assert.match(r.stderr, /job scan runs a scan and has changes:/);
+  assert.match(r.stderr, /job release deploys or releases and is interruptible/);
+  assert.match(r.stderr, /job release uses a cache, but it deploys or releases/);
+  assert.match(r.stderr, /job sign has no timeout/);
+  assert.match(r.stderr, /job sign uses a cache, but it holds an ID token/);
+  const quiet = run(wired({ adrs: glAdrs('30', 'none'), files: { '.gitlab-ci.yml': GL_WORKFLOW + 'test:\n  timeout: 3600\n  cache:\n    key: x\n  script: [t]\n' } }), 'ADR-0030');
+  assert.match(quiet.stderr, /no job in \.gitlab-ci\.yml is interruptible/);
+  assert.match(quiet.stderr, /job test has timeout: 3600, over pipeline\.timeout 30/);
+  assert.match(quiet.stderr, /job test uses a cache, and pipeline\.cache is none/);
+});
+
+test('ADR-0030: GitLab without .gitlab-ci.yml, or an unread timeout', () => {
+  const none = run(wired({ adrs: glAdrs() }), 'ADR-0030');
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+  assert.match(none.stdout, /no \.gitlab-ci\.yml is committed/);
+  const odd = run(wired({ adrs: glAdrs(), files: { '.gitlab-ci.yml': GL_WORKFLOW + GL_DEFAULT + 'test:\n  timeout: $T\n  cache: []\n  script: [t]\n' } }), 'ADR-0030');
+  assert.equal(odd.status, 0, odd.stdout + odd.stderr);
+  assert.match(odd.stdout, /job test sets timeout: \$T, not read/);
 });

@@ -3,9 +3,9 @@ adr: ADR-0030
 slug: pipeline-optimization
 title: Pipeline optimization
 summary: >-
-  An agent speeds up CI by narrowing jobs, never required workflows, and
-  caches only in untrusted jobs. Every job has a timeout, and a pull
-  request cancels its superseded runs.
+  An agent speeds up CI by skipping jobs, never the pipeline a merge waits
+  for, and caches only in untrusted jobs. Every job has a timeout, and a
+  new push cancels the superseded run.
 status: proposed
 revision: 1
 date:
@@ -13,9 +13,9 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0030
 instructions:
-  - "Before adding `paths:` or `paths-ignore:` to a workflow, read the default branch's ruleset. If one of its jobs is required, or it runs on `merge_group`, skip jobs with `if:` instead."
-  - "Before adding a cache, read the job's `permissions:` and secrets. Never cache in a job that publishes, deploys, signs, reads a secret or holds a write permission."
-  - "Give every job a `timeout-minutes` within `pipeline.timeout`. Give every workflow on `pull_request` a `concurrency` group keyed on the pull request, cancelling pull request runs only."
+  - "Never filter on changed paths the pipeline a merge waits for, nor a scan. Skip jobs instead, and read the forge's required checks before narrowing anything."
+  - "Before adding a cache, read the job's permissions and secrets. Never cache in a job that publishes, deploys, signs, reads a secret or holds a write permission."
+  - "Give every job a timeout within `pipeline.timeout`. Let a new push cancel the superseded run of a change, never a run on the default branch or a release."
 traits:
   pipeline:
     timeout:
@@ -30,73 +30,47 @@ Proposed
 
 ## Context
 
-An agent asked to make CI faster reaches for two tools. Each can break the
-repository:
+An agent asked to make CI faster reaches for two tools. On any forge, each
+can break the repository:
 
-- **A `paths:` filter on a workflow.** A pull request outside the paths
-  never starts it. If it produces a required check, the pull request waits
-  forever.
+- **A filter on changed paths.** A change outside the paths starts no
+  pipeline. If a merge waits for that pipeline, the change waits forever.
 - **A cache in the wrong job.** Restored in a job that publishes, it lets
   an earlier, less trusted run write the release: cache poisoning.
-
-The track knew both rules only in workflow comments. Speed is rarely the
-problem; an agent that optimizes without these rules is.
 
 ## Decision
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **Narrow jobs, not workflows.** A workflow that produces a required
-   check, or runs on `merge_group`, has no `paths:` or `paths-ignore:`.
-   A first job detects what changed, and the heavy jobs skip with `if:`,
-   which reports success. Scans are never narrowed:
+1. **Skip jobs, never the pipeline a merge waits for.** A job may skip
+   when its files did not change. Scans are never narrowed:
    [ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md),
    [ADR-0024, code scanning](ADR-0024-code-scanning.md) and the audit of
    [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md).
 2. **Cache by trust.** A job with no secret and no write permission may
    cache. A job that publishes, deploys, signs, reads a secret or holds a
    write permission never does.
-3. **Every job has `timeout-minutes`.** GitHub's default is 360 minutes.
-4. **A pull request cancels its superseded runs**, through a
-   `concurrency` group keyed on it. A run on the default branch or a
-   release is never cancelled.
+3. **Every job has a timeout**, shorter than the forge's default.
+4. **A new push cancels the superseded run** of the same change. A run on
+   the default branch or a release is never cancelled.
 
-**The detection job** is `git diff`, with no new dependency:
+**On each forge**, as ADR-0011, forge and CI, rules `forge.vendor`:
 
-```yaml
-changes:
-  runs-on: ubuntu-latest
-  timeout-minutes: 5
-  outputs:
-    code: ${{ steps.diff.outputs.code }}
-  steps:
-    - uses: actions/checkout@<sha> # fetch-depth: 0, persist-credentials: false
-    - id: diff
-      env:
-        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-      run: |
-        if git diff --quiet "$BASE" HEAD -- src/ package-lock.json; then
-          echo code=false >> "$GITHUB_OUTPUT"
-        else
-          echo code=true >> "$GITHUB_OUTPUT"
-        fi
-```
+| Rule | GitHub Actions | GitLab CI |
+| --- | --- | --- |
+| 1. skip jobs | no `paths:` on a workflow behind a required check or on `merge_group`; a job skips with `if:` | no `changes:` under `workflow: rules`; a job skips with `rules: changes:` |
+| 2. trusted job | a write permission, a secret, an `environment:`, no `permissions:` | an `environment:`, `release:`, `id_tokens:` or `secrets:` |
+| 3. timeout | `timeout-minutes` | `timeout:`, on the job or under `default:` |
+| 4. cancel | a `concurrency` group per pull request, cancelling pull request runs only | `interruptible: true`, except deploys; no `auto_cancel` on the default branch |
 
-A heavy job then carries `needs: changes` and an `if:` on its output.
-**The concurrency group**, for a workflow that also runs on the default
-branch:
-
-```yaml
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-```
+How to write each, with examples:
+[optimize a pipeline](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/optimize-a-pipeline.md).
 
 **What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `pipeline.timeout` | `30` | runs take minutes; thirty stops a hang long before six hours |
+| `pipeline.timeout` | `30` | runs take minutes; thirty stops a hang long before the forge does |
 | `pipeline.cache` | `untrusted-only` | a cache saves minutes where nothing trusted runs |
 
 Everything below disappears when you rule, from this sentence up to the
@@ -104,14 +78,10 @@ Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-reads the committed workflows against the four rules. A job calling a
-reusable workflow needs no timeout. A job with no
-permissions counts as trusted: it may write. Actions that cache by
-default, such as setup-node and mise-action, count as caching. In GitHub
-Actions, it also reads the ruleset. Outside
-it, a filtered workflow leaves rule 1 unread, and the check exits 78,
-"not checked". It exits 78 on GitLab too: this revision reads GitHub
-Actions only.
+reads the committed pipeline against your forge's column. In GitHub
+Actions, it also reads the ruleset's required checks.
+Outside it, a workflow filtered on paths leaves rule 1 unread: the check
+exits 78, "not checked". On GitLab, it reads the root `.gitlab-ci.yml`.
 
 ## Consequences
 
@@ -123,14 +93,14 @@ Actions only.
 
 ### Negative
 
-- A required workflow runs on every pull request, even one that touches
-  only documentation. The detection job keeps that run short.
+- The pipeline a merge waits for runs on every change, even one that
+  touches only documentation. Skipped jobs keep that run short.
 - A trusted job rebuilds without a cache, so a release takes longer.
 
 ### Neutral
 
-- GitLab's `rules: changes:` has the same gap under "Pipelines must
-  succeed". A later revision rules it.
+- A forge other than GitHub and GitLab is ruled by the four rules, and
+  not checked.
 
 ## Alternatives Considered
 
@@ -139,7 +109,7 @@ Actions only.
 One ADR fewer. But ADR-0011 is already the longest of the track, and its
 keys rule the forge, not speed.
 
-### `dorny/paths-filter` as the detection job
+### `dorny/paths-filter` as GitHub's detection job
 
 Fewer lines, and it reads globs. It is one more action to pin and to
 admit ([ADR-0020, adding dependencies](ADR-0020-adding-dependencies.md)),
@@ -161,6 +131,8 @@ timeout, and one with a strict supply chain may want no cache at all.
 - Original to ontrack-engineering.
 - [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ADRs are ruled on.
 - [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): the gate, the merge queue and zizmor.
+- [Optimize a pipeline](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/optimize-a-pipeline.md): the how-to, per forge.
+- GitLab: [`interruptible`](https://docs.gitlab.com/ci/yaml/#interruptible), [`workflow:auto_cancel`](https://docs.gitlab.com/ci/yaml/#workflowauto_cancelon_new_commit), [`rules:changes`](https://docs.gitlab.com/ci/yaml/#ruleschanges), [`timeout`](https://docs.gitlab.com/ci/yaml/#timeout).
 - GitHub: [skipped jobs report success](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks), [`concurrency`](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#concurrency), [`timeout-minutes`](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#jobsjob_idtimeout-minutes).
 - zizmor's [`cache-poisoning` audit](https://docs.zizmor.sh/audits/#cache-poisoning).
 - Read on 2026-12-12.
@@ -169,7 +141,7 @@ timeout, and one with a strict supply chain may want no cache at all.
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `pipeline.timeout` | the most minutes a job's `timeout-minutes` may hold | a positive whole number, or `none` for no maximum |
+| `pipeline.timeout` | the most minutes a job's timeout may hold | a positive whole number, or `none` for no maximum |
 | `pipeline.cache` | where a job may cache | `untrusted-only` or `none` |
 
 **`rejected` means the repository optimizes its pipeline without these
