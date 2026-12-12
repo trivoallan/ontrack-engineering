@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { parseGlossary, readingRule, renderFiles, styleName } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles, sentenceRule, styleName } from './glossary.ts';
 
 class CheckError extends Error {}
 
@@ -1532,7 +1532,7 @@ const GENERATED = /^\.vale\/styles\/Glossary[^/]*\//;
 
 function writing(root: string, file: string, opts: Options): number {
   const wired = wiring('ADR-0028', WRITING_ROWS)(root, file, opts);
-  const reading = readingTime(root, file);
+  const reading = readingTime(root, file) && sentenceLength(root, file);
   const glossary = readTraits(readFileSync(file, 'utf8'), 'writing')?.glossary;
   if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired === 0 && reading ? 0 : 1;
   const files = tracked(root);
@@ -1659,6 +1659,47 @@ function readingTime(root: string, file: string): boolean {
       if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
       const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
       if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping ${b.out} out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
+    }
+  }
+  for (const f of faults) console.error(`ADR-0028: ${f}`);
+  return !faults.length;
+}
+
+// ADR-0028 `writing.sentence_length.<language>`: per language ruled as a number, a
+// Vale occurrence rule at warning and a .vale.ini section that enables it. Which
+// files it covers is the repository's choice: the check asks for one section.
+function sentenceLength(root: string, file: string): boolean {
+  const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
+  const faults: string[] = [];
+  const keys = Object.keys(traits).filter((k) => k.startsWith('sentence_length.'));
+  // Absent: an ADR imported before revision 5, as a newer check meets an older ruling. Not a fault.
+  if (!keys.length) console.log(`ADR-0028: writing.sentence_length is not in ${file} (revision 5): nothing to check until you rule it`);
+  const numbers: { language: string; max: number }[] = [];
+  for (const k of keys) {
+    const language = k.slice('sentence_length.'.length);
+    const v = traits[k];
+    const name = `writing.${k}`;
+    if (v === undefined || v === '') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
+    else if (v === 'none') console.log(`ADR-0028: ${name} is none, nothing to check`);
+    else if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) faults.push(`${name} is not a positive whole number or none: ${v}`);
+    else numbers.push({ language, max: Number(v) });
+  }
+  if (numbers.length) {
+    const files = tracked(root);
+    const ini = files.includes('.vale.ini') ? readFileSync(join(root, '.vale.ini'), 'utf8') : null;
+    const sections = ini === null ? null : iniSections(ini);
+    if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the sentence-length warnings: set MinAlertLevel = warning');
+    for (const { language, max } of numbers) {
+      const rule = `${language[0].toUpperCase()}${language.slice(1)}`;
+      const path = `.vale/styles/SentenceLength/${rule}.yml`;
+      const want = sentenceRule(max);
+      if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
+        faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.sentence_length.${language}: ${max}; write it as:\n${want}`);
+      } else console.log(`ADR-0028: ${path} matches writing.sentence_length.${language}: ${max}`);
+      const line = new RegExp(`^SentenceLength\\.${rule}\\s*=\\s*YES$`);
+      const enabled = [...(sections?.entries() ?? [])].filter(([n, ls]) => n && ls.some((l) => line.test(l))).map(([n]) => n);
+      if (enabled.length) console.log(`ADR-0028: .vale.ini enables SentenceLength.${rule} in [${enabled.join('], [')}]`);
+      else faults.push(`.vale.ini enables SentenceLength.${rule} in no section; add it to each section of the files written in ${language}, for instance:\n[docs/adr/local/*.md]\nSentenceLength.${rule} = YES`);
     }
   }
   for (const f of faults) console.error(`ADR-0028: ${f}`);
