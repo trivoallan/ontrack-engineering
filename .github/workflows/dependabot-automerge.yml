@@ -14,6 +14,13 @@ on:
 
 permissions: {}
 
+# ADR-0030 rule 4: a new push to the pull request cancels the run it
+# supersedes. Keyed on the workflow and the pull request, so the other
+# workflows and the other pull requests keep running.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   automerge:
     # The pull request's author, not the actor: a person pushing to a
@@ -21,6 +28,8 @@ jobs:
     # runs this job.
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    # ADR-0030 rule 3: a hung step stops here, not after six hours.
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write

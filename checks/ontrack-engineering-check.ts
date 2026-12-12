@@ -1934,6 +1934,293 @@ function vulnerabilities(root: string, file: string): number {
   return faults.length ? 1 : 0;
 }
 
+// ADR-0030 pipeline optimization: the four rules, read from the committed
+// workflows with the indentation reader above, or from .gitlab-ci.yml.
+const Pipeline = z.object({
+  timeout: z.string().regex(/^(?:[1-9]\d*|none)$/, 'a positive whole number or none'),
+  cache: z.enum(['untrusted-only', 'none']),
+});
+// An exit code ontrack reads as "not checked", neither a pass nor a failure.
+const UNCHECKED = 78;
+// A job that may write what a later run, or a release, trusts.
+const TRUSTING = /^\s*(?:id-token|contents|packages|attestations|deployments)\s*:\s*write\b|^\s*permissions:\s*write-all\b/m;
+// Actions that cache unless told not to, and the input that turns it off.
+const CACHE_BY_DEFAULT: Record<string, string> = {
+  'actions/setup-node': 'package-manager-cache',
+  'actions/setup-go': 'cache',
+  'jdx/mise-action': 'cache',
+  'astral-sh/setup-uv': 'enable-cache',
+};
+// The scans ADR-0019 and ADR-0024 forbid narrowing, and ADR-0011's audit.
+const NARROWING_FORBIDDEN = /^\s*-?\s*uses:\s*["']?(?:github\/codeql-action\/(?:analyze|upload-sarif)|anchore\/scan-action|zizmorcore\/zizmor-action)@|^\s*(?:-\s+)?(?:run:\s*)?(?:grype|zizmor)(?:\s|$)/m;
+
+type Job = { id: string; level: number; lines: string[] };
+
+// Each job under a workflow's top-level `jobs:`, with the lines below its id.
+function jobsOf(text: string): Job[] {
+  const jobs = topLevel(text, /^["']?jobs["']?:/);
+  if (!jobs?.block.length) return [];
+  const top = indent(jobs.block[0]);
+  const out: Job[] = [];
+  for (const l of jobs.block) {
+    if (indent(l) === top) out.push({ id: scalar(l.trim().replace(/:.*$/, '')), level: -1, lines: [] });
+    else if (out.length) {
+      const job = out[out.length - 1];
+      if (job.level === -1) job.level = indent(l);
+      job.lines.push(l);
+    }
+  }
+  return out;
+}
+
+// A key at the job's own level: its inline value, and the lines below it.
+function jobKey(job: Job, key: string): { inline: string; block: string[] } | null {
+  const i = job.lines.findIndex((l) => indent(l) === job.level && l.trim().startsWith(`${key}:`));
+  if (i === -1) return null;
+  const block: string[] = [];
+  for (const l of job.lines.slice(i + 1)) {
+    if (indent(l) <= job.level) break;
+    block.push(l);
+  }
+  return { inline: scalar(job.lines[i].trim().slice(key.length + 1)), block };
+}
+
+// The steps of a job that cache: actions/cache, a `cache:` input, or an action that caches by default.
+function caches(job: Job): string[] {
+  const steps = jobKey(job, 'steps');
+  if (!steps?.block.length) return [];
+  const level = indent(steps.block[0]);
+  const items: string[][] = [];
+  for (const l of steps.block) {
+    if (indent(l) === level && l.trim().startsWith('-')) items.push([l.trim().replace(/^-\s*/, '')]);
+    else if (items.length) items[items.length - 1].push(l.trim());
+  }
+  const input = (step: string[], key: string) => {
+    const kv = step.find((l) => l.startsWith(`${key}:`));
+    return kv === undefined ? undefined : scalar(kv.slice(key.length + 1));
+  };
+  const off = (v: string | undefined) => v !== undefined && /^(?:false|''|"")?$/.test(v);
+  return items.flatMap((step) => {
+    const uses = input(step, 'uses')?.replace(/@.*$/, '') ?? '';
+    const label = uses || 'a run step';
+    if (uses === 'actions/cache' || uses.startsWith('actions/cache/')) return [uses];
+    const def = CACHE_BY_DEFAULT[uses];
+    if (def && !off(input(step, def))) return [`${uses} (${def} is on unless set to false)`];
+    const cache = input(step, 'cache');
+    return cache !== undefined && !off(cache) && cache !== 'none' ? [`${label} with cache: ${cache}`] : [];
+  });
+}
+
+// Why a job is trusted: a write permission, a secret, or a deployment environment; null when none.
+function trusted(job: Job, workflowPermissions: string | null): string | null {
+  const own = jobKey(job, 'permissions');
+  const perms = own ? [own.inline, ...own.block].join('\n') : workflowPermissions;
+  if (perms === null) return 'it declares no permissions, so it holds the repository\'s default, which may write';
+  if (perms.trim() === 'write-all' || TRUSTING.test(perms)) return 'it holds a write permission';
+  const secret = job.lines.join('\n').match(/\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)([\w-]+)/);
+  if (secret) return `it reads secrets.${secret[1]}`;
+  if (jobKey(job, 'environment')) return 'it deploys to an environment';
+  return null;
+}
+
+// --- ADR-0030 on GitLab CI: the same four rules, read from .gitlab-ci.yml.
+// ponytail: the root file only, `extends:` followed within it; an `include:` is not read.
+const GITLAB_KEYWORDS = new Set(['default', 'workflow', 'stages', 'variables', 'include', 'image', 'services', 'cache', 'before_script', 'after_script', 'spec']);
+
+// The top-level blocks of .gitlab-ci.yml, by key: jobs, hidden templates and keywords.
+function gitlabBlocks(text: string): Map<string, Job> {
+  const blocks = new Map<string, Job>();
+  let current: Job | null = null;
+  for (const l of text.split(/\r?\n/)) {
+    if (!l.trim() || l.trimStart().startsWith('#')) continue;
+    if (indent(l) === 0) {
+      const key = l.match(/^["']?([^"':]+)["']?:/)?.[1];
+      current = key ? { id: key, level: -1, lines: [] } : null;
+      if (current) blocks.set(current.id, current);
+      continue;
+    }
+    if (!current) continue;
+    if (current.level === -1) current.level = indent(l);
+    current.lines.push(l);
+  }
+  return blocks;
+}
+
+// A job's own key, else the first template it extends that sets it, else `default:`'s.
+function gitlabKey(blocks: Map<string, Job>, job: Job, key: string, seen = new Set<string>()): { inline: string; block: string[] } | null {
+  const own = jobKey(job, key);
+  if (own) return own;
+  seen.add(job.id);
+  const ext = jobKey(job, 'extends');
+  const parents = ext ? (flow(ext.inline) ?? (ext.inline ? [ext.inline] : ext.block.map((l) => scalar(l.trim().replace(/^-\s*/, ''))))) : [];
+  for (const p of parents.reverse()) {
+    const parent = blocks.get(p);
+    if (parent && !seen.has(p)) {
+      const hit = gitlabKey(blocks, parent, key, seen);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+// A GitLab duration ("1h 30m", "45 minutes", "3600") in minutes; null when it does not parse.
+function minutes(v: string): number | null {
+  const t = v.trim().toLowerCase();
+  if (/^\d+$/.test(t)) return Number(t) / 60;
+  const units: Record<string, number> = { d: 1440, h: 60, m: 1, s: 1 / 60 };
+  let total = 0;
+  let rest = t;
+  for (const m of t.matchAll(/(\d+)\s*(d(?:ays?)?|h(?:ours?|rs?)?|m(?:in(?:utes?|s)?)?|s(?:ec(?:onds?|s)?)?)\b/g)) {
+    total += Number(m[1]) * units[m[2][0]];
+    rest = rest.replace(m[0], '');
+  }
+  return total && !rest.replace(/\band\b|[\s,]/g, '') ? total : null;
+}
+
+const GL_SCAN = /\b(?:grype|trivy|semgrep|codeql|zizmor|gitleaks|betterleaks)\b/;
+
+function gitlabPipeline(root: string, timeout: string, cache: string): string[] {
+  const faults: string[] = [];
+  if (!tracked(root).includes('.gitlab-ci.yml')) {
+    console.log('ADR-0030: no .gitlab-ci.yml is committed, nothing to check');
+    return faults;
+  }
+  const text = readFileSync(join(root, '.gitlab-ci.yml'), 'utf8');
+  const blocks = gitlabBlocks(text);
+  const lines = (b: { inline: string; block: string[] } | null) => (b ? [b.inline, ...b.block].join('\n') : '');
+  const workflow = blocks.get('workflow');
+  const def = blocks.get('default');
+  // Rule 1: `changes:` never decides whether the pipeline runs.
+  if (workflow && /^\s*(?:-\s*)?changes:/m.test(workflow.lines.join('\n'))) {
+    faults.push('.gitlab-ci.yml has changes: under workflow: rules, so a merge request outside the paths gets no pipeline, and "Pipelines must succeed" blocks it; narrow the jobs instead (rule 1)');
+  }
+  // Rule 4: superseded merge request pipelines are cancelled, never the default branch's.
+  const wf = workflow?.lines.join('\n') ?? '';
+  if (!/CI_DEFAULT_BRANCH[\s\S]*?on_new_commit:\s*none/.test(wf)) {
+    faults.push('.gitlab-ci.yml does not keep the default branch from being cancelled: add a workflow: rules entry for $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH with auto_cancel: on_new_commit: none (rule 4)');
+  }
+  const jobs = [...blocks.values()].filter((b) => !GITLAB_KEYWORDS.has(b.id) && !b.id.startsWith('.'));
+  if (!jobs.some((j) => scalar(gitlabKey(blocks, j, 'interruptible')?.inline ?? (def ? jobKey(def, 'interruptible')?.inline ?? '' : '')) === 'true')) {
+    faults.push('no job in .gitlab-ci.yml is interruptible, so a new push leaves the superseded pipeline running: set interruptible: true under default: (rule 4)');
+  }
+  const globalCache = blocks.get('cache') ?? (def ? jobKey(def, 'cache') : null);
+  for (const job of jobs) {
+    const at = `.gitlab-ci.yml job ${job.id}`;
+    const pick = (key: string) => gitlabKey(blocks, job, key) ?? (def ? jobKey(def, key) : null);
+    const script = ['script', 'before_script', 'after_script'].map((k) => lines(gitlabKey(blocks, job, k))).join('\n');
+    // Rule 1: a scan is never narrowed.
+    if (GL_SCAN.test(script) && /^\s*(?:-\s*)?changes:/m.test(lines(gitlabKey(blocks, job, 'rules')) + lines(gitlabKey(blocks, job, 'only')))) {
+      faults.push(`${at} runs a scan and has changes: in its rules; scans are never narrowed (rule 1)`);
+    }
+    // Rule 3: a timeout on every job, within pipeline.timeout.
+    const t = pick('timeout')?.inline;
+    if (!t) faults.push(`${at} has no timeout, and none under default:, so it runs until the project's timeout (rule 3)`);
+    else {
+      const m = minutes(scalar(t));
+      if (m === null) console.log(`ADR-0030: ${at} sets timeout: ${t}, not read`);
+      else if (timeout !== 'none' && m > Number(timeout)) faults.push(`${at} has timeout: ${scalar(t)}, over pipeline.timeout ${timeout} minutes (rule 3)`);
+    }
+    // Rule 4: a job that deploys or releases is never interrupted.
+    const deploys = pick('environment') || gitlabKey(blocks, job, 'release');
+    if (deploys && scalar(pick('interruptible')?.inline ?? '') === 'true') {
+      faults.push(`${at} deploys or releases and is interruptible; set interruptible: false on it (rule 4)`);
+    }
+    // Rule 2: a cache only where nothing is trusted.
+    const own = gitlabKey(blocks, job, 'cache');
+    const cached = own ? !/^\s*\[\s*\]\s*$/.test(own.inline) : !!globalCache;
+    if (!cached) continue;
+    if (cache === 'none') {
+      faults.push(`${at} uses a cache, and pipeline.cache is none (rule 2)`);
+      continue;
+    }
+    const why = deploys ? 'it deploys or releases'
+      : gitlabKey(blocks, job, 'id_tokens') ? 'it holds an ID token'
+        : gitlabKey(blocks, job, 'secrets') ? 'it reads secrets'
+          : null;
+    if (why) faults.push(`${at} uses a cache, but ${why}; set cache: [] on it (rule 2)`);
+  }
+  return faults;
+}
+
+function pipeline(root: string, file: string): number {
+  const { timeout, cache } = traitsOf(Pipeline, 'ADR-0030', 'pipeline', file, readFileSync(file, 'utf8'));
+  const name = `ADR-0030: pipeline.timeout is ${timeout}, pipeline.cache is ${cache}`;
+  console.log(name);
+  if (onGitLab(root)) {
+    const faults = gitlabPipeline(root, timeout, cache);
+    for (const f of faults) console.error(`ADR-0030: ${f}`);
+    if (!faults.length) console.log('ADR-0030: .gitlab-ci.yml follows the rules');
+    return faults.length ? 1 : 0;
+  }
+  const workflows = matching(tracked(root), WORKFLOWS).map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }));
+  if (!workflows.length) {
+    console.log('ADR-0030: no workflow is committed, nothing to check');
+    return 0;
+  }
+  const faults: string[] = [];
+  const narrowed: { f: string; text: string }[] = [];
+  for (const { f, text } of workflows) {
+    const events = onEvents(text);
+    const permissions = topLevel(text, /^permissions:/);
+    const wfPerms = permissions ? [permissions.inline, ...permissions.block].join('\n') : null;
+    // Rule 1: a paths filter on the workflow, never on merge_group or a scan.
+    if (topLevel(text, ON)?.block.some((l) => /^(?:paths|paths-ignore):/.test(l.trim()))) {
+      if (events.includes('merge_group')) faults.push(`${f} runs on merge_group and has a paths filter, so the queue can wait for a check that never starts; narrow its jobs with if: instead (rule 1)`);
+      else if (NARROWING_FORBIDDEN.test(text)) faults.push(`${f} runs a scan ADR-0019, ADR-0024 or ADR-0011 rules and has a paths filter; scans are never narrowed (rule 1)`);
+      else narrowed.push({ f, text });
+    }
+    // Rule 4: a pull request cancels its superseded runs, and only its own.
+    if (events.includes('pull_request')) {
+      const c = topLevel(text, /^concurrency:/);
+      const group = c?.block.find((l) => l.trim().startsWith('group:'))?.trim().slice(6).trim() ?? c?.inline ?? '';
+      const cancel = scalar(c?.block.find((l) => l.trim().startsWith('cancel-in-progress:'))?.trim().slice(19) ?? '');
+      if (!c) faults.push(`${f} runs on pull_request with no concurrency group; add one keyed on the pull request, with cancel-in-progress (rule 4)`);
+      else if (!/github\.(?:ref|head_ref)\b|pull_request\.number/.test(group)) faults.push(`${f}'s concurrency group is not keyed on the pull request: use github.event.pull_request.number or github.ref (rule 4)`);
+      else if (cancel === 'true' && (events.includes('push') || events.includes('release'))) faults.push(`${f} cancels in progress on push or release too; use cancel-in-progress: \${{ github.event_name == 'pull_request' }} (rule 4)`);
+      else if (cancel !== 'true' && !/^\$\{\{.*pull_request.*\}\}$/.test(cancel)) faults.push(`${f}'s concurrency does not cancel a superseded pull request run: set cancel-in-progress (rule 4)`);
+    }
+    for (const job of jobsOf(text)) {
+      const at = `${f} job ${job.id}`;
+      // A job that calls a reusable workflow takes no timeout-minutes: the called jobs carry it.
+      if (jobKey(job, 'uses')) continue;
+      // Rule 3: every job has timeout-minutes, within pipeline.timeout.
+      const t = jobKey(job, 'timeout-minutes')?.inline;
+      if (t === undefined || t === '') faults.push(`${at} has no timeout-minutes, so a hung run holds a runner for six hours (rule 3)`);
+      else if (!/^\d+$/.test(t)) console.log(`ADR-0030: ${at} sets timeout-minutes from an expression, not read`);
+      else if (timeout !== 'none' && Number(t) > Number(timeout)) faults.push(`${at} has timeout-minutes: ${t}, over pipeline.timeout ${timeout} (rule 3)`);
+      // Rule 2: a cache only where nothing is trusted.
+      const cached = caches(job);
+      if (!cached.length) continue;
+      if (cache === 'none') faults.push(`${at} caches (${cached.join(', ')}), and pipeline.cache is none (rule 2)`);
+      else {
+        const why = trusted(job, wfPerms);
+        if (why) faults.push(`${at} caches (${cached.join(', ')}), but ${why}; remove the cache from this job (rule 2)`);
+      }
+    }
+  }
+  // Rule 1 in GitHub Actions: no required check comes from a workflow with a paths filter.
+  let unread = false;
+  if (narrowed.length) {
+    const read = branchRules(root, 'ADR-0030', `ADR-0030: ${narrowed.map(({ f }) => f).join(', ')} filter(s) on paths`);
+    if (read === null) {
+      console.log(`ADR-0030: ${narrowed.map(({ f }) => f).join(', ')} filter(s) on paths, and whether one produces a required check needs the ruleset`);
+      unread = true;
+    } else {
+      const required = read.rules.filter((r) => r?.type === 'required_status_checks')
+        .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
+      for (const { f, text } of narrowed) {
+        const hit = required.filter((c) => jobNames(text).includes(c));
+        if (hit.length) faults.push(`${f} has a paths filter and produces ${hit.join(', ')}, which the ruleset on ${read.branch} requires: a pull request outside the paths can never merge (rule 1)`);
+        else console.log(`ADR-0030: ${f} filters on paths and produces no required check`);
+      }
+    }
+  }
+  for (const f of faults) console.error(`ADR-0030: ${f}`);
+  if (faults.length) return 1;
+  console.log(`ADR-0030: ${workflows.length} workflow(s) follow the rules${unread ? ', except rule 1, not read' : ''}`);
+  return unread ? UNCHECKED : 0;
+}
+
 const CHECKS: Record<string, Check> = {
   'ADR-0001': adrs,
   'ADR-0025': tools,
@@ -1944,6 +2231,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0027': infrastructure,
   'ADR-0028': writing,
   'ADR-0029': readingLoad,
+  'ADR-0030': pipeline,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,

@@ -40,10 +40,11 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0027 | infrastructure | proposed |
 | ADR-0028 | writing | proposed |
 | ADR-0029 | reading-load | proposed |
+| ADR-0030 | pipeline-optimization | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
-- **THEN** they are exactly the twenty-nine files in the table, with the slugs shown
+- **THEN** they are exactly the thirty files in the table, with the slugs shown
 
 #### Scenario: No other track is named
 - **WHEN** `adr/` is searched for the name of the track these ADRs were first adapted from, or for one of its decision numbers
@@ -1696,3 +1697,10 @@ ADR-0028 SHALL be at revision 7, with no `writing.reading_time` key, no reading-
 #### Scenario: Budgets moved
 - **WHEN** ADR-0028's `traits:` block is read
 - **THEN** it holds no `reading_time` key and its `revision` is `7`
+
+### Requirement: ADR-0030 rules pipeline optimization
+ADR-0030 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0030`, a `summary:`, and the keys `pipeline.timeout` and `pipeline.cache`. It SHALL recommend `30` and `untrusted-only`. Its Decision SHALL state four forge-neutral rules: skip jobs, never the pipeline a merge waits for, and never narrow a scan; no cache in a job that publishes, deploys, signs, reads a secret or holds a write permission; a timeout on every job; and a new push cancels the superseded run, never one on the default branch or a release. It SHALL give each rule's form on GitHub Actions and on GitLab CI, and link a how-to page with examples. Its three instructions SHALL name no forge's syntax.
+
+#### Scenario: Keys
+- **WHEN** ADR-0030's `traits:` block is read
+- **THEN** it holds `pipeline.timeout` and `pipeline.cache`, both empty
