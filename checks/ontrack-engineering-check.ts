@@ -2221,6 +2221,65 @@ function pipeline(root: string, file: string): number {
   return unread ? UNCHECKED : 0;
 }
 
+// ADR-0031 task runner: the five task names, listed from the runner the repository rules.
+const Tasks = z.object({ runner: z.enum(['mise', 'just', 'make', 'scripts', 'none']) });
+const TASK_NAMES = ['setup', 'test', 'lint', 'build', 'check'];
+
+// The repository's tasks with their descriptions, or the exit code when they cannot be listed.
+function listTasks(root: string, runner: string): Map<string, string> | number {
+  if (runner === 'mise') {
+    const r = spawnSync('mise', ['-C', root, 'tasks', 'ls', '--json'], { cwd: root, encoding: 'utf8' });
+    if (isEnoent(r.error)) throw new CheckError(`ADR-0031: tasks.runner is mise, but mise is not installed; install mise, then ${HINT}`);
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new CheckError(`ADR-0031: tasks.runner is mise, but mise tasks failed: ${r.stderr.trim()}\nRun \`mise trust\` in this repository, then check again`);
+    const tasks = z.array(z.object({ name: z.string(), description: z.string().nullish(), global: z.boolean().optional() })).parse(JSON.parse(r.stdout));
+    return new Map(tasks.filter((t) => !t.global).map((t) => [t.name, t.description ?? '']));
+  }
+  if (runner === 'just') {
+    const r = spawnSync('just', ['--summary'], { cwd: root, encoding: 'utf8' });
+    if (isEnoent(r.error)) {
+      console.log('ADR-0031: tasks.runner is just, but just is not installed, so the recipes are not listed');
+      return UNCHECKED;
+    }
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new CheckError(`ADR-0031: tasks.runner is just, but just --summary failed: ${r.stderr.trim()}`);
+    return new Map(r.stdout.split(/\s+/).filter(Boolean).map((n) => [n, '']));
+  }
+  if (runner === 'make') {
+    const file = ['GNUmakefile', 'makefile', 'Makefile'].find((f) => tracked(root).includes(f));
+    if (!file) throw new CheckError('ADR-0031: tasks.runner is make, but no Makefile is committed');
+    const text = readFileSync(join(root, file), 'utf8');
+    const targets = [...text.matchAll(/^([A-Za-z0-9_.\-/ ]+?)\s*::?(?![=])/gm)].flatMap((m) => m[1].trim().split(/\s+/));
+    return new Map(targets.map((n) => [n, '']));
+  }
+  // scripts: the package manager's scripts, read from package.json.
+  if (!tracked(root).includes('package.json')) {
+    console.log('ADR-0031: tasks.runner is scripts, but no package.json is committed, so the scripts are not listed');
+    return UNCHECKED;
+  }
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
+  return new Map(Object.keys(manifest.scripts ?? {}).map((n) => [n, '']));
+}
+
+function taskRunner(root: string, file: string): number {
+  const { runner } = traitsOf(Tasks, 'ADR-0031', 'tasks', file, readFileSync(file, 'utf8'));
+  const name = `ADR-0031: tasks.runner is ${runner}`;
+  if (runner === 'none') {
+    console.log(`${name}, nothing to check`);
+    return 0;
+  }
+  console.log(name);
+  const tasks = listTasks(root, runner);
+  if (typeof tasks === 'number') return tasks;
+  const missing = TASK_NAMES.filter((t) => !tasks.has(t));
+  const bare = runner === 'mise' ? TASK_NAMES.filter((t) => tasks.has(t) && !tasks.get(t)?.trim()) : [];
+  if (missing.length) console.error(`${name}, but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} missing; a task with nothing to do stays, as a no-op whose description says why (rule 2)`);
+  if (bare.length) console.error(`${name}, but ${bare.join(', ')} ${bare.length > 1 ? 'have' : 'has'} no description; mise tasks shows it to whoever looks for a command`);
+  if (missing.length || bare.length) return 1;
+  console.log(`ADR-0031: ${TASK_NAMES.join(', ')} are all there`);
+  return 0;
+}
+
 const CHECKS: Record<string, Check> = {
   'ADR-0001': adrs,
   'ADR-0025': tools,
@@ -2232,6 +2291,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0028': writing,
   'ADR-0029': readingLoad,
   'ADR-0030': pipeline,
+  'ADR-0031': taskRunner,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,

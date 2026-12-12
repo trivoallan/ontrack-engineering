@@ -14,7 +14,9 @@ The `test` check SHALL install the dependencies from `package-lock.json`
 without resolving them again, run `npm test`, run this pull request's own
 ADR-0006 check on the commits between the base branch and the pull
 request's head, and run this pull request's own ADR-0009 and ADR-0016
-checks. The check SHALL fail when any of them fails. The workflow SHALL
+checks. Each of these steps SHALL run a task of `mise.toml` through
+`mise run` (ADR-0031): `setup`, `test`, `lint`, `check:commits` and
+`check:adrs`. The check SHALL fail when any of them fails. The workflow SHALL
 declare read-only `contents` permission, use no secret, and pin every
 action by commit SHA with its tag in a comment.
 
@@ -122,3 +124,10 @@ no secret beyond the job's own token.
 #### Scenario: Finding fails the job
 - **WHEN** a pull request adds a workflow step using an action by tag
 - **THEN** the `zizmor` check fails and its log names `unpinned-uses`
+
+### Requirement: Repository tasks
+`mise.toml` SHALL define the tasks `setup`, `test`, `lint`, `build` and `check`, each with a description, plus `check:commits` and `check:adrs`. `test` SHALL run `npm test` and `build` `npm run build`. `check` SHALL depend on `test`, `lint`, `check:commits` and `check:adrs`, so that `mise run check` runs before pushing what the `test` check blocks on.
+
+#### Scenario: One command before pushing
+- **WHEN** a contributor runs `mise run check`
+- **THEN** the tests, Vale, the ADR-0006 check and the checkout's ADR checks run
