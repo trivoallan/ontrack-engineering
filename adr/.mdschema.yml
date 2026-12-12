@@ -131,6 +131,9 @@ frontmatter:
     - { name: "traits.reading.budget.issue", optional: true }
     - { name: "traits.reading.budget.comment", optional: true }
     - { name: "traits.reading.code_spans", optional: true }
+    # ADR-0030: `timeout` is a number or `none`, left untyped as above.
+    - { name: "traits.pipeline.timeout", optional: true }
+    - { name: "traits.pipeline.cache", enum: [untrusted-only, none], optional: true }
 structure:
   - heading:
       pattern: "^# .+"

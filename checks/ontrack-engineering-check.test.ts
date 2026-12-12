@@ -3085,3 +3085,116 @@ test('ADR-0029: keys empty, absent or invalid', () => {
   const noIssue = run(wired({ adrs: load('none', 'none', '') }), 'ADR-0029');
   assert.match(noIssue.stderr, /reading\.budget\.issue is not set/);
 });
+
+// --- ADR-0030 pipeline optimization: the four rules, read from the committed workflows.
+const pipe = (timeout = '30', cache = 'untrusted-only') => ({ 'ADR-0030-pipeline-optimization.md': `  pipeline:\n    timeout: ${timeout}\n    cache: ${cache}` });
+const PR_CONC = 'concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}\n  cancel-in-progress: true\n';
+// A workflow: `on`, top-level `extra` (permissions, concurrency), then the jobs.
+const flow30 = (on: string, jobs: string, extra = `permissions:\n  contents: read\n${PR_CONC}`) => `on:\n${on}\n${extra}jobs:\n${jobs}`;
+const job30 = (id: string, body = '', timeout = '10') =>
+  `  ${id}:\n    runs-on: ubuntu-latest\n${timeout ? `    timeout-minutes: ${timeout}\n` : ''}${body}    steps:\n      - run: echo hi\n`;
+const stepJob = (id: string, steps: string, body = '') => `  ${id}:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n${body}    steps:\n${steps}`;
+const ci30 = (cwd: string, rules: object[]) => {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(cwd, '.rules.json'), JSON.stringify(rules));
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in */rules/branches/*) cat "${join(cwd, '.rules.json')}";; *) echo main;; esac\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0030'], { PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r' });
+};
+
+test('ADR-0030: workflows that follow the four rules pass', () => {
+  const files = {
+    '.github/workflows/ci.yml': flow30('  pull_request:', job30('test', '', '30') + stepJob('build', '      - uses: actions/setup-node@abc # v6\n        with:\n          cache: npm\n')),
+    '.github/workflows/release.yml': flow30('  push:\n    branches: [main]', stepJob('publish', '      - uses: actions/setup-node@abc # v6\n        with:\n          package-manager-cache: false\n', '    permissions:\n      id-token: write\n') + '  call:\n    uses: o/r/.github/workflows/x.yml@abc\n', 'permissions: {}\n'),
+    '.github/workflows/both.yml': flow30('  pull_request:\n  push:\n    branches: [main]', job30('a', '', '${{ inputs.t }}'), 'permissions: {}\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == \'pull_request\' }}\n'),
+  };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /3 workflow\(s\) follow the rules/);
+  assert.match(r.stdout, /job a sets timeout-minutes from an expression, not read/);
+});
+
+test('ADR-0030: no workflow, nothing to check', () => {
+  const r = run(wired({ adrs: pipe('none', 'none') }), 'ADR-0030');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /no workflow is committed/);
+});
+
+test('ADR-0030: keys empty or invalid', () => {
+  const empty = run(wired({ adrs: pipe('') }), 'ADR-0030');
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.stderr, /pipeline\.timeout is not set/);
+  const bad = run(wired({ adrs: pipe('0') }), 'ADR-0030');
+  assert.match(bad.stderr, /pipeline\.timeout is not a positive whole number or none/);
+  const cache = run(wired({ adrs: pipe('30', 'always') }), 'ADR-0030');
+  assert.match(cache.stderr, /pipeline\.cache has an unknown value: always/);
+});
+
+test('ADR-0030: timeouts missing or over the maximum', () => {
+  const files = { '.github/workflows/ci.yml': flow30('  push:', job30('a', '', '') + job30('b', '', '60')) };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /job a has no timeout-minutes/);
+  assert.match(r.stderr, /job b has timeout-minutes: 60, over pipeline\.timeout 30/);
+});
+
+test('ADR-0030: concurrency missing, not keyed, not cancelling, or cancelling main', () => {
+  const files = {
+    '.github/workflows/none.yml': flow30('  pull_request:', job30('a'), 'permissions: {}\n'),
+    '.github/workflows/key.yml': flow30('  pull_request:', job30('a'), 'concurrency:\n  group: ci\n  cancel-in-progress: true\n'),
+    '.github/workflows/keep.yml': flow30('  pull_request:', job30('a'), 'concurrency:\n  group: x-${{ github.ref }}\n'),
+    '.github/workflows/main.yml': flow30('  pull_request:\n  push:', job30('a'), 'concurrency:\n  group: x-${{ github.ref }}\n  cancel-in-progress: true\n'),
+  };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /none\.yml runs on pull_request with no concurrency group/);
+  assert.match(r.stderr, /key\.yml's concurrency group is not keyed on the pull request/);
+  assert.match(r.stderr, /keep\.yml's concurrency does not cancel/);
+  assert.match(r.stderr, /main\.yml cancels in progress on push or release too/);
+});
+
+test('ADR-0030: a cache in a trusted job, or any cache with none', () => {
+  const cacheStep = '      - uses: actions/cache@abc # v4\n        with:\n          path: x\n';
+  const files = {
+    '.github/workflows/rel.yml': flow30('  push:', stepJob('write', cacheStep, '    permissions:\n      contents: write\n')
+      + stepJob('secret', '      - uses: jdx/mise-action@abc\n        env:\n          T: ${{ secrets.NPM_TOKEN }}\n', '    permissions: {}\n')
+      + stepJob('deploy', '      - uses: actions/setup-python@abc\n        with:\n          cache: pip\n', '    permissions: {}\n    environment: prod\n')
+      + stepJob('bare', '      - uses: actions/setup-go@abc\n'), ''),
+  };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /job write caches \(actions\/cache\), but it holds a write permission/);
+  assert.match(r.stderr, /job secret caches \(jdx\/mise-action .*\), but it reads secrets\.NPM_TOKEN/);
+  assert.match(r.stderr, /job deploy caches \(actions\/setup-python with cache: pip\), but it deploys to an environment/);
+  assert.match(r.stderr, /job bare caches .*, but it declares no permissions/);
+  const none = run(wired({ adrs: pipe('30', 'none'), files: { '.github/workflows/ci.yml': flow30('  push:', stepJob('t', cacheStep)) } }), 'ADR-0030');
+  assert.match(none.stderr, /job t caches \(actions\/cache\), and pipeline\.cache is none/);
+});
+
+test('ADR-0030: paths filters on merge_group, on a scan, and on a required check', () => {
+  const filtered = (on: string, jobs = job30('a')) => flow30(`  pull_request:\n    paths: [src/**]\n${on}`, jobs);
+  const files = {
+    '.github/workflows/q.yml': filtered('  merge_group:'),
+    '.github/workflows/scan.yml': filtered('', stepJob('s', '      - uses: anchore/scan-action@abc\n')),
+  };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /q\.yml runs on merge_group and has a paths filter/);
+  assert.match(r.stderr, /scan\.yml runs a scan .* scans are never narrowed/);
+  const narrow = { '.github/workflows/docs.yml': filtered('', job30('lint') + job30('test')) };
+  const local = run(wired({ adrs: pipe(), files: narrow }), 'ADR-0030');
+  assert.equal(local.status, 78, local.stdout + local.stderr);
+  assert.match(local.stdout, /whether one produces a required check needs the ruleset/);
+  const required = ci30(wired({ adrs: pipe(), files: narrow }), [requires(false, 'test')]);
+  assert.equal(required.status, 1);
+  assert.match(required.stderr, /docs\.yml has a paths filter and produces test, which the ruleset on main requires/);
+  const free = ci30(wired({ adrs: pipe(), files: narrow }), [requires(false, 'other')]);
+  assert.equal(free.status, 0, free.stdout + free.stderr);
+  assert.match(free.stdout, /docs\.yml filters on paths and produces no required check/);
+});
+
+test('ADR-0030: GitLab is not checked in this revision', () => {
+  const r = run(wired({ adrs: { ...pipe(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab\n    gate: blocking' } }), 'ADR-0030');
+  assert.equal(r.status, 78, r.stdout + r.stderr);
+  assert.match(r.stdout, /reads GitHub Actions workflows only: not checked/);
+});
