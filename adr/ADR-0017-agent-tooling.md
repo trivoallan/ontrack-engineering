@@ -6,7 +6,7 @@ summary: >-
   Pin every agent skill and plugin to a commit, from a marketplace in the
   repository. Recommended: Claude Code as the agent host.
 status: proposed
-revision: 3
+revision: 4
 date:
 authors: []
 supersedes: []
@@ -92,6 +92,12 @@ host reads them, and a trait copying them would drift.
      run.
 5. **Skills an OpenSpec schema lists** are installed only on explicit
    request in the session, as [ADR-0016](ADR-0016-changes.md) rule 3 says.
+6. **Skills a pinned tool generates** stay in the repository, not in a
+   global install. OpenSpec writes one copy under `.agents/skills/<name>/`
+   and links it from `.claude/skills/<name>/`. Both are committed, with
+   `skillsScope: project` in `openspec/config.yaml`. They are regenerated
+   by `openspec update` at the version `package.json` pins, never edited
+   by hand.
 
 **What each contributor still has to do.** `enabledPlugins` installs
 nothing. After accepting the workspace trust dialog for the repository,
@@ -128,6 +134,9 @@ Neither the marketplace nor vendored skills load in cloud sessions.
    for a skill only opencode uses.
 5. **Skills an OpenSpec schema lists** are installed only on explicit
    request in the session, as [ADR-0016](ADR-0016-changes.md) rule 3 says.
+6. **Skills a pinned tool generates** follow rule 6 for `claude-code`.
+   opencode reads `.claude/skills/`, where the links sit, so one copy
+   serves both hosts.
 
 `opencode.json` (the versions are examples; write the ones you reviewed):
 
@@ -325,3 +334,4 @@ a repository that already ruled must rule on again.
 
 - Revision 2: `agent.host` (one value) became `agent.hosts`, a list of `claude-code` and `opencode`, with rules for `opencode`. Rule again: write your former value as a one-item list (`agent.hosts: [claude-code]`), or `agent.hosts: []` for `none`; add `opencode` if contributors use it.
 - Revision 3: `copilot` (GitHub Copilot CLI) joins `agent.hosts`, with its rules. Nothing to rule on again unless contributors use Copilot CLI: then add `copilot`, and the `PreToolUse` hooks ADR-0022 shows.
+- Revision 4: rule 6 for skills a pinned tool generates, written for OpenSpec 2.x. One copy sits in `.agents/skills/`, linked from `.claude/skills/`, in project scope. Nothing to rule on again: run `openspec update` once the OpenSpec pin reaches 2.x.
