@@ -60,7 +60,7 @@
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
-    "@fission-ai/openspec": "1.13.1",
+    "@fission-ai/openspec": "2.3.0",
     "@trivoallan/ontrack": "^0.10.0",
     "@types/node": "22.20.7",
     "trivoallan": "npm:@trivoallan/ontrack-engineering@^0.12.0",

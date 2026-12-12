@@ -116,18 +116,15 @@ hexadecimal characters.
 - **THEN** it reports no error
 
 ### Requirement: Vendored OpenSpec skills committed
-The OpenSpec skills under `.claude/skills/openspec-*/` and commands under
-`.claude/commands/opsx/` SHALL be tracked, each carrying the OpenSpec
-version that generated it, and SHALL be exactly what that version of the
-OpenSpec CLI generates.
+The OpenSpec skills SHALL be tracked in project scope: one copy under `.agents/skills/openspec*/`, a link to each from `.claude/skills/`, and `skillsScope: project` in `openspec/config.yaml`. They SHALL be exactly what the OpenSpec CLI pinned in `package.json` generates. No file SHALL be tracked under `.claude/commands/opsx/`.
 
 #### Scenario: Reproducible from the pinned CLI
-- **WHEN** `openspec update` runs with the OpenSpec version named in their `generatedBy` field
-- **THEN** `git status --porcelain .claude/` prints nothing
+- **WHEN** `npx --no-install openspec update` runs with the OpenSpec version `package.json` pins
+- **THEN** `git status --porcelain .agents/ .claude/` prints nothing
 
 #### Scenario: Present in a new worktree
 - **WHEN** a new worktree is created from the default branch
-- **THEN** it holds `.claude/skills/openspec-propose/SKILL.md`
+- **THEN** `.claude/skills/openspec-propose/SKILL.md` resolves to `.agents/skills/openspec-propose/SKILL.md`
 
 ### Requirement: Local agent state stays untracked
 The repository's `.gitignore` SHALL ignore `.claude/worktrees/` and

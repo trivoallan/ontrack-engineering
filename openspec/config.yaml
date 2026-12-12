@@ -1,5 +1,9 @@
 schema: spec-driven
 
+# OpenSpec 2.1+: keep the skills in this repository (.agents/skills, linked
+# from .claude/skills), so every session and reviewer sees the same ones.
+skillsScope: project
+
 # Project context (optional)
 # This is shown to AI when creating artifacts.
 # Add your tech stack, conventions, style guides, domain knowledge, etc.
