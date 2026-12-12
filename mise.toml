@@ -25,3 +25,46 @@ betterleaks = "1.10.1"
 zizmor = "1.32.0"
 # ADR-0028, writing.glossary: the ci job runs Vale on the tracked Markdown.
 vale = "3.30.0"
+
+# ADR-0031 (tasks.runner: mise): the entry point for this repository's
+# commands, for a contributor, the CI and an agent session alike. The five
+# names below are the ADR's; each task calls the package script or the tool,
+# so `npm test` still works. `mise tasks` lists them.
+[tasks.setup]
+description = "Install the pinned tools, then the dependencies from package-lock.json"
+# ADR-0020: npm 12 refuses an install script package.json's allowScripts does not name.
+run = ["mise install --locked", "npm ci --strict-allow-scripts"]
+
+[tasks.test]
+description = "Type-check, then run the tests with coverage"
+run = "npm test"
+
+[tasks.lint]
+description = "Run Vale on the tracked Markdown (ADR-0028)"
+run = "vale $(git ls-files '*.md' '*.mdx')"
+
+[tasks.build]
+description = "Compile the checks to dist/, which the package ships"
+run = "npm run build"
+
+[tasks."check:commits"]
+description = "Lint the commits after origin/$BASE_REF, origin/HEAD by default (ADR-0006)"
+# The checkout's script, not the copy under node_modules: a pull request
+# changing a check is checked by its own version.
+run = 'node checks/ontrack-engineering-check.ts ADR-0006 --from "origin/${BASE_REF:-HEAD}"'
+
+[tasks."check:adrs"]
+description = "Run the checkout's checks the pull request gate blocks on"
+# ADR-0009, 0011, 0018 and 0024 read the repository's settings through gh.
+run = [
+  "node checks/ontrack-engineering-check.ts ADR-0009",
+  "node checks/ontrack-engineering-check.ts ADR-0011",
+  "node checks/ontrack-engineering-check.ts ADR-0018",
+  "node checks/ontrack-engineering-check.ts ADR-0024",
+  "node checks/ontrack-engineering-check.ts ADR-0019",
+  "node checks/ontrack-engineering-check.ts ADR-0016",
+]
+
+[tasks.check]
+description = "Everything the pull request gate blocks on: run it before pushing"
+depends = ["test", "lint", "check:commits", "check:adrs"]

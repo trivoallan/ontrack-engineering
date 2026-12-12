@@ -55,12 +55,15 @@ jobs:
       # lockfile out of date with package.json fails here, and so does any
       # install script not named in package.json's allowScripts. The tests
       # spawn commitlint, a devDependency.
-      - run: npm ci --strict-allow-scripts
+      # ADR-0031 (tasks.runner: mise): each step below that the pull request
+      # gate blocks on runs a mise.toml task, the one a contributor runs with
+      # `mise run check` before pushing. The commands live there, not here.
+      - run: mise run setup
       # package.json "test": tsc --noEmit, then node --test on checks/*.test.ts.
-      - run: npm test
+      - run: mise run test
       # ADR-0028: Vale, at mise.toml's version, on the tracked Markdown with the
       # styles generated from docs/glossary.md. Fails on an error.
-      - run: vale $(git ls-files '*.md' '*.mdx')
+      - run: mise run lint
       # ADR-0006: the pull request's commits are Conventional Commits with a
       # scope from commits.scopes. Runs the checkout's script, not the copy
       # under node_modules, so a pull request changing the check is checked
@@ -77,38 +80,24 @@ jobs:
         # template expanded into the script (template injection).
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: node checks/ontrack-engineering-check.ts ADR-0006 --from "origin/$BASE_REF"
+        run: mise run check:commits
+      # The checkout's checks, from the mise.toml task check:adrs, as above.
       # ADR-0009: the pull request's head branch is <prefix>/<description> with
       # a prefix from branching.prefixes. The script reads it from
-      # GITHUB_HEAD_REF, as the checkout is detached. The checkout's script, as
-      # above, so the tool-branch exemption (release-please--, dependabot/, ...)
-      # is the one in this pull request, not the older pinned copy. Not skipped
-      # for Dependabot: its branches are exempt in the check itself. It also
-      # reads the repository's merge settings (revision 2), through gh with
-      # this job's read-only token.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: node checks/ontrack-engineering-check.ts ADR-0009
-      # ADR-0011 (forge.gate: blocking): a ruleset requires a status check on
-      # main. ADR-0018 (dependencies.automerge: patch): "Allow auto-merge" is
-      # on. ADR-0024 (code_scanning.fail_on: high): a ruleset requires
-      # CodeQL's results at that threshold. Each reads the setting through gh
-      # with this job's read-only token, so a later change to it fails here
-      # (#242, #243, #244).
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node checks/ontrack-engineering-check.ts ADR-0011
-          node checks/ontrack-engineering-check.ts ADR-0018
-          node checks/ontrack-engineering-check.ts ADR-0024
+      # GITHUB_HEAD_REF, as the checkout is detached. Not skipped for
+      # Dependabot: its branches are exempt in the check itself.
+      # ADR-0009 (revision 2), ADR-0011 (forge.gate: blocking), ADR-0018
+      # (dependencies.automerge: patch) and ADR-0024 (code_scanning.fail_on:
+      # high) read the repository's settings through gh with this job's
+      # read-only token, so a later change to one fails here (#242, #243, #244).
       # ADR-0019 (scanner: grype): a workflow runs Grype on pull requests and
       # on a schedule, and scans the development dependencies (rule 2, #257).
-      - run: node checks/ontrack-engineering-check.ts ADR-0019
       # ADR-0016: the configured schema, openspec's validation, and no change
       # left in openspec/changes/ with every task checked (revision 3: a
       # change is archived in the pull request that checks its last task).
-      # The checkout's script, as above; openspec comes from node_modules.
-      - run: node checks/ontrack-engineering-check.ts ADR-0016
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: mise run check:adrs
       # For the reviewer (change add-pr-change-summary, #88): each active
       # OpenSpec change the pull request touches, with a per-requirement diff
       # of its deltas against the current specs, in this job's summary. A

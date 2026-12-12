@@ -3238,3 +3238,86 @@ test('ADR-0030: GitLab without .gitlab-ci.yml, or an unread timeout', () => {
   assert.equal(odd.status, 0, odd.stdout + odd.stderr);
   assert.match(odd.stdout, /job test sets timeout: \$T, not read/);
 });
+
+// --- ADR-0031 task runner: the five task names, listed from the runner.
+const runner = (value: string) => ({ 'ADR-0031-task-runner.md': `  tasks:\n    runner: ${value}` });
+const FIVE = ['setup', 'test', 'lint', 'build', 'check'];
+const miseTasks = (names: string[], described = true) =>
+  names.map((n) => `[tasks.${n}]\n${described ? `description = "${n}"\n` : ''}run = "true"\n`).join('\n');
+// The real mise, trusting the throwaway repository's mise.toml.
+const misePath = spawnSync('sh', ['-c', 'command -v mise'], { encoding: 'utf8' }).stdout.trim();
+const withMise = (dir: string) => runWith(dir, ['ADR-0031'], {
+  PATH: [dirname(misePath), barePath].join(':'),
+  MISE_TRUSTED_CONFIG_PATHS: dir,
+  MISE_GLOBAL_CONFIG_FILE: join(dir, 'no-global.toml'),
+});
+
+test('ADR-0031: mise with the five tasks passes', { skip: !misePath }, () => {
+  const r = withMise(wired({ adrs: runner('mise'), files: { 'mise.toml': miseTasks([...FIVE, 'release']) } }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /setup, test, lint, build, check are all there/);
+});
+
+test('ADR-0031: mise with a task missing fails', { skip: !misePath }, () => {
+  const r = withMise(wired({ adrs: runner('mise'), files: { 'mise.toml': miseTasks(['setup', 'test', 'check']) } }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /tasks\.runner is mise, but lint, build are missing; .*no-op/);
+});
+
+test('ADR-0031: mise with a task without description fails', { skip: !misePath }, () => {
+  const r = withMise(wired({ adrs: runner('mise'), files: { 'mise.toml': miseTasks(FIVE, false) } }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /setup, test, lint, build, check have no description/);
+});
+
+test('ADR-0031: mise not installed', () => {
+  const r = runWith(wired({ adrs: runner('mise') }), ['ADR-0031'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /tasks\.runner is mise, but mise is not installed/);
+});
+
+test('ADR-0031: make reads the Makefile targets', () => {
+  const makefile = '.PHONY: setup test\nVAR := x\nsetup test lint:\n\ttrue\nbuild: setup\n\ttrue\n';
+  const bad = runWith(wired({ adrs: runner('make'), files: { Makefile: makefile } }), ['ADR-0031'], { PATH: barePath });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /but check is missing/);
+  const good = runWith(wired({ adrs: runner('make'), files: { Makefile: `${makefile}check: test lint\n` } }), ['ADR-0031'], { PATH: barePath });
+  assert.equal(good.status, 0, good.stderr);
+});
+
+test('ADR-0031: make without a Makefile fails', () => {
+  const r = runWith(wired({ adrs: runner('make') }), ['ADR-0031'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no Makefile is committed/);
+});
+
+test('ADR-0031: scripts reads package.json', () => {
+  const scripts = Object.fromEntries(FIVE.map((n) => [n, 'true']));
+  const r = runWith(wired({ adrs: runner('scripts'), files: { 'package.json': JSON.stringify({ scripts }) } }), ['ADR-0031'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stderr);
+  const none = runWith(wired({ adrs: runner('scripts') }), ['ADR-0031'], { PATH: barePath });
+  assert.equal(none.status, 78, none.stderr);
+});
+
+test('ADR-0031: just reads the recipes, or is not checked without just', () => {
+  const dir = wired({ adrs: runner('just') });
+  mkdirSync(join(dir, '.tools'), { recursive: true });
+  writeFileSync(join(dir, '.tools', 'just'), '#!/bin/sh\necho "build check lint setup"\n', { mode: 0o755 });
+  const r = runWith(dir, ['ADR-0031'], { PATH: onTools(dir) });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /but test is missing/);
+  const bare = runWith(dir, ['ADR-0031'], { PATH: barePath });
+  assert.equal(bare.status, 78, bare.stderr);
+});
+
+test('ADR-0031: none checks nothing', () => {
+  const r = runWith(wired({ adrs: runner('none') }), ['ADR-0031'], { PATH: barePath });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /tasks\.runner is none, nothing to check/);
+});
+
+test('ADR-0031: runner not set', () => {
+  const r = runWith(wired({ adrs: runner('') }), ['ADR-0031'], { PATH: barePath });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /tasks\.runner is not set/);
+});

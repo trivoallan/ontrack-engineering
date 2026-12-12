@@ -41,10 +41,11 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0028 | writing | proposed |
 | ADR-0029 | reading-load | proposed |
 | ADR-0030 | pipeline-optimization | proposed |
+| ADR-0031 | task-runner | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
-- **THEN** they are exactly the thirty files in the table, with the slugs shown
+- **THEN** they are exactly the thirty-one files in the table, with the slugs shown
 
 #### Scenario: No other track is named
 - **WHEN** `adr/` is searched for the name of the track these ADRs were first adapted from, or for one of its decision numbers
@@ -1704,3 +1705,10 @@ ADR-0030 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ont
 #### Scenario: Keys
 - **WHEN** ADR-0030's `traits:` block is read
 - **THEN** it holds `pipeline.timeout` and `pipeline.cache`, both empty
+
+### Requirement: ADR-0031 rules the task runner
+ADR-0031 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0031`, a `summary:`, and the key `tasks.runner`, whose values are `mise`, `just`, `make`, `scripts` and `none`. It SHALL recommend `mise`. Its Decision SHALL fix five task names every repository answers, `setup`, `test`, `lint`, `build` and `check`; a no-op with a description for a task with nothing to do; tasks that call the package script or the tool rather than copy it; and CI steps that call the tasks, CI-only steps staying inline. Its instructions SHALL name no runner's syntax.
+
+#### Scenario: Key
+- **WHEN** ADR-0031's `traits:` block is read
+- **THEN** it holds `tasks.runner`, empty
