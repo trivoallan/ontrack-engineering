@@ -2317,7 +2317,7 @@ function lockInstalls(root: string): { name: string; version: string }[] {
 // The signatures are `npm audit signatures`' to verify; this reads what they sign.
 function attestedSource(name: string, version: string): string | null {
   const registry = (process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/+$/, '');
-  const url = `${registry}/-/npm/v1/attestations/${name.replace('/', '%2f')}@${version}`;
+  const url = `${registry}/-/npm/v1/attestations/${name.replaceAll('/', '%2f')}@${version}`;
   const r = spawnSync('curl', ['-sS', '--fail-with-body', url], { encoding: 'utf8' });
   if (r.error) throw new CheckError('ADR-0020: curl is not installed, so the provenance of the excluded packages cannot be read');
   if (r.status !== 0 && /\b404\b/.test(r.stderr)) return null;
