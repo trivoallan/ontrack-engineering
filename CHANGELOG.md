@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.15.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.14.0...v0.15.0) (2026-12-12)
+
+
+### Features
+
+* **adr:** a reading-time budget for a track's own ADRs ([#263](https://github.com/trivoallan/ontrack-engineering/issues/263)) ([e18a1fa](https://github.com/trivoallan/ontrack-engineering/commit/e18a1fa4fdd655021b92822c0b920fa95dba202c)), closes [#256](https://github.com/trivoallan/ontrack-engineering/issues/256)
+* **adr:** a summary up front for whoever rules, in ADR-0028 ([#284](https://github.com/trivoallan/ontrack-engineering/issues/284)) ([a80c897](https://github.com/trivoallan/ontrack-engineering/commit/a80c897da4fe0e712ad22f22851453becee74679))
+* **adr:** a task runner as the common entry point, in a new ADR-0031 ([#288](https://github.com/trivoallan/ontrack-engineering/issues/288)) ([5a5055f](https://github.com/trivoallan/ontrack-engineering/commit/5a5055fb3f96d3ac47bde431d021d6e3743dd663)), closes [#287](https://github.com/trivoallan/ontrack-engineering/issues/287)
+* **adr:** pipeline optimization in a new ADR-0030 ([#286](https://github.com/trivoallan/ontrack-engineering/issues/286)) ([21f0389](https://github.com/trivoallan/ontrack-engineering/commit/21f038942b9d5b07832f86ecf38e0b6684f9518d))
+* **adr:** reading load in a new ADR-0029, the budgets out of ADR-0028 ([#285](https://github.com/trivoallan/ontrack-engineering/issues/285)) ([0f3a2f7](https://github.com/trivoallan/ontrack-engineering/commit/0f3a2f7e276b8cd00585306685509c8ecf5e05b4))
+* **adr:** sentence length and lists in ADR-0028 ([#282](https://github.com/trivoallan/ontrack-engineering/issues/282)) ([a8a557d](https://github.com/trivoallan/ontrack-engineering/commit/a8a557d2e633fa578a05626b20feef784ab30b10))
+* **adr:** the ADR-0015 check runs betterleaks too ([#266](https://github.com/trivoallan/ontrack-engineering/issues/266)) ([ea627fc](https://github.com/trivoallan/ontrack-engineering/commit/ea627fc44e696e4c878cb698b21eab49ee4821f7))
+
+
+### Bug Fixes
+
+* **adr:** name the class of tool in ADR-0015, not a vendor ([#265](https://github.com/trivoallan/ontrack-engineering/issues/265)) ([6cb7e23](https://github.com/trivoallan/ontrack-engineering/commit/6cb7e23792e7f3f74d07adecb56f950ade775e9e))
+
 ## [0.14.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.13.1...v0.14.0) (2026-12-10)
 
 
