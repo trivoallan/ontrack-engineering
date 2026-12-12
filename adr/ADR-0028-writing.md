@@ -4,10 +4,9 @@ slug: writing
 title: Writing
 summary: >-
   Agents write the glossary's terms, in short sentences, with the answer
-  first. Vale checks the glossary, the sentence length and the reading
-  time.
+  first. Vale checks the glossary and the sentence length.
 status: proposed
-revision: 6
+revision: 7
 date:
 authors: []
 supersedes: []
@@ -15,17 +14,10 @@ check: npx --no-install ontrack-engineering-check ADR-0028
 instructions:
   - "Write the glossary's term at `writing.glossary`, never a form from the `avoid <language>` column of the language you write. For a term it lacks, follow `writing.loanwords`, and propose an entry in a pull request."
   - "Put one idea in each sentence, within `writing.sentence_length` words for its language. List three or more parallel items or steps. Keep the reasoning in prose."
-  - "Keep each document within its `writing.reading_time` budget, at 200 words a minute; move what does not fit to the layer it belongs to instead of compressing it."
 traits:
   writing:
     glossary:
     loanwords:
-    reading_time:
-      adr:
-      change:
-      docs:
-      pull_request:
-      track:
     sentence_length:
       english:
       french:
@@ -50,12 +42,6 @@ bifurcation », a webhook a « crochet Web ». These are the words of
 GitLab's French interface, and agents reproduce them. The reader stops on
 each one, and some are ambiguous: GitLab translates both *commit* and
 *gate* as « validation ».
-
-Nothing says **how long** a document may be either. An agent writes until
-it has said everything, and a reader stops before the end: an ADR of 2,000
-words takes ten minutes. Michael Nygard, whose format
-[ADR-0001](ADR-0001-record-architecture-decisions.md) picks, asks for one
-or two pages.
 
 Nothing says how long a **sentence** may be. An agent chains clauses with
 a colon, then `else` or semicolons: a list in disguise. A reader who reads
@@ -111,39 +97,20 @@ the repository keeps one glossary.
 | --- | --- | --- |
 | `writing.glossary` | `docs/glossary.md` | beside the documentation ([ADR-0008](ADR-0008-documentation.md)), the same path with or without arc42 |
 | `writing.loanwords` | `keep` | the team already says the English term; a translation the team never uses is a second name to learn. The cost: a reader who does not know the term finds no French one, so the `definition` column explains it |
-| `writing.reading_time.adr` | `2` | each of your own ADRs (`docs/adr/local/`), read in two minutes. The imported ones are left out: you cannot edit them |
-| `writing.reading_time.change` | `2` | each `proposal.md`, `design.md` and `tasks.md` of a change in progress (`openspec/changes/`). Spec deltas follow the behaviour they describe, and the archive is frozen |
-| `writing.reading_time.docs` | `2` | each page under the documentation root ([ADR-0008](ADR-0008-documentation.md) `docs.root`), except the ADRs under `docs/adr/`. A how-to or explanation page that runs past two minutes holds two pages |
-| `writing.reading_time.pull_request` | `1` | a pull request body. No file holds it, so only the instruction carries it |
-| `writing.reading_time.track` | empty: the value of `adr` | in a repository that publishes a track, each of the track's ADRs, counting only `## Context` and `## Decision`: the part an importing team reads to rule. The rest is read once, as an archive |
 | `writing.sentence_length.english` | `25` | the limit of GOV.UK's style guide. Vale's Microsoft style warns at 30 |
 | `writing.sentence_length.french` | `25` | the limit of *Rédiger… simplement*, the joint guide of the French and Québec governments |
 | `writing.summary.adr` | `40` | each of your own ADRs (`docs/adr/local/`): two sentences within the sentence length |
 | `writing.summary.change` | `40` | each `proposal.md` of a change in progress: whoever approves the change reads it first |
 | `writing.summary.track` | empty: the value of `adr` | each ADR of a track, in a repository that publishes one |
 
-**Reading time.** A minute is 200 words, a rate for a reader who reads
-English as a second language. Fenced code does not count; tables do. A
-document over budget is not shortened sentence by sentence: what does not
-belong moves to its layer.
-
-1. **`instructions:`**, copied into AGENTS.md and read in every session:
-   the rules an agent breaks on any task. Three per ADR at most.
-2. **The ADR body:** the decision.
-3. **Everything else, outside the ADR.** What a check reads goes in the
-   check's output. How to do a task goes in a skill or a how-to page.
-   Measurements go in a page of the repository that measured them. What
-   changed goes in the Revisions list.
-
-A rule is written once: when an instruction holds it, the body names it
-and does not repeat it. In this revision the reading-time rules only warn;
-blocking is left to a later one.
+**How long a document may be** is [ADR-0029, reading load](ADR-0029-reading-load.md)'s
+since revision 7: its budgets, its layers and its density rules.
 
 **Sentence length.** One key per language the repository writes in,
 named as ADR-0002 names it; `none` for a language it does not write. A
-word is counted as for the reading time: « l'agent » is one word. A list
+word is counted as in ADR-0029's budgets: « l'agent » is one word. A list
 item, a heading and a table cell each count as a sentence. Code spans do
-not count. The rule warns, like the reading time. A later revision blocks,
+not count. The rule warns. A later revision blocks,
 once the thresholds are calibrated on real repositories. Lists are not
 checked: only the instruction carries them.
 
@@ -242,7 +209,7 @@ Consequences heading, which stays. To rule, follow the steps in
 
    ```ini
    StylesPath = .vale/styles
-   # warning, not error: the reading-time rules warn.
+   # warning, not error: the sentence rules warn.
    MinAlertLevel = warning
 
    [*.{md,mdx}]
@@ -252,38 +219,13 @@ Consequences heading, which stays. To rule, follow the steps in
    [docs/glossary.md]
    GlossaryFrench.Avoid = NO
 
-   # One section per reading-time budget you rule as a number.
+   # The files a sentence rule covers; ADR-0029's sections are a good start.
    [docs/adr/local/*.md]
-   ReadingTime.Adr = YES
-
-   # Vale's * crosses folders: name the files, then keep the archive out.
-   [openspec/changes/*/{proposal,design,tasks}.md]
-   ReadingTime.Change = YES
-
-   [openspec/changes/archive/**/*.md]
-   ReadingTime.Change = NO
-
-   # With docs.root: docs. The ADRs stay out: adr covers your own.
-   [docs/**/*.{md,mdx}]
-   ReadingTime.Docs = YES
-
-   [docs/adr/*/*.md]
-   ReadingTime.Docs = NO
-
-   # In a repository that publishes a track, its ADR folder (ontrack.adr).
-   [adr/*.md]
-   ReadingTime.Track = YES
+   SentenceLength.French = YES
    ```
 
    Enable the sentence rule of each language you rule as a number, in the
-   sections of the files written in it. The same files as the reading
-   time is a good start: add `SentenceLength.French = YES` under each
-   `ReadingTime` line above.
-
-   Commit `.vale/styles/ReadingTime/Adr.yml`, `Change.yml`, `Docs.yml` and `Track.yml` for the
-   budgets you rule as a number: `ontrack check` prints their content when
-   they are missing or out of date. Each is a Vale `script` rule that reads
-   the raw file, so table cells count: a `metric` rule never sees them.
+   sections of the files written in it.
    Commit `.vale/styles/SentenceLength/French.yml`, and `English.yml`, for
    each language you rule as a number: the check prints them too.
 
@@ -327,16 +269,6 @@ it fails when:
   ([ADR-0011](ADR-0011-forge-and-ci.md) `forge.vendor: gitlab`), it looks
   for `vale` in `.gitlab-ci.yml`.
 
-With `writing.reading_time`, for `adr`, `change`, `docs` and `track` ruled
-as a number, it fails in three cases. The rule under
-`.vale/styles/ReadingTime/` is missing or does not match the budget.
-`.vale.ini` has no section enabling it. Or `MinAlertLevel` is above
-`warning`. It prints what to write. `change` has
-no files to check unless ADR-0016 rules `changes.framework: openspec`, and
-`docs` none unless ADR-0008 rules a `docs.root`, and `track` none unless
-`package.json` names the track's ADR folder in `ontrack.adr`. `track` left
-empty takes the value of `adr`.
-
 With `writing.sentence_length`, for each language ruled as a number, it
 fails when `.vale/styles/SentenceLength/<Language>.yml` is missing or does
 not match the threshold, or when no `.vale.ini` section enables it. It
@@ -359,7 +291,6 @@ checked.
 - An agent knows which word to write, and a wrong one fails the pull
   request instead of reaching a reader.
 - The team's vocabulary is written down once, and a newcomer reads it.
-- A document over its budget is reported in the pull request that makes it.
 
 ### Negative
 
@@ -367,8 +298,6 @@ checked.
   generated again after each edit.
 - An `avoid` form that is right in some sentence blocks it: rephrase, or
   narrow the form.
-- A budget counts words, not clarity: a short document can still be
-  unreadable.
 
 ### Neutral
 
@@ -389,11 +318,6 @@ as a glossary.
 Readability scores and lists of banned phrases exist. None is reliable
 enough to block a pull request without blocking good sentences too. Left
 to skills. Sentence length is the exception: reliable enough to warn.
-
-### A budget per path
-
-More flexible than one per type, and it lets a repository leave the
-imported ADRs in scope, where nothing can be done about them.
 
 ### A Y-statement, or the first paragraph of Decision, as the summary
 
@@ -437,12 +361,11 @@ need.
 | --- | --- | --- |
 | `writing.glossary` | where the glossary lives | a relative path, or `none` |
 | `writing.loanwords` | what an agent does with an English term the glossary lacks | `keep` or `translate` |
-| `writing.reading_time` | a reading budget in minutes, under `adr`, `change`, `docs`, `pull_request` and `track` | a positive whole number, or `none`; `track` may be empty, which means the value of `adr` |
 | `writing.sentence_length` | the most words in a sentence, under one key per language (`english`, `french`) | a positive whole number, or `none` |
 | `writing.summary` | the most words in a `summary:`, under `adr`, `change` and `track` | a positive whole number, or `none`; `track` may be empty, which means the value of `adr` |
 
-**`rejected` means the repository keeps no glossary** and no reading
-budget, and lets agents pick their words. Every key is required: an empty key is not a value, except `reading_time.track` and `summary.track`, which take the value of `adr`. The value
+**`rejected` means the repository keeps no glossary** and no rule on
+sentences, and lets agents pick their words. Every key is required: an empty key is not a value, except `summary.track`, which takes the value of `adr`. The value
 is written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
 
@@ -454,3 +377,4 @@ a repository that already ruled must rule on again.
 - Revision 4: a new key, `writing.reading_time.track`, for a repository that publishes a track: each of its ADRs, counting only `## Context` and `## Decision`. Empty, it takes the value of `adr`. Nothing to rule on again; in a track repository, commit the `Track.yml` rule and the `.vale.ini` section `ontrack check` prints, or rule `track: none`.
 - Revision 5: a new key, `writing.sentence_length`, with one threshold per language. The recommended value is 25 words, in English and in French. A Vale `occurrence` rule warns past it. A fourth fixed rule: one idea per sentence, and a list for three or more parallel items. The two glossary instructions merge into one; their meaning is unchanged. Rule on `writing.sentence_length`. Until you do, the check skips it. Then commit the rule and the `.vale.ini` lines `ontrack check` prints.
 - Revision 6: a new key, `writing.summary`, under `adr`, `change` and `track`, recommended 40 words, and a fifth fixed rule. An ADR or a change proposal opens on a `summary:` in its frontmatter that states the decision first. The check blocks on a missing or oversized summary. A ruled local ADR may keep none. Rule on `writing.summary`; until you do, the check skips it.
+- Revision 7: the reading budgets move to [ADR-0029, reading load](ADR-0029-reading-load.md), with their instruction and their layers. `writing.reading_time` goes. Rule ADR-0029, giving `reading.budget` the values you gave `writing.reading_time`; the Vale rules and `.vale.ini` sections stay. Until you do, the check still verifies a `writing.reading_time` your ruling holds.

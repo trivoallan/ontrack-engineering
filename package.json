@@ -29,7 +29,8 @@
     "adr/",
     "dist/ontrack-engineering-check.js",
     "dist/ontrack-engineering-glossary.js",
-    "dist/glossary.js"
+    "dist/glossary.js",
+    "dist/reading-load.js"
   ],
   "bin": {
     "ontrack-engineering-check": "dist/ontrack-engineering-check.js",

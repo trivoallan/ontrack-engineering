@@ -122,6 +122,15 @@ frontmatter:
     # ADR-0028
     - { name: "traits.writing.glossary", type: string, optional: true }
     - { name: "traits.writing.loanwords", enum: [keep, translate], optional: true }
+    # ADR-0029: a number or `none`, left untyped as ADR-0007's coverage target is.
+    # `budget.track` is not listed: empty, it takes the value of `adr`.
+    - { name: "traits.reading.budget.adr", optional: true }
+    - { name: "traits.reading.budget.change", optional: true }
+    - { name: "traits.reading.budget.docs", optional: true }
+    - { name: "traits.reading.budget.pull_request", optional: true }
+    - { name: "traits.reading.budget.issue", optional: true }
+    - { name: "traits.reading.budget.comment", optional: true }
+    - { name: "traits.reading.code_spans", optional: true }
 structure:
   - heading:
       pattern: "^# .+"

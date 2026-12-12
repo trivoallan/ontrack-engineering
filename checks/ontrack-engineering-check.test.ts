@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { privateKey, keyLine, onPath, barePath } from './test-helpers.ts';
 import { parseGlossary, readingRule, renderFiles, sentenceRule } from './glossary.ts';
+import { codeSpanRule, referenceRule } from './reading-load.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'ontrack-engineering-check.ts');
@@ -2812,7 +2813,10 @@ test('ADR-0028: reading budget empty, absent or invalid', () => {
   const empty = run(wired({ adrs: writing('none', budgets('')) }), 'ADR-0028');
   assert.notEqual(empty.status, 0);
   assert.match(empty.stderr, /writing\.reading_time\.adr is not set/);
-  const absent = run(wired({ adrs: writing('none', '') }), 'ADR-0028');
+  const moved = run(wired({ adrs: writing('none', '') }), 'ADR-0028');
+  assert.equal(moved.status, 0, moved.stdout + moved.stderr);
+  assert.match(moved.stdout, /writing\.reading_time is not in .*: the reading budgets are ADR-0029's since revision 7/);
+  const absent = run(wired({ adrs: writing('none', '\n    reading_time:\n      adr: none') }), 'ADR-0028');
   assert.notEqual(absent.status, 0);
   assert.match(absent.stderr, /writing\.reading_time\.pull_request is not set/);
   const bad = run(wired({ adrs: writing('none', budgets('0')) }), 'ADR-0028');
@@ -3035,4 +3039,49 @@ test('ADR-0028: summary not ruled, empty or invalid', () => {
   assert.match(bad.stderr, /writing\.summary\.adr is not a positive whole number or none: 0/);
   const none = run(wired({ adrs: withSummary(summaryKeys('none', 'none', 'none')) }), 'ADR-0028');
   assert.equal(none.status, 0, none.stdout + none.stderr);
+});
+
+// ADR-0029 reading load: the budgets moved from ADR-0028, and the density rules.
+const load = (adr = 'none', codeSpans = '5', extra = '\n      issue: 2\n      comment: 1') =>
+  ({ 'ADR-0029-reading-load.md': `  reading:\n    budget:\n      adr: ${adr}\n      change: none\n      docs: none\n      pull_request: 1\n      track:${extra}\n    code_spans: ${codeSpans}` });
+const LOAD_INI = 'MinAlertLevel = warning\n[docs/adr/local/*.md]\nReadingTime.Adr = YES\nReadingLoad.References = YES\nReadingLoad.CodeSpans = YES\n';
+const loadFiles = (spans = 5): Record<string, string> => ({
+  '.vale.ini': LOAD_INI,
+  '.vale/styles/ReadingTime/Adr.yml': readingRule(2),
+  '.vale/styles/ReadingLoad/References.yml': referenceRule(),
+  '.vale/styles/ReadingLoad/CodeSpans.yml': codeSpanRule(spans),
+});
+
+test('ADR-0029: budgets and density rules wired', () => {
+  const r = run(wired({ adrs: load('2'), files: loadFiles() }), 'ADR-0029');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ReadingTime\/Adr\.yml matches reading\.budget\.adr: 2/);
+  assert.match(r.stdout, /reading\.budget\.issue is 2; issue texts are not files/);
+  assert.match(r.stdout, /ReadingLoad\/References\.yml matches a reference names its subject/);
+  assert.match(r.stdout, /ReadingLoad\/CodeSpans\.yml matches reading\.code_spans: 5/);
+  assert.match(r.stdout, /enables ReadingLoad\.CodeSpans in \[docs\/adr\/local\/\*\.md\]/);
+});
+
+test('ADR-0029: density rules missing, stale, not enabled or hidden', () => {
+  const { '.vale/styles/ReadingLoad/References.yml': _, ...noRef } = loadFiles();
+  const missing = run(wired({ adrs: load(), files: noRef }), 'ADR-0029');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /ReadingLoad\/References\.yml is not tracked for a reference names its subject; write it as:\nextends: existence/);
+  const stale = run(wired({ adrs: load('none', '7'), files: loadFiles(5) }), 'ADR-0029');
+  assert.match(stale.stderr, /CodeSpans\.yml does not match reading\.code_spans: 7[\s\S]*spans \* 100 > 7 \* words/);
+  const off = run(wired({ adrs: load(), files: { ...loadFiles(), '.vale.ini': 'MinAlertLevel = error\n' } }), 'ADR-0029');
+  assert.match(off.stderr, /enables ReadingLoad\.References in no section/);
+  assert.match(off.stderr, /hides the density warnings/);
+  const none = run(wired({ adrs: load('none', 'none'), files: { ...loadFiles(), '.vale.ini': 'MinAlertLevel = warning\n[x]\nReadingLoad.References = YES\n' } }), 'ADR-0029');
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+  assert.match(none.stdout, /reading\.code_spans is none/);
+});
+
+test('ADR-0029: keys empty, absent or invalid', () => {
+  const empty = run(wired({ adrs: load('none', '') }), 'ADR-0029');
+  assert.match(empty.stderr, /reading\.code_spans is not set/);
+  const bad = run(wired({ adrs: load('none', 'x') }), 'ADR-0029');
+  assert.match(bad.stderr, /reading\.code_spans is not a positive whole number or none: x/);
+  const noIssue = run(wired({ adrs: load('none', 'none', '') }), 'ADR-0029');
+  assert.match(noIssue.stderr, /reading\.budget\.issue is not set/);
 });

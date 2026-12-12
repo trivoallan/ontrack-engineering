@@ -6,9 +6,9 @@
 
 **Stop copying your conventions from repo to repo.**
 
-28 decisions (commits, branching, delivery, supply chain, agent tooling)
+29 decisions (commits, branching, delivery, supply chain, agent tooling)
 that every one of your Python or TypeScript repositories on GitHub imports
-and overrules where it disagrees; 19 of them come with a check that runs in
+and overrules where it disagrees; 20 of them come with a check that runs in
 CI. When a decision changes, each repository is told, instead of drifting.
 
 ontrack-engineering is an [ontrack](https://github.com/trivoallan/ontrack) track:
@@ -61,6 +61,7 @@ doesn't fit your repository.
 - [ADR-0026](adr/ADR-0026-agent-identity.md) Agent identity
 - [ADR-0027](adr/ADR-0027-infrastructure.md) Infrastructure
 - [ADR-0028](adr/ADR-0028-writing.md) Writing
+- [ADR-0029](adr/ADR-0029-reading-load.md) Reading load
 
 ### Not covered
 

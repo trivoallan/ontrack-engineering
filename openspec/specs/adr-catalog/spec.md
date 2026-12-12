@@ -39,10 +39,11 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0026 | agent-identity | proposed |
 | ADR-0027 | infrastructure | proposed |
 | ADR-0028 | writing | proposed |
+| ADR-0029 | reading-load | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
-- **THEN** they are exactly the twenty-eight files in the table, with the slugs shown
+- **THEN** they are exactly the twenty-nine files in the table, with the slugs shown
 
 #### Scenario: No other track is named
 - **WHEN** `adr/` is searched for the name of the track these ADRs were first adapted from, or for one of its decision numbers
@@ -1681,3 +1682,17 @@ ADR-0028 SHALL be at revision 6 and hold `writing.summary.adr`, `writing.summary
 #### Scenario: Keys and summaries
 - **WHEN** ADR-0028's `traits:` block and the package's ADRs are read
 - **THEN** ADR-0028 holds the three `writing.summary` keys at `revision: 6`, and each ADR has a `summary:` within 40 words
+
+### Requirement: ADR-0029 rules the reading load
+ADR-0029 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0029`, a `summary:`, and the keys `reading.budget.adr`, `change`, `docs`, `pull_request`, `track`, `issue`, `comment` and `reading.code_spans`. It SHALL recommend 2, 2, 2, 1, empty (the value of `adr`), 2, 1 and 5. Its Decision SHALL fix that a budget is met by moving text to its layer; that a file moves its surplus out and a text with no file folds it in a `<details>` block; that a reference names its subject; and that a rule is written once. It SHALL hold two instructions, and say the rules warn until a later revision.
+
+#### Scenario: Keys
+- **WHEN** ADR-0029's `traits:` block is read
+- **THEN** it holds the seven `reading.budget` keys and `reading.code_spans`, all empty
+
+### Requirement: ADR-0028 hands its budgets to ADR-0029
+ADR-0028 SHALL be at revision 7, with no `writing.reading_time` key, no reading-time instruction, and a sentence that names ADR-0029 for how long a document may be. Its Revisions entry SHALL tell a repository to give `reading.budget` the values of `writing.reading_time`.
+
+#### Scenario: Budgets moved
+- **WHEN** ADR-0028's `traits:` block is read
+- **THEN** it holds no `reading_time` key and its `revision` is `7`
