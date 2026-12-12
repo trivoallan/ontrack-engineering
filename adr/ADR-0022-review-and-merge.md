@@ -2,6 +2,9 @@
 adr: ADR-0022
 slug: review-and-merge
 title: Review and merge
+summary: >-
+  A person reviews every change before it lands, and an agent never merges
+  its own work. Recommended: the maintainer's merge is the review.
 status: proposed
 revision: 4
 date:

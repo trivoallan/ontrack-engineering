@@ -2,6 +2,10 @@
 adr: ADR-0006
 slug: commits
 title: Commits
+summary: >-
+  Commit messages follow Conventional Commits, with its eleven types.
+  Recommended: commitlint checks them, when versions come from commit
+  messages.
 status: proposed
 revision: 2
 date:

@@ -2,6 +2,10 @@
 adr: ADR-0013
 slug: frontend
 title: Frontend
+summary: >-
+  Rule the frontend framework, and keep styling in the design system's
+  tokens. Recommended: Astro, static by default, with islands where a page
+  needs them.
 status: proposed
 revision: 1
 date:

@@ -24,6 +24,8 @@ frontmatter:
     - { name: "adr", type: string }
     - { name: "slug", type: string }
     - { name: "title", type: string }
+    # ADR-0028 rule 5: the answer first, for whoever rules. Its budget is ADR-0028's check.
+    - { name: "summary", type: string, optional: true }
     - { name: "status", enum: [accepted, rejected] }
     - { name: "revision", type: number }
     - { name: "date", format: date }

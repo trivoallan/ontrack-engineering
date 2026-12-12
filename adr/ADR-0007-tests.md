@@ -2,6 +2,9 @@
 adr: ADR-0007
 slug: tests
 title: Tests
+summary: >-
+  Rule a minimum test coverage, enforced in CI. Recommended: 90 per cent,
+  high enough that untested code stands out.
 status: proposed
 revision: 1
 date:

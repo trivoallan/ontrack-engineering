@@ -2,6 +2,9 @@
 adr: ADR-0017
 slug: agent-tooling
 title: Agent tooling
+summary: >-
+  Pin every agent skill and plugin to a commit, from a marketplace in the
+  repository. Recommended: Claude Code as the agent host.
 status: proposed
 revision: 3
 date:

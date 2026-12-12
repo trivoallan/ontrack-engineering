@@ -2,6 +2,10 @@
 adr: ADR-0020
 slug: adding-dependencies
 title: Adding a dependency
+summary: >-
+  An agent adds a dependency only from a named source, at least three days
+  old, declared in the pull request. Recommended: a person approves it,
+  and install scripts are ignored.
 status: proposed
 revision: 1
 date:

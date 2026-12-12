@@ -2,6 +2,10 @@
 adr: ADR-0015
 slug: secrets
 title: Secrets
+summary: >-
+  Keep secrets out of the repository and out of agents' reach.
+  Recommended: a secret manager for storage, and gitleaks refusing a
+  commit that holds a secret.
 status: proposed
 revision: 3
 date:

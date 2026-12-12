@@ -2,6 +2,9 @@
 adr: ADR-0027
 slug: infrastructure
 title: Infrastructure
+summary: >-
+  Manage infrastructure as code, with a remote state, and let a person
+  apply each plan. No tool is recommended: it follows from your providers.
 status: proposed
 revision: 2
 date:

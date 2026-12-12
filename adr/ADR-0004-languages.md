@@ -2,6 +2,10 @@
 adr: ADR-0004
 slug: languages
 title: Languages
+summary: >-
+  Rule the repository's main language, whose tooling is the reference.
+  Recommended: TypeScript or Python, both mature and well handled by
+  coding agents.
 status: proposed
 revision: 1
 date:

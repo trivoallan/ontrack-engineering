@@ -2990,3 +2990,49 @@ test('ADR-0028: sentence length not ruled', () => {
   const bad = run(wired({ adrs: writing('none', budgets(), sentences('0')) }), 'ADR-0028');
   assert.match(bad.stderr, /writing\.sentence_length\.english is not a positive whole number or none: 0/);
 });
+
+// ADR-0028 writing.summary: a frontmatter summary within a word budget.
+const summaryKeys = (adr = '40', change = 'none', track = '') =>
+  `\n    summary:\n      adr: ${adr}\n      change: ${change}\n      track: ${track}`;
+const withSummary = (keys = summaryKeys()) => writing('none', budgets(), `${sentences()}${keys}`);
+const localAdr = (status: string, summary = '') =>
+  `---\nadr: ADR-0001\nstatus: ${status}\n${summary ? `summary: >-\n  ${summary}\n` : ''}---\n# X\n`;
+
+test('ADR-0028: summary present and within budget', () => {
+  const files = { 'docs/adr/local/ADR-0001-x.md': localAdr('proposed', 'Use one thing. Because it is short.') };
+  const r = run(wired({ adrs: withSummary(), files }), 'ADR-0028');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /1 file\(s\) within writing\.summary\.adr: 40/);
+});
+
+test('ADR-0028: summary missing, too long, or on a frozen ADR', () => {
+  const missing = run(wired({ adrs: withSummary(), files: { 'docs/adr/local/ADR-0001-x.md': localAdr('proposed') } }), 'ADR-0028');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /ADR-0001-x\.md has no summary: in its frontmatter \(writing\.summary\.adr\); add one, within 40 words:\nsummary: >-/);
+  const long = run(wired({ adrs: withSummary(summaryKeys('3')), files: { 'docs/adr/local/ADR-0001-x.md': localAdr('proposed', "L'agent writes one two.") } }), 'ADR-0028');
+  assert.match(long.stderr, /its summary runs 4 words, over writing\.summary\.adr: 3/);
+  const frozen = run(wired({ adrs: withSummary(), files: { 'docs/adr/local/ADR-0001-x.md': localAdr('accepted') } }), 'ADR-0028');
+  assert.equal(frozen.status, 0, frozen.stdout + frozen.stderr);
+});
+
+test('ADR-0028: summary of a change proposal and of a track', () => {
+  const adrs = { ...withSummary(summaryKeys('40', '40')), 'ADR-0016-changes.md': '  changes:\n    framework: openspec' };
+  const files = { 'openspec/changes/a/proposal.md': '## Why\n', 'openspec/changes/archive/b/proposal.md': '## Why\n' };
+  const change = run(wired({ adrs, files }), 'ADR-0028');
+  assert.match(change.stderr, /openspec\/changes\/a\/proposal\.md has no summary/);
+  assert.doesNotMatch(change.stderr, /archive/);
+  const track = { 'package.json': '{"ontrack":{"adr":"adr"}}', 'adr/ADR-0001-x.md': localAdr('proposed') };
+  const t = run(wired({ adrs: withSummary(), files: track }), 'ADR-0028');
+  assert.match(t.stderr, /adr\/ADR-0001-x\.md has no summary: in its frontmatter \(writing\.summary\.track\)/);
+});
+
+test('ADR-0028: summary not ruled, empty or invalid', () => {
+  const absent = run(wired({ adrs: writing('none', budgets()) }), 'ADR-0028');
+  assert.match(absent.stdout, /writing\.summary is not in .* \(revision 6\): nothing to check/);
+  const empty = run(wired({ adrs: withSummary(summaryKeys('')) }), 'ADR-0028');
+  assert.match(empty.stderr, /writing\.summary\.adr is not set/);
+  const bad = run(wired({ adrs: withSummary(summaryKeys('0')) }), 'ADR-0028');
+  assert.match(bad.stderr, /writing\.summary\.adr is not a positive whole number or none: 0/);
+  const none = run(wired({ adrs: withSummary(summaryKeys('none', 'none', 'none')) }), 'ADR-0028');
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+});

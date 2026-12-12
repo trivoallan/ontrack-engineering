@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { parseGlossary, readingRule, renderFiles, sentenceRule, styleName } from './glossary.ts';
+import { frontSummary, parseGlossary, readingRule, renderFiles, sentenceRule, styleName, words } from './glossary.ts';
 
 class CheckError extends Error {}
 
@@ -1532,7 +1532,7 @@ const GENERATED = /^\.vale\/styles\/Glossary[^/]*\//;
 
 function writing(root: string, file: string, opts: Options): number {
   const wired = wiring('ADR-0028', WRITING_ROWS)(root, file, opts);
-  const reading = readingTime(root, file) && sentenceLength(root, file);
+  const reading = [readingTime(root, file), sentenceLength(root, file), summaries(root, file)].every(Boolean);
   const glossary = readTraits(readFileSync(file, 'utf8'), 'writing')?.glossary;
   if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired === 0 && reading ? 0 : 1;
   const files = tracked(root);
@@ -1701,6 +1701,63 @@ function sentenceLength(root: string, file: string): boolean {
       if (enabled.length) console.log(`ADR-0028: .vale.ini enables SentenceLength.${rule} in [${enabled.join('], [')}]`);
       else faults.push(`.vale.ini enables SentenceLength.${rule} in no section; add it to each section of the files written in ${language}, for instance:\n[docs/adr/local/*.md]\nSentenceLength.${rule} = YES`);
     }
+  }
+  for (const f of faults) console.error(`ADR-0028: ${f}`);
+  return !faults.length;
+}
+
+// ADR-0028 `writing.summary`: a `summary:` in the frontmatter, within a word budget.
+const statusOf = (text: string) => text.match(/^status:\s*([\w-]+)/m)?.[1] ?? '';
+
+function summaries(root: string, file: string): boolean {
+  const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
+  const faults: string[] = [];
+  const keys = ['adr', 'change', 'track'];
+  if (!keys.some((k) => `summary.${k}` in traits)) {
+    // An ADR imported before revision 6, as a newer check meets an older ruling. Not a fault.
+    console.log(`ADR-0028: writing.summary is not in ${file} (revision 6): nothing to check until you rule it`);
+    return true;
+  }
+  const files = tracked(root);
+  const example = 'summary: >-\n  <the decision, in one sentence>. <its main reason, optional>.';
+  for (const key of keys) {
+    const own = traits[`summary.${key}`];
+    const v = key === 'track' && (own === undefined || own === '') ? traits['summary.adr'] : own;
+    const name = `writing.summary.${key}`;
+    if (v === undefined || v === '') {
+      if (key !== 'track') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
+      continue;
+    }
+    if (v === 'none') { console.log(`ADR-0028: ${name} is none, nothing to check`); continue; }
+    if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
+    const max = Number(v);
+    let scope: string[];
+    // A ruled ADR is frozen (ADR-0001 rule 4): it may lack a summary, but one it holds is measured.
+    let required = (_text: string) => true;
+    if (key === 'adr') {
+      scope = files.filter((f) => /^docs\/adr\/local\/[^/]+\.md$/.test(f));
+      required = (text) => statusOf(text) === 'proposed';
+    } else if (key === 'change') {
+      const fw = toolRuling(root, 'ADR-0016', 'changes', 'framework');
+      if (fw.value !== 'openspec') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
+      scope = files.filter((f) => /^openspec\/changes\/(?!archive\/)[^/]+\/proposal\.md$/.test(f));
+    } else {
+      const dir = trackDir(root);
+      if (!dir) { console.log(`ADR-0028: ${name} is ${v}, but package.json names no ontrack.adr folder, so track has no files to check`); continue; }
+      scope = files.filter((f) => f.startsWith(`${dir}/`) && /\/ADR-[^/]+\.md$/.test(f));
+    }
+    let bad = 0;
+    for (const f of scope) {
+      const text = readFileSync(join(root, f), 'utf8');
+      const summary = frontSummary(text);
+      if (!summary) {
+        if (required(text)) { bad++; faults.push(`${f} has no summary: in its frontmatter (${name}); add one, within ${max} words:\n${example}`); }
+      } else if (words(summary) > max) {
+        bad++;
+        faults.push(`${f}: its summary runs ${words(summary)} words, over ${name}: ${max}; keep the decision, move the rest to the body`);
+      }
+    }
+    if (!bad) console.log(`ADR-0028: ${scope.length} file(s) within ${name}: ${max}`);
   }
   for (const f of faults) console.error(`ADR-0028: ${f}`);
   return !faults.length;

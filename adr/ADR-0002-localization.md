@@ -2,6 +2,10 @@
 adr: ADR-0002
 slug: localization
 title: Localization
+summary: >-
+  Rule which language each medium is written in: documentation, commits,
+  code and comments. Recommended: English everywhere, one language with no
+  rule to remember.
 status: proposed
 revision: 1
 instructions:

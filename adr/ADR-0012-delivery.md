@@ -2,6 +2,10 @@
 adr: ADR-0012
 slug: delivery
 title: Delivery
+summary: >-
+  Rule what the repository ships, how a version is produced and where it
+  is deployed. Recommended: release-please, with release notes written for
+  consumers.
 status: proposed
 revision: 3
 date:

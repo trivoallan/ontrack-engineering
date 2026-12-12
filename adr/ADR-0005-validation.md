@@ -2,6 +2,9 @@
 adr: ADR-0005
 slug: validation
 title: Validation
+summary: >-
+  Validate every input at the boundary against a schema. Recommended:
+  pydantic or zod at run time, and JSON Schema for data files.
 status: proposed
 revision: 1
 date:

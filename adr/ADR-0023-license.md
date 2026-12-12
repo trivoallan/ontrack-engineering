@@ -2,6 +2,9 @@
 adr: ADR-0023
 slug: license
 title: License
+summary: >-
+  Declare a licence, in a LICENSE file and the package manifest.
+  Recommended: MIT, the most common licence on npm.
 status: proposed
 revision: 1
 date:

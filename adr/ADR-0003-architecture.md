@@ -2,6 +2,9 @@
 adr: ADR-0003
 slug: architecture
 title: Software architecture
+summary: >-
+  Rule the software architecture pattern. Recommended: hexagonal, so an
+  agent changes and tests the domain without a running environment.
 status: proposed
 revision: 1
 date:

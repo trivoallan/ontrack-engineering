@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseGlossary, readingRule, renderFiles, sentenceRule } from './glossary.ts';
+import { parseGlossary, readingRule, renderFiles, sentenceRule, frontSummary, words } from './glossary.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const generator = join(here, 'ontrack-engineering-glossary.ts');
@@ -138,4 +138,12 @@ test('sentence rule: a Vale occurrence rule per sentence, warning past the thres
   assert.match(rule, /^extends: occurrence\n/);
   assert.match(rule, /\nlevel: warning\nscope: sentence\nmax: 25\n/);
   assert.match(rule, /Sentence of more than 25 words/);
+});
+
+test('summary: read folded, plain or quoted, and counted as Vale counts words', () => {
+  assert.equal(frontSummary('---\ntitle: X\nsummary: >-\n  One two.\n  Three.\nstatus: proposed\n---\n'), 'One two. Three.');
+  assert.equal(frontSummary('---\nsummary: "Just this."\n---\n'), 'Just this.');
+  assert.equal(frontSummary('---\ntitle: X\n---\nsummary: body\n'), null);
+  assert.equal(frontSummary('no frontmatter'), null);
+  assert.equal(words("L'agent writes vingt-et-un words."), 4);
 });

@@ -2,8 +2,12 @@
 adr: ADR-0028
 slug: writing
 title: Writing
+summary: >-
+  Agents write the glossary's terms, in short sentences, with the answer
+  first. Vale checks the glossary, the sentence length and the reading
+  time.
 status: proposed
-revision: 5
+revision: 6
 date:
 authors: []
 supersedes: []
@@ -25,6 +29,10 @@ traits:
     sentence_length:
       english:
       french:
+    summary:
+      adr:
+      change:
+      track:
 ---
 
 # Writing
@@ -73,6 +81,10 @@ where a rule on style is not.
 4. **One idea per sentence.** Three or more parallel items, or a sequence
    of steps, make a list. The reasoning stays in prose: a list of bullets
    loses the "because".
+5. **The answer comes first.** An ADR and a change proposal open on a
+   `summary:` in their frontmatter, for whoever rules. Its first sentence
+   states the decision, or the change. A second, optional, gives the main
+   reason. The military calls it BLUF, "bottom line up front".
 
 **The glossary** is one Markdown table, with these columns:
 
@@ -106,6 +118,9 @@ the repository keeps one glossary.
 | `writing.reading_time.track` | empty: the value of `adr` | in a repository that publishes a track, each of the track's ADRs, counting only `## Context` and `## Decision`: the part an importing team reads to rule. The rest is read once, as an archive |
 | `writing.sentence_length.english` | `25` | the limit of GOV.UK's style guide. Vale's Microsoft style warns at 30 |
 | `writing.sentence_length.french` | `25` | the limit of *Rédiger… simplement*, the joint guide of the French and Québec governments |
+| `writing.summary.adr` | `40` | each of your own ADRs (`docs/adr/local/`): two sentences within the sentence length |
+| `writing.summary.change` | `40` | each `proposal.md` of a change in progress: whoever approves the change reads it first |
+| `writing.summary.track` | empty: the value of `adr` | each ADR of a track, in a repository that publishes one |
 
 **Reading time.** A minute is 200 words, a rate for a reader who reads
 English as a second language. Fenced code does not count; tables do. A
@@ -131,6 +146,19 @@ item, a heading and a table cell each count as a sentence. Code spans do
 not count. The rule warns, like the reading time. A later revision blocks,
 once the thresholds are calibrated on real repositories. Lists are not
 checked: only the instruction carries them.
+
+**The summary** is a YAML string, folded to fit the frontmatter:
+
+```yaml
+summary: >-
+  Agents write the glossary's term, and Vale blocks a form to avoid in CI.
+  A word list is checkable where a style rule is not.
+```
+
+A ruled ADR is frozen (ADR-0001 rule 4): it may keep no summary. A
+proposed one must have one. Presence and length are checked without
+judgement, so the check blocks. No instruction carries the rule: an agent
+that forgets the summary learns it from the check.
 
 **A starting glossary.** Copy it to `writing.glossary`, then add and remove
 rows. The forge terms' `avoid french` forms come from GitLab's French
@@ -314,6 +342,13 @@ fails when `.vale/styles/SentenceLength/<Language>.yml` is missing or does
 not match the threshold, or when no `.vale.ini` section enables it. It
 prints what to write. Which files the rule covers is yours to choose.
 
+With `writing.summary`, for `adr`, `change` and `track` ruled as a
+number, it fails on a file in scope with no `summary:`, or one over
+budget. It prints what to write. A local ADR needs one only while it is
+`proposed`. `change` covers `openspec/changes/*/proposal.md`, the archive
+left out, and only when ADR-0016 rules `changes.framework: openspec`.
+`track` left empty takes the value of `adr`.
+
 It does not run Vale on your prose, CI does. `writing.loanwords` is not
 checked.
 
@@ -360,6 +395,14 @@ to skills. Sentence length is the exception: reliable enough to warn.
 More flexible than one per type, and it lets a repository leave the
 imported ADRs in scope, where nothing can be done about them.
 
+### A Y-statement, or the first paragraph of Decision, as the summary
+
+A Y-statement (Zdun et al.) holds the context, the decision, the quality
+gained and the cost in one sentence. It is complete, but long, against the
+sentence length. The first paragraph of Decision needs no new field, but a
+check has to guess where it ends. A field is read by a tool too: `ontrack
+plan` may show it.
+
 ### Translate every term (`loanwords: translate`)
 
 One language throughout, which some organisations require of their
@@ -383,6 +426,7 @@ need.
 - Vale: [substitution rules](https://docs.vale.sh/checks/substitution), [`.vale.ini`](https://docs.vale.sh/topics/.vale.ini), [vale-action](https://github.com/vale-cli/vale-action).
 - [GitLab's French translation](https://gitlab.com/gitlab-org/gitlab/-/blob/master/locale/fr/gitlab.po), source of the starting forge terms' `avoid french` forms.
 - [LanguageTool's French style rules](https://github.com/languagetool-org/languagetool/blob/master/languagetool-language-modules/fr/src/main/resources/org/languagetool/rules/fr/style.xml), category `CAT_CALQUES` (rules `ADRESSER_UN_PROBLEME`, `FAIRE_DU_SENS`, `METTRE_L_EMPHASE_SUR`, `METTRE_LE_FOCUS_SUR`, `ASSUMER_QUE`, `CAPITALISER_SUR`, `ETRE_EN_CHARGE`, `METTRE_A_DATE`, `JUSQUA_DATE`, `ALIGNER_AVEC`), and [Grammalecte](https://grammalecte.net/) (`code legacy`): sources of the starting calques. Cited, not copied.
+- [BLUF](https://en.wikipedia.org/wiki/BLUF_(communication)), and Minto's Pyramid Principle: the conclusion first, the arguments after.
 - [GOV.UK, "Sentence length: why 25 words is our limit"](https://insidegovuk.blog.gov.uk/2014/08/04/sentence-length-why-25-words-is-our-limit/), and [*Rédiger… simplement*](https://publications.europa.eu/resource/cellar/725b7eb0-d92e-11e5-8fea-01aa75ed71a1.0020.03/DOC_1) (France–Québec, 2006), section 4.3: sources of the 25-word thresholds. Vale's [`occurrence` rule](https://docs.vale.sh/checks/occurrence) counts them.
 - Read on 2026-12-02; the sentence-length sources on 2026-12-11.
 - Suggested skills: `write-for-humans` from `docs-hygiene@melodic-software`; `tighten-your-output` and `mind-your-maxims` from `discipline@melodic-software`, for sentence style.
@@ -395,9 +439,10 @@ need.
 | `writing.loanwords` | what an agent does with an English term the glossary lacks | `keep` or `translate` |
 | `writing.reading_time` | a reading budget in minutes, under `adr`, `change`, `docs`, `pull_request` and `track` | a positive whole number, or `none`; `track` may be empty, which means the value of `adr` |
 | `writing.sentence_length` | the most words in a sentence, under one key per language (`english`, `french`) | a positive whole number, or `none` |
+| `writing.summary` | the most words in a `summary:`, under `adr`, `change` and `track` | a positive whole number, or `none`; `track` may be empty, which means the value of `adr` |
 
 **`rejected` means the repository keeps no glossary** and no reading
-budget, and lets agents pick their words. Every key is required: an empty key is not a value, except `reading_time.track`, which takes the value of `adr`. The value
+budget, and lets agents pick their words. Every key is required: an empty key is not a value, except `reading_time.track` and `summary.track`, which take the value of `adr`. The value
 is written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
 
@@ -408,3 +453,4 @@ a repository that already ruled must rule on again.
 - Revision 3: the reading-time rule is a Vale `script` rule that counts the words of tables, as this ADR says it should. The `metric` rule of revision 2 counted none. The keys are unchanged: nothing to rule on again; replace `.vale/styles/ReadingTime/*.yml` with what the check prints. Pages heavy with tables may now warn.
 - Revision 4: a new key, `writing.reading_time.track`, for a repository that publishes a track: each of its ADRs, counting only `## Context` and `## Decision`. Empty, it takes the value of `adr`. Nothing to rule on again; in a track repository, commit the `Track.yml` rule and the `.vale.ini` section `ontrack check` prints, or rule `track: none`.
 - Revision 5: a new key, `writing.sentence_length`, with one threshold per language. The recommended value is 25 words, in English and in French. A Vale `occurrence` rule warns past it. A fourth fixed rule: one idea per sentence, and a list for three or more parallel items. The two glossary instructions merge into one; their meaning is unchanged. Rule on `writing.sentence_length`. Until you do, the check skips it. Then commit the rule and the `.vale.ini` lines `ontrack check` prints.
+- Revision 6: a new key, `writing.summary`, under `adr`, `change` and `track`, recommended 40 words, and a fifth fixed rule. An ADR or a change proposal opens on a `summary:` in its frontmatter that states the decision first. The check blocks on a missing or oversized summary. A ruled local ADR may keep none. Rule on `writing.summary`; until you do, the check skips it.
