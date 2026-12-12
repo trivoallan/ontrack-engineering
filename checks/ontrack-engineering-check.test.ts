@@ -3321,3 +3321,97 @@ test('ADR-0031: runner not set', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /tasks\.runner is not set/);
 });
+
+// --- ADR-0020: the cooldown's first-party exclusions. A `curl` on PATH that serves
+// one attestation naming `source`, or a 404 when `source` is null.
+const admissionAdr = (firstParty: string) => ({ 'ADR-0020-adding-dependencies.md': `  admission:\n    approver: person\n    install_scripts: ignored\n    first_party: ${firstParty}` });
+const lock = (packages: Record<string, object>) => `${JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'x' }, ...packages } })}\n`;
+const ALIASED = { 'node_modules/mine': { name: '@o/pkg', version: '1.2.0' }, 'node_modules/other': { version: '3.0.0' } };
+const AUDITED = { '.github/workflows/ci.yml': 'steps:\n  - run: npm audit signatures\n' };
+function attested(cwd: string, source: string | null) {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  const statement = { predicate: { buildDefinition: { externalParameters: { workflow: { repository: source } } } } };
+  const body = JSON.stringify({ attestations: [
+    { predicateType: 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1', bundle: { dsseEnvelope: { payload: Buffer.from('{}').toString('base64') } } },
+    { predicateType: 'https://slsa.dev/provenance/v1', bundle: { dsseEnvelope: { payload: Buffer.from(JSON.stringify(statement)).toString('base64') } } },
+  ] });
+  writeFileSync(join(bin, 'body.json'), body);
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\necho "$@" >> "${join(cwd, '.argv')}"\n${source === null ? 'echo "curl: (22) The requested URL returned error: 404" >&2; exit 22' : `cat "${join(bin, 'body.json')}"`}\n`, { mode: 0o755 });
+  return spawnSync(process.execPath, [script, 'ADR-0020'], { cwd, encoding: 'utf8', env: { ...process.env, PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: '', npm_config_registry: 'https://registry.example.invalid/' } });
+}
+const excluding = (firstParty: string, files: Files = AUDITED) => wired({
+  adrs: admissionAdr(firstParty),
+  files: { '.npmrc': 'min-release-age=3\n# first party\nmin-release-age-exclude[]=@o/pkg\n', 'package-lock.json': lock(ALIASED), ...files },
+});
+
+test('ADR-0020: no exclusion, first_party not ruled yet', () => {
+  const r = run(wired({ adrs: admissionAdr(''), files: { '.npmrc': 'min-release-age=3\n' } }), 'ADR-0020');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /excludes no package from the cooldown; admission\.first_party is not ruled yet/);
+});
+
+test('ADR-0020: approver unknown', () => {
+  const r = run(wired({ adrs: { 'ADR-0020-adding-dependencies.md': '  admission:\n    approver: bot\n    install_scripts: ignored' } }), 'ADR-0020');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /admission\.approver has an unknown value: bot/);
+});
+
+test('ADR-0020: an exclusion with first_party not ruled', () => {
+  const r = attested(excluding(''), 'https://github.com/o/pkg');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /excludes @o\/pkg from the cooldown, but admission\.first_party is not set/);
+});
+
+test('ADR-0020: an excluded package built by a listed repository', () => {
+  const dir = excluding('[https://github.com/o/pkg]');
+  const r = attested(dir, 'https://github.com/o/pkg');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /@o\/pkg@1\.2\.0 was built by https:\/\/github\.com\/o\/pkg/);
+  assert.match(readFileSync(join(dir, '.argv'), 'utf8'), /^-sS --fail-with-body https:\/\/registry\.example\.invalid\/-\/npm\/v1\/attestations\/@o%2fpkg@1\.2\.0$/m);
+});
+
+test('ADR-0020: an owner pattern in first_party', () => {
+  const r = attested(excluding('\n      - https://github.com/o/*'), 'https://github.com/o/pkg');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('ADR-0020: an excluded package built elsewhere', () => {
+  const r = attested(excluding('[https://github.com/o/pkg]'), 'https://github.com/evil/pkg');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /@o\/pkg@1\.2\.0 is excluded from the cooldown, but its provenance names https:\/\/github\.com\/evil\/pkg, which admission\.first_party does not list/);
+});
+
+test('ADR-0020: an excluded package without provenance', () => {
+  const r = attested(excluding('[https://github.com/o/pkg]'), null);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /@o\/pkg@1\.2\.0 is excluded from the cooldown but has no provenance attestation/);
+});
+
+test('ADR-0020: first_party none refuses every exclusion', () => {
+  const r = attested(excluding('none'), 'https://github.com/o/pkg');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /which admission\.first_party does not list/);
+});
+
+test('ADR-0020: first_party that is not a repository', () => {
+  const r = attested(excluding('[o/pkg]'), 'https://github.com/o/pkg');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /admission\.first_party has an unknown value: o\/pkg/);
+});
+
+test('ADR-0020: an exclusion with no workflow running npm audit signatures', () => {
+  const r = attested(excluding('[https://github.com/o/pkg]', {}), 'https://github.com/o/pkg');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no workflow runs npm audit signatures/);
+});
+
+test('ADR-0020: an exclusion nothing installs', () => {
+  const dir = wired({
+    adrs: admissionAdr('[https://github.com/o/pkg]'),
+    files: { '.npmrc': 'min-release-age-exclude = @o/gone\n', 'package-lock.json': lock(ALIASED), ...AUDITED },
+  });
+  const r = attested(dir, 'https://github.com/o/pkg');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /@o\/gone is excluded from the cooldown, and package-lock\.json installs no such package/);
+});
