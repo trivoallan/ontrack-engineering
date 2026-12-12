@@ -18,7 +18,7 @@ jobs:
   apply:
     permissions:
       pull-requests: write
-    uses: trivoallan/ontrack/.github/workflows/apply.yml@aa1b3c0d28755aeff3a9838a7b5116f3f2666818 # v0.10.0
+    uses: trivoallan/ontrack/.github/workflows/apply.yml@8b53ff23f2e30b8c7e6b981600b1a2b6287872bf # v0.12.0
     with:
       routine_id: ${{ vars.APPLY_ROUTINE_ID }}
     secrets:

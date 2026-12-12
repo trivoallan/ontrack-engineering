@@ -1,11 +1,11 @@
 <!-- ontrack:begin -->
 ## Project instructions (ontrack)
 
-When asked to review, rule on or supersede an ADR, run `npx ontrack review [adr]` and follow its output. When asked to record a new decision, run `npx ontrack decide` and follow its output. Before pushing, run `npx ontrack check` and fix what it reports.
+When asked to review, rule on or supersede an ADR, run `npx -p @trivoallan/ontrack ontrack review [adr]` and follow its output. When asked to record a new decision, run `npx -p @trivoallan/ontrack ontrack decide` and follow its output. Before pushing, run `npx -p @trivoallan/ontrack ontrack check` and fix what it reports.
 
 ### Track freshness (local/ADR-0001-track-freshness)
 
-- When the freshness check fails, import the release it names in its own `chore:` pull request, then run `npx ontrack plan` and rule what it asks.
+- When the freshness check fails, import the release it names in its own `chore:` pull request, then run `npx -p @trivoallan/ontrack ontrack plan` and rule what it asks.
 
 ### Record architecture decisions (trivoallan/ADR-0001-record-architecture-decisions)
 
@@ -180,10 +180,13 @@ vulnerabilities:
 admission:
   approver: person
   install_scripts: ignored
+  first_party:
+    - https://github.com/trivoallan/ontrack
+    - https://github.com/trivoallan/ontrack-engineering
 ```
 
 - Take a package's name from its documentation or repository, never from memory, and check that the registry page points back to that repository; in Python, install the distribution name, never the import name.
-- Add a version at least three days old, and declare each addition in the pull request that brings it: name, version, source, why it is needed, and why the standard library or a few lines do not cover it.
+- Add a version at least three days old, unless its provenance attestation names a repository listed in `admission.first_party`, and declare each addition in the pull request that brings it: name, version, source, why it is needed, and why the standard library or a few lines do not cover it.
 - When `admission.approver` is `person`, ask before running any install command, not after; when `admission.install_scripts` is `ignored`, never enable a package's install scripts without naming the exception for approval.
 
 ### Build provenance (trivoallan/ADR-0021-build-provenance)
@@ -252,6 +255,12 @@ writing:
 - Write the term of the glossary at `writing.glossary`, never a form from the `avoid <language>` column of the language you are writing, in documentation, code comments, commit messages and pull requests.
 - For a technical term the glossary lacks, follow `writing.loanwords`, and propose an entry in a pull request, which a person accepts.
 - Keep each document within its `writing.reading_time` budget, at 200 words a minute; move what does not fit to the layer it belongs to instead of compressing it.
+
+### Not yet decided
+
+- Reading load (trivoallan/ADR-0029-reading-load)
+- Pipeline optimization (trivoallan/ADR-0030-pipeline-optimization)
+- Task runner (trivoallan/ADR-0031-task-runner)
 
 <!-- ontrack:end -->
 

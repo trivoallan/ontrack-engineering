@@ -3,7 +3,8 @@ adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
 status: accepted
-revision: 4
+revision: 5
+check: npx --no-install ontrack-engineering-check ADR-0019
 date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
