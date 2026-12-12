@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { codeSpanRule, referenceRule } from './reading-load.ts';
 import { frontSummary, parseGlossary, readingRule, renderFiles, sentenceRule, styleName, words } from './glossary.ts';
 
 class CheckError extends Error {}
@@ -1602,28 +1603,40 @@ function iniSections(text: string): Map<string, string[]> {
   return sections;
 }
 
-function readingTime(root: string, file: string): boolean {
-  const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
+// The reading budgets: ADR-0029 `reading.budget`, or ADR-0028 `writing.reading_time`
+// in a ruling made before ADR-0028's revision 7 moved them.
+type Budgets = { adr: string; group: string; prefix: string; keys: string[] };
+const LEGACY: Budgets = { adr: 'ADR-0028', group: 'writing', prefix: 'reading_time', keys: ['adr', 'change', 'docs', 'pull_request', 'track'] };
+const LOAD: Budgets = { adr: 'ADR-0029', group: 'reading', prefix: 'budget', keys: ['adr', 'change', 'docs', 'pull_request', 'track', 'issue', 'comment'] };
+
+function readingTime(root: string, file: string, at: Budgets = LEGACY): boolean {
+  const traits = readTraits(readFileSync(file, 'utf8'), at.group) ?? {};
   const faults: string[] = [];
+  const say = (m: string) => console.log(`${at.adr}: ${m}`);
+  if (at === LEGACY && !Object.keys(traits).some((k) => k.startsWith('reading_time.'))) {
+    // Revision 7 moved the budgets to ADR-0029: a ruling without them is current.
+    say(`writing.reading_time is not in ${file}: the reading budgets are ADR-0029's since revision 7`);
+    return true;
+  }
   const numbers: { key: string; rule: string; section: string; also?: string; minutes: number; sections?: string[]; off?: string; out?: string }[] = [];
-  for (const key of ['adr', 'change', 'docs', 'pull_request', 'track']) {
+  for (const key of at.keys) {
     // `track` may be left out or empty: it then takes the value of `adr`, as
     // ADR-0002's language overrides take `default`.
-    const own = traits[`reading_time.${key}`];
-    const v = key === 'track' && (own === undefined || own === '') ? traits['reading_time.adr'] : own;
-    const name = `writing.reading_time.${key}`;
+    const own = traits[`${at.prefix}.${key}`];
+    const v = key === 'track' && (own === undefined || own === '') ? traits[`${at.prefix}.adr`] : own;
+    const name = `${at.group}.${at.prefix}.${key}`;
     if (v === undefined || v === '') {
       if (key !== 'track') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
       continue;
     }
-    if (v === 'none') { console.log(`ADR-0028: ${name} is none, nothing to check`); continue; }
+    if (v === 'none') { say(`${name} is none, nothing to check`); continue; }
     if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
-    if (key === 'pull_request') { console.log(`ADR-0028: ${name} is ${v}; pull request bodies are not checked`); continue; }
+    if (key === 'pull_request' || key === 'issue' || key === 'comment') { say(`${name} is ${v}; ${key.replace('_', ' ')} texts are not files, so they are not checked`); continue; }
     if (key === 'docs') {
       // The documentation root ADR-0008 rules; the ADRs under docs/adr/ stay out of it.
       const r = toolRuling(root, 'ADR-0008', 'docs', 'root');
       const dir = typeof r.value === 'string' ? r.value.replace(/\/+$/, '') : '';
-      if (!dir || dir === 'none') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0008')} rules no docs.root, so docs has no files to check`); continue; }
+      if (!dir || dir === 'none') { say(`${name} is ${v}, but ${ref('ADR-0008')} rules no docs.root, so docs has no files to check`); continue; }
       // Vale reads MDX natively; the .md-only section is enough while the root tracks no .mdx page.
       const mdx = tracked(root).some((f) => f.startsWith(`${dir}/`) && f.endsWith('.mdx'));
       numbers.push({ key, rule: 'Docs', section: `${dir}/**/*.{md,mdx}`, also: mdx ? undefined : `${dir}/**/*.md`, minutes: Number(v), off: 'docs/adr/'.startsWith(`${dir}/`) ? 'docs/adr/*/*.md' : undefined, out: 'the ADRs' });
@@ -1632,15 +1645,15 @@ function readingTime(root: string, file: string): boolean {
     if (key === 'track') {
       // A repository that publishes a track names its ADR folder in package.json (`ontrack.adr`).
       const dir = trackDir(root);
-      const from = own === undefined || own === '' ? ' (from writing.reading_time.adr)' : '';
-      if (!dir) { console.log(`ADR-0028: ${name} is ${v}${from}, but package.json names no ontrack.adr folder, so track has no files to check`); continue; }
+      const from = own === undefined || own === '' ? ` (from ${at.group}.${at.prefix}.adr)` : '';
+      if (!dir) { say(`${name} is ${v}${from}, but package.json names no ontrack.adr folder, so track has no files to check`); continue; }
       numbers.push({ key, rule: 'Track', section: `${dir}/*.md`, minutes: Number(v), sections: TRACK_SECTIONS });
       continue;
     }
     const budget = BUDGETS.find((b) => b.key === key)!;
     if (key === 'change') {
       const fw = toolRuling(root, 'ADR-0016', 'changes', 'framework');
-      if (fw.value !== 'openspec') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
+      if (fw.value !== 'openspec') { say(`${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
     }
     numbers.push({ ...budget, minutes: Number(v) });
   }
@@ -1653,15 +1666,15 @@ function readingTime(root: string, file: string): boolean {
       const path = `.vale/styles/ReadingTime/${b.rule}.yml`;
       const want = readingRule(b.minutes, b.sections);
       if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
-        faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.reading_time.${b.key}: ${b.minutes}; write it as:\n${want}`);
-      } else console.log(`ADR-0028: ${path} matches writing.reading_time.${b.key}: ${b.minutes}`);
+        faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${at.group}.${at.prefix}.${b.key}: ${b.minutes}; write it as:\n${want}`);
+      } else say(`${path} matches ${at.group}.${at.prefix}.${b.key}: ${b.minutes}`);
       const enables = [b.section, b.also].some((n) => n && sections?.get(n)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l)));
       if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
       const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
-      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping ${b.out} out of writing.reading_time.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
+      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping ${b.out} out of ${at.group}.${at.prefix}.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
     }
   }
-  for (const f of faults) console.error(`ADR-0028: ${f}`);
+  for (const f of faults) console.error(`${at.adr}: ${f}`);
   return !faults.length;
 }
 
@@ -1761,6 +1774,37 @@ function summaries(root: string, file: string): boolean {
   }
   for (const f of faults) console.error(`ADR-0028: ${f}`);
   return !faults.length;
+}
+
+// ADR-0029 reading load: the budgets (shared with ADR-0028 before its revision 7),
+// and the density rules, each a Vale rule at warning that some .vale.ini section enables.
+function readingLoad(root: string, file: string): number {
+  const budgets = readingTime(root, file, LOAD);
+  const traits = readTraits(readFileSync(file, 'utf8'), 'reading') ?? {};
+  const faults: string[] = [];
+  const rules: { rule: string; want: string; why: string }[] = [{ rule: 'References', want: referenceRule(), why: 'a reference names its subject' }];
+  const v = traits.code_spans;
+  if (v === undefined || v === '') faults.push(`reading.code_spans is not set in ${file}; the ADR is not ruled`);
+  else if (v === 'none') console.log('ADR-0029: reading.code_spans is none, nothing to check');
+  else if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) faults.push(`reading.code_spans is not a positive whole number or none: ${v}`);
+  else rules.push({ rule: 'CodeSpans', want: codeSpanRule(Number(v)), why: `reading.code_spans: ${v}` });
+  const files = tracked(root);
+  const ini = files.includes('.vale.ini') ? readFileSync(join(root, '.vale.ini'), 'utf8') : null;
+  const sections = ini === null ? null : iniSections(ini);
+  if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the density warnings: set MinAlertLevel = warning');
+  for (const { rule, want, why } of rules) {
+    const path = `.vale/styles/ReadingLoad/${rule}.yml`;
+    if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
+      faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${why}; write it as:\n${want}`);
+    } else console.log(`ADR-0029: ${path} matches ${why}`);
+    const line = new RegExp(`^ReadingLoad\\.${rule}\\s*=\\s*YES$`);
+    const enabled = [...(sections?.entries() ?? [])].filter(([n, ls]) => n && ls.some((l) => line.test(l))).map(([n]) => n);
+    if (enabled.length) console.log(`ADR-0029: .vale.ini enables ReadingLoad.${rule} in [${enabled.join('], [')}]`);
+    else faults.push(`.vale.ini enables ReadingLoad.${rule} in no section; add it to the sections of the files the reading budgets cover, for instance:\n[docs/adr/local/*.md]\nReadingLoad.${rule} = YES`);
+  }
+  for (const f of faults) console.error(`ADR-0029: ${f}`);
+  console.log('ADR-0029: issues, pull requests and comments are not files: their budgets and the <details> folding are not checked');
+  return budgets && !faults.length ? 0 : 1;
 }
 
 // .vale.ini names the style of ADR-0002's documentation language (`documentation`,
@@ -1899,6 +1943,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0008': docs,
   'ADR-0027': infrastructure,
   'ADR-0028': writing,
+  'ADR-0029': readingLoad,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,
