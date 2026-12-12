@@ -134,6 +134,8 @@ frontmatter:
     # ADR-0030: `timeout` is a number or `none`, left untyped as above.
     - { name: "traits.pipeline.timeout", optional: true }
     - { name: "traits.pipeline.cache", enum: [untrusted-only, none], optional: true }
+    # ADR-0031
+    - { name: "traits.tasks.runner", enum: [mise, just, make, scripts, none], optional: true }
 structure:
   - heading:
       pattern: "^# .+"
