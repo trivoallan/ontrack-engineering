@@ -2,6 +2,10 @@
 adr: ADR-0018
 slug: dependencies
 title: Dependencies
+summary: >-
+  Keep dependencies pinned and updated by a bot. Recommended: Dependabot,
+  with a three-day cooldown, and automerge for patches that pass the
+  checks.
 status: proposed
 revision: 2
 date:

@@ -2,6 +2,10 @@
 adr: ADR-0019
 slug: vulnerabilities
 title: Vulnerabilities
+summary: >-
+  Scan dependencies for known vulnerabilities, and publish an SBOM with
+  each release. Recommended: Grype on CycloneDX, blocking on a critical
+  finding with a fix.
 status: proposed
 revision: 5
 date:

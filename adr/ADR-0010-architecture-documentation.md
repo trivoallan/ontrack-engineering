@@ -2,6 +2,9 @@
 adr: ADR-0010
 slug: architecture-documentation
 title: Architecture documentation
+summary: >-
+  Rule how the architecture is documented. Recommended: arc42 in one file
+  per section, a LikeC4 model, and Mermaid for the other diagrams.
 status: proposed
 revision: 2
 date:

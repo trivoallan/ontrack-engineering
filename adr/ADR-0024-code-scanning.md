@@ -2,6 +2,9 @@
 adr: ADR-0024
 slug: code-scanning
 title: Code scanning
+summary: >-
+  Scan the code the repository writes for security flaws, on every pull
+  request. Recommended: CodeQL, blocking on a high finding.
 status: proposed
 revision: 3
 date:

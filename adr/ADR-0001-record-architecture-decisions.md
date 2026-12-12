@@ -2,6 +2,9 @@
 adr: ADR-0001
 slug: record-architecture-decisions
 title: Record architecture decisions
+summary: >-
+  Keep decisions as ADRs in Nygard's format, with a frontmatter tools
+  read. A ruled ADR freezes, and a check line verifies it in CI.
 status: accepted
 revision: 7
 date: 2026-11-14
@@ -73,6 +76,8 @@ line fails on an ADR file placed directly in `docs/adr/` and prints the
 adr: ADR-0006        # must match the file name
 slug: commits        # must match the file name
 title: Commits
+summary: >-          # optional; ADR-0028 may require it
+  Commit messages follow Conventional Commits, checked by commitlint.
 status: accepted     # proposed as shipped; accepted or rejected once ruled
 revision: 1          # written by ontrack-engineering: it dates the convention, not the file
 date: 2026-11-14     # the day you ruled

@@ -108,6 +108,25 @@ export function renderFiles(g: Glossary, source: string): Map<string, string> {
   return files;
 }
 
+// ADR-0028 `writing.summary`: the frontmatter's `summary:`, folded or not; null when absent.
+// One or two sentences that state the decision, or the change, for whoever rules.
+// A word is the Vale rules' word: « l'agent » counts as one.
+export function frontSummary(text: string): string | null {
+  const lines = text.split(/\r?\n/);
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  if (end === -1) return null;
+  const front = lines.slice(1, end);
+  const i = front.findIndex((l) => /^summary:/.test(l));
+  if (i === -1) return null;
+  const head = front[i].replace(/^summary:\s*/, '');
+  const parts = /^[>|][-+]?$/.test(head) ? [] : [head];
+  for (const l of front.slice(i + 1)) {
+    if (!/^\s+\S/.test(l)) break;
+    parts.push(l.trim());
+  }
+  return parts.join(' ').replace(/^(["'])(.*)\1$/, '$2').trim();
+}
+export const words = (text: string) => (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
 // ADR-0028 writing.sentence_length: the Vale rule for one language's threshold.
 // Vale's `sentence` scope covers paragraphs, list items, headings and table cells;
 // code spans do not count. A word is the reading rule's: « l'agent » counts as one.

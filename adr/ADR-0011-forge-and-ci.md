@@ -2,6 +2,9 @@
 adr: ADR-0011
 slug: forge-and-ci
 title: Forge and continuous integration
+summary: >-
+  Rule the forge and what its pipeline enforces. Recommended: checks that
+  block the merge, workflows audited by zizmor, and actions pinned by SHA.
 status: proposed
 revision: 7
 date:

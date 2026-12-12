@@ -2,6 +2,9 @@
 adr: ADR-0014
 slug: work-tracking
 title: Work tracking
+summary: >-
+  Rule where work is tracked, and keep agents from writing to the tracker
+  unasked. Recommended: the forge's own issues.
 status: proposed
 revision: 2
 date:

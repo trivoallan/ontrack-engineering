@@ -2,6 +2,10 @@
 adr: ADR-0016
 slug: changes
 title: Changes
+summary: >-
+  Record each change's intent in the repository before the code.
+  Recommended: OpenSpec with its spec-driven schema, archived in the pull
+  request that ships it.
 status: proposed
 revision: 4
 date:

@@ -2,6 +2,9 @@
 adr: ADR-0026
 slug: agent-identity
 title: Agent identity
+summary: >-
+  Rule whether a coding agent acts under the maintainer's account or its
+  own. Recommended: the maintainer's on GitHub, its own on GitLab.
 status: proposed
 revision: 2
 date:

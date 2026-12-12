@@ -2,6 +2,9 @@
 adr: ADR-0021
 slug: build-provenance
 title: Build provenance
+summary: >-
+  Attest how each release was built, from which source. Recommended: SLSA
+  build level 2, signed on GitHub-hosted runners.
 status: proposed
 revision: 1
 date:

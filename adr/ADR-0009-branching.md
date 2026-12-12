@@ -2,6 +2,9 @@
 adr: ADR-0009
 slug: branching
 title: Branching
+summary: >-
+  Rule how branches are named and how they merge. Recommended: GitHub
+  flow, squash merges, and the prefixes feat, fix and docs.
 status: proposed
 revision: 2
 date:

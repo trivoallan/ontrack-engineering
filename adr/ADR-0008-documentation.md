@@ -2,6 +2,10 @@
 adr: ADR-0008
 slug: documentation
 title: Documentation
+summary: >-
+  Rule where documentation lives, which tool builds it and which version
+  the site shows. Recommended: Starlight under docs/, written for the
+  public.
 status: proposed
 revision: 3
 date:

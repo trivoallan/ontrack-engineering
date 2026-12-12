@@ -2,6 +2,10 @@
 adr: ADR-0025
 slug: tools
 title: Tools outside the package manager
+summary: >-
+  Pin every tool outside the package manager, with its checksum, in one
+  committed place. Recommended: a script for one tool, mise or aqua for
+  several.
 status: proposed
 revision: 1
 date:
