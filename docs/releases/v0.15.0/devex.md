@@ -60,9 +60,10 @@ Where it hesitated or went astray:
    calls the package script or the tool." The repository has no package
    scripts. It made `test`, `lint` and `build` no-ops under rule 2. It
    called `ontrack check` directly from `check`.
-3. **`mise trust`.** The ADR-0031 check fails until `mise trust` runs, and
-   ADR-0031 does not say so. The agent learned it from the check's source,
-   not from the CLI or the ADR.
+3. **`mise trust`.** The ADR-0031 check fails until `mise trust` runs.
+   ADR-0031 does not say so; the check's error does ("Run `mise trust` in
+   this repository, then check again"). The agent ran it before meeting
+   that error, from the check's source.
 4. **The block to remove.** "Everything below disappears when you rule,
    from this sentence up to the Consequences heading". It was unsure
    whether the keys table and the `rejected` paragraph after References
@@ -76,13 +77,18 @@ Where it hesitated or went astray:
 
 ## Findings
 
-To be filled in by the maintainer: for each item above, fixed in a pull
-request, moved to an issue, or none.
+Each item above: fixed in a pull request, moved to an issue, or none.
 
-1.
-2.
-3.
-4.
-5.
-6.
-7.
+1. None. The git `user.name` is the name a person gave; nothing better is
+   within the agent's reach.
+2. None. Rule 2 asks for a no-op that says why when a task has nothing to
+   do, which is what the agent wrote.
+3. None. The check's error names `mise trust`, so an agent that reads the
+   output finds it.
+4. Moved to #295: ADR-0001 should say what of a convention stays after
+   References when ruling.
+5. None. The review prompt defers to the track's own steps, and ADR-0001's
+   step 4 asks for the Consequences.
+6. None. `mise install` with nothing pinned does nothing; pinning tools is
+   ADR-0025's, once ruled.
+7. None. The agent was not asked to commit.
