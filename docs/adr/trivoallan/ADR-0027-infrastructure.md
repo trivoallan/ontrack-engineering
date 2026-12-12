@@ -9,9 +9,9 @@ authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0027
 instructions:
-  - Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never use a provider's CLI, API or console, and run no `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open.
-  - When a change is ready to apply, save the plan and give the person the command that applies it; when `infrastructure.apply` is `manual`, say that it is still to apply.
-  - Never commit the state that `infrastructure.state` holds; a state file already pushed is a leaked secret.
+  - "Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never use a provider's CLI, API or console, and run no `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open."
+  - "When a change is ready to apply, save the plan and give the person the command that applies it; when `infrastructure.apply` is `manual`, say that it is still to apply."
+  - "Never commit the state that `infrastructure.state` holds; a state file already pushed is a leaked secret."
 ---
 
 # Infrastructure
