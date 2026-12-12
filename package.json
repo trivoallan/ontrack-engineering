@@ -72,12 +72,12 @@
     "@jackchuka/mdschema": false
   },
   "optionalDependencies": {
-    "@jackchuka/mdschema-darwin-arm64": "0.16.1",
-    "@jackchuka/mdschema-darwin-x64": "0.16.1",
-    "@jackchuka/mdschema-linux-arm64": "0.16.1",
-    "@jackchuka/mdschema-linux-x64": "0.16.1",
-    "@jackchuka/mdschema-windows-arm64": "0.16.1",
-    "@jackchuka/mdschema-windows-x64": "0.16.1"
+    "@jackchuka/mdschema-darwin-arm64": "0.17.0",
+    "@jackchuka/mdschema-darwin-x64": "0.17.0",
+    "@jackchuka/mdschema-linux-arm64": "0.17.0",
+    "@jackchuka/mdschema-linux-x64": "0.17.0",
+    "@jackchuka/mdschema-windows-arm64": "0.17.0",
+    "@jackchuka/mdschema-windows-x64": "0.17.0"
   },
   "overrides": {
     "cross-spawn": "7.1.2"
