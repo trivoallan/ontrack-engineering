@@ -245,22 +245,57 @@ agent:
 writing:
   glossary: docs/glossary.md
   loanwords: keep
-  reading_time:
+  sentence_length:
+    english: 25
+    french: none
+  summary:
+    adr: 40
+    change: 40
+    track:
+```
+
+- Write the glossary's term at `writing.glossary`, never a form from the `avoid <language>` column of the language you write. For a term it lacks, follow `writing.loanwords`, and propose an entry in a pull request.
+- Put one idea in each sentence, within `writing.sentence_length` words for its language. List three or more parallel items or steps. Keep the reasoning in prose.
+
+### Reading load (trivoallan/ADR-0029-reading-load)
+
+```yaml
+reading:
+  budget:
     adr: 2
     change: 2
     docs: 2
     pull_request: 1
+    track:
+    issue: 2
+    comment: 1
+  code_spans: 5
 ```
 
-- Write the term of the glossary at `writing.glossary`, never a form from the `avoid <language>` column of the language you are writing, in documentation, code comments, commit messages and pull requests.
-- For a technical term the glossary lacks, follow `writing.loanwords`, and propose an entry in a pull request, which a person accepts.
-- Keep each document within its `writing.reading_time` budget, at 200 words a minute; move what does not fit to the layer it belongs to instead of compressing it.
+- Keep each text within its `reading.budget`, at 200 words a minute. In a file, move what does not fit to its layer. In an issue, pull request or comment, fold it in a `<details>` block whose summary says what it holds.
+- Name what you refer to: an ADR, an issue or a pull request gets its subject next to its number. Above `reading.code_spans` per 100 words, put keys and paths in a table or a code block.
 
-### Not yet decided
+### Pipeline optimization (trivoallan/ADR-0030-pipeline-optimization)
 
-- Reading load (trivoallan/ADR-0029-reading-load)
-- Pipeline optimization (trivoallan/ADR-0030-pipeline-optimization)
-- Task runner (trivoallan/ADR-0031-task-runner)
+```yaml
+pipeline:
+  timeout: 30
+  cache: untrusted-only
+```
+
+- Never filter on changed paths the pipeline a merge waits for, nor a scan. Skip jobs instead, and read the forge's required checks before narrowing anything.
+- Before adding a cache, read the job's permissions and secrets. Never cache in a job that publishes, deploys, signs, reads a secret or holds a write permission.
+- Give every job a timeout within `pipeline.timeout`. Let a new push cancel the superseded run of a change, never a run on the default branch or a release.
+
+### Task runner (trivoallan/ADR-0031-task-runner)
+
+```yaml
+tasks:
+  runner: mise
+```
+
+- Run a repository's commands through the `tasks.runner` tasks `setup`, `test`, `lint` and `build`, and run `check` before pushing. Call a tool directly only where no task covers it.
+- A new command that people, the CI or an agent run more than once becomes a task that calls the package script or the tool. A workflow step calls that task and never copies its command.
 
 <!-- ontrack:end -->
 

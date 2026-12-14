@@ -6,10 +6,10 @@ summary: >-
   One task runner is the entry point for a repository's commands, with five
   task names every repository answers: setup, test, lint, build, check.
   Recommended: mise tasks, delegating to the package scripts.
-status: proposed
+status: accepted
 revision: 1
-date:
-authors: []
+date: 2026-12-14
+authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0031
 instructions:
@@ -17,14 +17,14 @@ instructions:
   - "A new command that people, the CI or an agent run more than once becomes a task that calls the package script or the tool. A workflow step calls that task and never copies its command."
 traits:
   tasks:
-    runner:
+    runner: mise
 ---
 
 # Task runner
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -70,20 +70,7 @@ It says nothing about the commands that call them.
 | --- | --- | --- |
 | `tasks.runner` | `mise` | ADR-0025 already recommends mise and installs it pinned everywhere, so the runner costs no new binary. It works for any language |
 
-Everything below disappears when you rule, from this sentence up to the
-Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
-
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-lists the repository's tasks and fails when one of the five is missing:
-
-- with `mise`, from `mise tasks`. A task with no description fails too;
-- with `just`, from `just --summary`. Without just, the check exits 78,
-  "not checked";
-- with `make`, from the targets of the committed `Makefile`;
-- with `scripts`, from the `scripts` of `package.json`. Without one, the
-  check exits 78;
-- with `none`, nothing is listed.
+Adopted as recommended. `mise.toml` already holds the five tasks, each with a description, and `check` depends on `test`, `lint`, `check:commits` and `check:adrs`: what the `ci` workflow's `test` job blocks on.
 
 ## Consequences
 

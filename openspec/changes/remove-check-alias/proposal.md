@@ -1,3 +1,8 @@
+---
+summary: >-
+  Stop publishing the governance-check alias. Every shipped check: line has called ontrack-engineering-check since the rename, so the alias has done its job.
+---
+
 # Proposal
 
 ## Why
