@@ -1,3 +1,8 @@
+---
+summary: >-
+  ADR-0001 names the import folder after the namespace, and lets a ruled ADR's links follow a moved file. A renamed namespace then breaks no link and revives no superseded ADR.
+---
+
 # Proposal
 
 ## Why
