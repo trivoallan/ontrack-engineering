@@ -81,6 +81,9 @@
     "@jackchuka/mdschema-windows-x64": "0.17.0"
   },
   "overrides": {
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "skills": {
+      "tar": "^8.0.2"
+    }
   }
 }
