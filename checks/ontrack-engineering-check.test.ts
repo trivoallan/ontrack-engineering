@@ -3531,3 +3531,110 @@ test('ADR-0032: what is not read is not checked', () => {
   assert.equal(gitlab.status, 78);
   assert.match(gitlab.stdout, /\.gitlab-ci\.yml is not read/);
 });
+
+// --- ADR-0033 reviews: committed reports, fresh against their paths.
+const SECURITY = '    - kind: security\n      at: pr\n      paths: [src/]\n      skill: claude-security\n      plugin: claude-security@claude-plugins-official';
+const reviewsAdr = (body = SECURITY) => ({ 'ADR-0033-reviews.md': `  reviews:${body.startsWith(' [') ? body : `\n${body}`}` });
+const devexRelease = '    - { kind: devex, at: release, paths: [src/, bin/], skill: none, plugin: none }';
+const claudeHost = { 'ADR-0017-agent-tooling.md': '  agent:\n    hosts: [claude-code]' };
+const report = (covers: string, findings = true) => `---\ncovers: ${covers}\n---\n\n# Security review\n${findings ? '\n## Findings\n\nNone.\n' : ''}`;
+const head = (dir: string) => git(dir, 'rev-parse', 'HEAD').trim();
+const commitFiles = (dir: string, files: Files) => {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'chore: change');
+};
+
+test('ADR-0033: no review has nothing to check', () => {
+  const r = runWith(branched({ adrs: reviewsAdr(' []') }), ['ADR-0033']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /reviews is \[\], nothing to check/);
+});
+
+test('ADR-0033: entries empty, invalid or repeated', () => {
+  const err = (body: string) => runWith(branched({ adrs: reviewsAdr(body) }), ['ADR-0033']).stderr;
+  assert.match(err(''), /reviews is not set/);
+  assert.match(err(SECURITY.replace('at: pr', 'at: always')), /reviews entry 1 \(security\): at has an unknown value: always/);
+  assert.match(err(SECURITY.replace('      at: pr\n', '')), /reviews entry 1 \(security\): at is not set/);
+  assert.match(err(SECURITY.replace('[src/]', '[]')), /reviews entry 1 \(security\): paths is empty/);
+  assert.match(err(SECURITY.replace('[src/]', 'src/')), /reviews entry 1 \(security\): paths is not a list/);
+  assert.match(err(SECURITY.replace('Security', 'x').replace('kind: security', 'kind: Security')), /kind is not kebab-case/);
+  assert.match(err(SECURITY.replace('@claude-plugins-official', '')), /plugin is not <plugin>@<marketplace> or none/);
+  assert.match(err(`${SECURITY}\n${SECURITY}`), /reviews entry 2 \(security\): kind security appears twice/);
+});
+
+test('ADR-0033: no report is due on the default branch, a tool branch, or untouched paths', () => {
+  assert.match(runWith(branched({ adrs: reviewsAdr() }), ['ADR-0033']).stdout, /main is no pull request branch/);
+  const bot = runWith(branched({ adrs: reviewsAdr(), branch: 'dependabot/npm/x', commits: [{ 'src/a.ts': 'x' }] }), ['ADR-0033']);
+  assert.equal(bot.status, 0, bot.stderr);
+  assert.match(bot.stdout, /is a release or dependency tool branch/);
+  const docs = runWith(branched({ adrs: reviewsAdr(), branch: 'docs/x', commits: [{ 'README.md': 'x' }] }), ['ADR-0033']);
+  assert.equal(docs.status, 0, docs.stderr);
+  assert.match(docs.stdout, /docs\/x touches no paths of the security review/);
+});
+
+test('ADR-0033: a pull request touching the paths needs a fresh report', () => {
+  const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  const missing = runWith(dir, ['ADR-0033']);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /docs\/reviews\/feat-x\/security\.md is missing/);
+  commitFiles(dir, { 'docs/reviews/feat-x/security.md': report(head(dir)) });
+  const ok = runWith(dir, ['ADR-0033']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /docs\/reviews\/feat-x\/security\.md covers the security review of feat\/x/);
+  commitFiles(dir, { 'src/b.ts': 'y' });
+  const stale = runWith(dir, ['ADR-0033']);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /but 1 later commit\(s\) touch its paths: review again/);
+});
+
+test('ADR-0033: a report needs a covers commit of the branch and a findings section', () => {
+  const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  commitFiles(dir, { 'docs/reviews/feat-x/security.md': report('0123456789abcdef0123456789abcdef01234567', false) });
+  const r = runWith(dir, ['ADR-0033']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /has no ## Findings section/);
+  assert.match(r.stderr, /which is not a commit of this branch/);
+  commitFiles(dir, { 'docs/reviews/feat-x/security.md': '# no frontmatter\n\n## Findings\n' });
+  assert.match(runWith(dir, ['ADR-0033']).stderr, /names no covers: commit/);
+});
+
+test('ADR-0033: with Claude Code, each entry\'s plugin is enabled', () => {
+  const off = runWith(branched({ adrs: { ...reviewsAdr(), ...claudeHost } }), ['ADR-0033']);
+  assert.equal(off.status, 1);
+  assert.match(off.stderr, /the security review needs the claude-security plugin, which \.claude\/settings\.json does not enable/);
+  const settings = JSON.stringify({ enabledPlugins: { 'claude-security@ontrack-tools': true } });
+  const on = runWith(branched({ adrs: { ...reviewsAdr(`${SECURITY}\n${devexRelease}`), ...claudeHost }, files: { '.claude/settings.json': settings, 'package.json': '{"version": "0.1.0"}' } }), ['ADR-0033']);
+  assert.equal(on.status, 0, on.stdout + on.stderr);
+  assert.match(runWith(branched({ adrs: reviewsAdr() }), ['ADR-0033']).stdout, /so plugins are not read/);
+});
+
+test('ADR-0033: a release review covers the changes since the previous tag', () => {
+  const dir = branched({ adrs: reviewsAdr(devexRelease), files: { 'package.json': '{"version": "1.0.0"}', 'src/a.ts': 'x' } });
+  git(dir, 'tag', 'v1.0.0');
+  const tagged = runWith(dir, ['ADR-0033']);
+  assert.equal(tagged.status, 1);
+  assert.match(tagged.stderr, /docs\/releases\/v1\.0\.0\/devex\.md is missing/);
+  commitFiles(dir, { 'package.json': '{"version": "1.1.0"}', 'README.md': 'x' });
+  const untouched = runWith(dir, ['ADR-0033']);
+  assert.equal(untouched.status, 0, untouched.stderr);
+  assert.match(untouched.stdout, /nothing under the paths of the devex review changed since v1\.0\.0, no devex report is due for v1\.1\.0/);
+  commitFiles(dir, { 'src/a.ts': 'y' });
+  assert.match(runWith(dir, ['ADR-0033']).stderr, /docs\/releases\/v1\.1\.0\/devex\.md is missing/);
+  commitFiles(dir, { 'docs/releases/v1.1.0/devex.md': report(head(dir)) });
+  const ok = runWith(dir, ['ADR-0033']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /covers the devex review of v1\.1\.0/);
+});
+
+test('ADR-0033: a release review without a version is not checked', () => {
+  const dir = branched({ adrs: reviewsAdr(devexRelease), files: { 'pyproject.toml': '[project]\nname = "x"\n', 'src/a.py': 'x' } });
+  const r = runWith(dir, ['ADR-0033']);
+  assert.equal(r.status, 78, r.stdout + r.stderr);
+  assert.match(r.stdout, /no version in package\.json or pyproject\.toml/);
+  writeFileSync(join(dir, 'pyproject.toml'), '[project]\nversion = "2.0.0"\n');
+  assert.match(runWith(dir, ['ADR-0033']).stderr, /docs\/releases\/v2\.0\.0\/devex\.md is missing/);
+});
