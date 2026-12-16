@@ -3,10 +3,9 @@ adr: ADR-0033
 slug: reviews
 title: Reviews
 summary: >-
-  Some reviews are due, not suggested: a security review in each pull
-  request that touches the code, a devex, accessibility or architecture
-  review where the repository calls for one. Each leaves a committed report that the check
-  reads. Recommended: security in each pull request.
+  Some reviews are due, not suggested: each entry of a list names a kind,
+  its paths and its skill, and leaves a committed report that the check
+  reads. Recommended: a security review in each pull request.
 status: proposed
 revision: 1
 date:
@@ -14,23 +13,11 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0033
 instructions:
-  - "When a change touches the paths of a `reviews.<kind>` whose `at` is not `none`, commit its report where ADR-0033 says. Give it a `covers:` commit, and review again after a later commit on those paths."
-  - "Run each review from a fresh subagent that did not write the change, with the kind's skill. End the report with a `## Findings` section, which a person fills in unless `review.by` is `agent`."
+  - "When a change touches the `paths` of a `reviews` entry, commit its report where ADR-0033 says. Give it a `covers:` commit, and review again after a later commit on those paths."
+  - "Run each review from a fresh subagent that did not write the change, with the entry's `skill`. End the report with a `## Findings` section, which a person fills in unless `review.by` is `agent`."
   - "A security report never describes a vulnerability that is not public. It says there is none, or that one went to the forge's private channel."
 traits:
   reviews:
-    security:
-      at:
-      paths:
-    devex:
-      at:
-      paths:
-    accessibility:
-      at:
-      paths:
-    architecture:
-      at:
-      paths:
 ---
 
 # Reviews
@@ -50,13 +37,12 @@ shares its blind spots.
 
 ## Decision
 
-**What ontrack-engineering fixes**, for each kind whose `at` is not
-`none`:
+**What ontrack-engineering fixes**, for each entry of `reviews`:
 
-1. **A change to the kind's paths calls for a committed report.**
+1. **A change to the entry's `paths` calls for a committed report.**
 2. **The report names the commit it covers**, in a `covers:` key. A later
    commit on the paths makes it stale.
-3. **A fresh subagent runs the review**, with the kind's skill.
+3. **A fresh subagent runs the review**, with the entry's `skill`.
 4. **The report ends with a findings section**, each fixed, moved to an
    issue, or none. A person fills it in, unless
    [ADR-0022, review and merge](ADR-0022-review-and-merge.md) lets the
@@ -70,36 +56,45 @@ shares its blind spots.
 | `pr` | the branch against its base | `docs/reviews/<branch>/<kind>.md`, `/` written `-` |
 | `release` | since the previous tag | `docs/releases/v<version>/<kind>.md`, before the release merges |
 
-| Kind | Skill, from its plugin |
-| --- | --- |
-| `security` | `claude-security@claude-plugins-official` |
-| `devex` | none: the report replays the adopter journey |
-| `accessibility` | `accessibility-review`, `design@knowledge-work-plugins` |
-| `architecture` | `architecture`, `engineering@knowledge-work-plugins` |
+With Claude Code, the repository enables each entry's `plugin`. Any
+`kind` fits: these come from the track's `Suggested skills`.
 
-With Claude Code, the repository enables each plugin.
+| `kind` | `skill` | `plugin` |
+| --- | --- | --- |
+| `security` | `claude-security` | `claude-security@claude-plugins-official` |
+| `devex` | `none`: the report replays the adopter journey | `none` |
+| `accessibility` | `accessibility-review` | `design@knowledge-work-plugins` |
+| `architecture` | `architecture` | `engineering@knowledge-work-plugins` |
 
 **What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `reviews.security.at` | `pr` | every repository has code an attacker reads, and a finding costs least before the merge |
+| `reviews` | a `security` entry, `at: pr` | every repository has code an attacker reads, and a finding costs least before the merge |
 
-`devex` fits a CLI or a library, `accessibility` a frontend, `architecture`
-more than one module or service: ontrack-engineering recommends no value
-for them. Each `paths` names what the repository holds,
-such as `[src/, package-lock.json, .github/workflows/]`.
+```yaml
+reviews:
+  - kind: security
+    at: pr
+    paths: [src/, package-lock.json, .github/workflows/]
+    skill: claude-security
+    plugin: claude-security@claude-plugins-official
+```
+
+Add `devex` for a CLI or a library, `accessibility` for a frontend,
+`architecture` for more than one module or service. Each `paths` names
+what the repository holds.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-reads the diff of the branch against its base for each `pr` kind. For each
-`release` kind, it reads the commits since the previous tag, with the
+reads the diff of the branch against its base for each `pr` entry. For each
+`release` entry, it reads the commits since the previous tag, with the
 version from `package.json` or `pyproject.toml`. It fails when a report is
 missing, has no `covers:` commit of the branch, is stale, or has no
-`## Findings` section. It also fails when a kind's plugin is not enabled.
+`## Findings` section. It also fails when an entry's plugin is not enabled.
 It exits 78 when no version can be read. It reads neither the subagent nor
 who filled in the findings.
 
@@ -120,8 +115,8 @@ who filled in the findings.
 
 ### Neutral
 
-- A kind ruled `none` costs nothing.
-- A review of another kind goes in the repository's own ADR.
+- `reviews: []` costs nothing.
+- A repository adds a kind of its own without a new ADR.
 - The release check needs the tags: the job checks out the history.
 
 ## Alternatives Considered
@@ -141,6 +136,11 @@ trace leaves with the forge.
 
 Rejected: nothing tells a review that ran from one that did not.
 
+### A fixed key per kind
+
+`reviews.security.at`, `reviews.devex.at`, and so on. Rejected: each new
+kind would need a revision, and every repository would rule every kind.
+
 ### One key per review in the ADR it serves
 
 Rejected: a mechanism repeated in ADR-0012, ADR-0013 and ADR-0015 drifts.
@@ -156,13 +156,15 @@ Rejected: a mechanism repeated in ADR-0012, ADR-0013 and ADR-0015 drifts.
 - Claude Code: [subagents](https://code.claude.com/docs/en/sub-agents), [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces).
 - Read on 2026-12-16.
 
-**The keys.** `<kind>` is `security`, `devex`, `accessibility` or
-`architecture`.
+**The keys.** `reviews` is a list, `[]` for none. Each entry holds:
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `reviews.<kind>.at` | when the report is due | `pr` (in each pull request that touches the paths), `release` (once per version), `none` |
-| `reviews.<kind>.paths` | the paths whose changes call for the review, as git pathspecs | a flow list, such as `[src/, bin/]`; `[]` when `at` is `none` |
+| `kind` | the review's name, in its report's file name | kebab-case, once in the list |
+| `at` | when the report is due | `pr` (in each pull request that touches the paths), `release` (once per version) |
+| `paths` | the paths whose changes call for the review | a flow list of git pathspecs, such as `[src/, bin/]` |
+| `skill` | the skill the subagent runs | a skill name, or `none` |
+| `plugin` | the plugin the skill comes from | `<plugin>@<marketplace>`, or `none` |
 
 **`rejected` means the repository imposes no review.** Every key is
 required: an empty key is not a value. The value is written in this file

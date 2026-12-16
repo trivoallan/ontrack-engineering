@@ -9,8 +9,8 @@ The `Suggested skills` lines are reading material (ADR-0017): nothing runs them,
 
 ## What Changes
 
-- ADR-0033 "Reviews", with `reviews.<kind>.at` (`pr`, `release`, `none`) and `reviews.<kind>.paths` for `security`, `devex`, `accessibility` and `architecture`. Recommended: `reviews.security.at: pr`.
-- A check that requires a fresh report, with a `covers:` commit and a `## Findings` section, where the paths changed, and the kind's plugin when the repository declares Claude Code.
+- ADR-0033 "Reviews", with `reviews`: a list of entries, each a `kind`, `at` (`pr`, `release`), `paths`, `skill` and `plugin`. Recommended: one `security` entry at `pr`; `devex`, `accessibility` and `architecture` as examples.
+- A check that requires a fresh report, with a `covers:` commit and a `## Findings` section, where the paths changed, and the entry's plugin when the repository declares Claude Code.
 
 ## Capabilities
 

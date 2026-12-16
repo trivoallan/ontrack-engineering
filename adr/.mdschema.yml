@@ -139,15 +139,8 @@ frontmatter:
     # ADR-0032: `amount` is a number or `none`, left untyped as above.
     - { name: "traits.pipeline.budget.amount", optional: true }
     - { name: "traits.pipeline.budget.on_exhaustion", enum: [block, cap, self-hosted, none], optional: true }
-    # ADR-0033: `paths` is a flow list, `[]` when `at` is none.
-    - { name: "traits.reviews.security.at", enum: [pr, release, none], optional: true }
-    - { name: "traits.reviews.security.paths", type: array, optional: true }
-    - { name: "traits.reviews.devex.at", enum: [pr, release, none], optional: true }
-    - { name: "traits.reviews.devex.paths", type: array, optional: true }
-    - { name: "traits.reviews.accessibility.at", enum: [pr, release, none], optional: true }
-    - { name: "traits.reviews.accessibility.paths", type: array, optional: true }
-    - { name: "traits.reviews.architecture.at", enum: [pr, release, none], optional: true }
-    - { name: "traits.reviews.architecture.paths", type: array, optional: true }
+    # ADR-0033: a list of { kind, at, paths, skill, plugin }, `[]` for none.
+    - { name: "traits.reviews", type: array, optional: true }
 structure:
   - heading:
       pattern: "^# .+"

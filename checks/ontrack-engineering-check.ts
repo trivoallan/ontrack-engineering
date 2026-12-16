@@ -2452,14 +2452,81 @@ function ciCostControl(root: string, file: string): number {
 
 // --- ADR-0033 reviews: a committed report per kind, fresh against the paths it covers.
 
-const KINDS = ['security', 'devex', 'accessibility', 'architecture'] as const;
-type Kind = (typeof KINDS)[number];
-// The plugin each kind's skill comes from, enabled when agent.hosts holds claude-code.
-const KIND_PLUGIN: Record<Kind, string | null> = { security: 'claude-security', devex: null, accessibility: 'design', architecture: 'engineering' };
-const At = z.enum(['pr', 'release', 'none']);
-// `paths` arrives as the flow list's text: `[a, b]`, or `[]`.
-const Paths = one().refine((v) => flow(v) !== null, 'a flow list such as [src/]').transform((v) => flow(v)!);
-const Reviews = z.object(Object.fromEntries(KINDS.flatMap((k) => [[`${k}.at`, At], [`${k}.paths`, Paths]])) as Record<`${Kind}.${'at' | 'paths'}`, typeof At | typeof Paths>);
+// A flow value as readTraits reads it: `[a, b]` a list, `{ k: v }` a map, else a scalar.
+function flowValue(raw: string): Trait | Record<string, Trait> {
+  const v = scalar(raw);
+  if (!(v.startsWith('{') && v.endsWith('}'))) return flow(v) ?? v;
+  const map: Record<string, Trait> = {};
+  // Commas inside a nested [list] do not split the map.
+  for (const part of v.slice(1, -1).split(/,(?![^[]*\])/)) {
+    const m = part.match(/^\s*([\w-]+):\s*(.*?)\s*$/);
+    if (m) map[m[1]] = flow(m[2]) ?? scalar(m[2]);
+  }
+  return map;
+}
+
+// `traits.<group>` as a list of maps, block (`- k: v` then `  k: v`) or flow (`- { k: v }`):
+// null when the group is absent or empty, [] for `[]`. ponytail: the shapes ADR-0033 shows.
+function readEntries(text: string, group: string): Record<string, Trait>[] | null {
+  const lines = text.split(/\r?\n/);
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  if (end === -1) return null;
+  const front = lines.slice(1, end);
+  const t = front.indexOf('traits:');
+  const g = front.findIndex((l, i) => t !== -1 && i > t && l.startsWith(`  ${group}:`));
+  if (g === -1) return null;
+  const inline = scalar(front[g].slice(group.length + 3));
+  if (inline === '[]') return [];
+  const entries: Record<string, Trait>[] = [];
+  for (const line of front.slice(g + 1)) {
+    if (!line.startsWith('    ')) break;
+    const item = line.match(/^ {4}-\s*(.*)$/);
+    const body = item ? item[1] : line.trim();
+    if (item) {
+      const v = flowValue(body);
+      if (typeof v === 'object' && !Array.isArray(v)) {
+        entries.push(v);
+        continue;
+      }
+      entries.push({});
+    }
+    const kv = body.match(/^([\w-]+):\s*(.*)$/);
+    if (kv && entries.length) entries.at(-1)![kv[1]] = flowValue(kv[2]) as Trait;
+  }
+  return entries.length ? entries : null;
+}
+
+const Entry = z.object({
+  kind: one().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'kebab-case'),
+  at: z.enum(['pr', 'release']),
+  paths: list().min(1),
+  skill: one(),
+  plugin: one().regex(/^(?:none|[\w.-]+@[\w.-]+)$/, '<plugin>@<marketplace> or none'),
+});
+type Review = z.infer<typeof Entry>;
+
+// The ruled entries, or a CheckError naming the entry and its key.
+function reviewEntries(file: string): Review[] {
+  const raw = readEntries(readFileSync(file, 'utf8'), 'reviews');
+  if (raw === null) throw new CheckError(`ADR-0033: reviews is not set in ${file}; the ADR is not ruled`);
+  const kinds = new Set<string>();
+  return raw.map((e, n) => {
+    const parsed = Entry.safeParse(e);
+    const name = `ADR-0033: reviews entry ${n + 1}${typeof e.kind === 'string' && e.kind ? ` (${e.kind})` : ''}`;
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const key = String(issue.path[0]);
+      const value = e[key];
+      if (value === undefined || value === '') throw new CheckError(`${name}: ${key} is not set`);
+      if (issue.code === 'invalid_value') throw new CheckError(`${name}: ${key} has an unknown value: ${String(value)}`);
+      if (issue.code === 'too_small') throw new CheckError(`${name}: ${key} is empty`);
+      throw new CheckError(`${name}: ${key} is not ${issue.code === 'invalid_type' ? (issue.expected === 'array' ? 'a list' : 'one value') : issue.message}`);
+    }
+    if (kinds.has(parsed.data.kind)) throw new CheckError(`${name}: kind ${parsed.data.kind} appears twice`);
+    kinds.add(parsed.data.kind);
+    return parsed.data;
+  });
+}
 
 // The `covers:` commit of a report and whether it ends with a `## Findings` section.
 function reportFaults(root: string, report: string, paths: string[], end: string): string[] {
@@ -2492,17 +2559,12 @@ function manifestVersion(root: string): string | null {
 }
 
 function reviews(root: string, file: string, opts: Options): number {
-  const keys = traitsOf(Reviews, 'ADR-0033', 'reviews', file, readFileSync(file, 'utf8'));
-  const due = KINDS.filter((k) => keys[`${k}.at`] !== 'none');
+  const due = reviewEntries(file);
   const faults: string[] = [];
   const unread: string[] = [];
   let noVersion = false;
-  for (const k of KINDS) {
-    const paths = keys[`${k}.paths`] as string[];
-    if (keys[`${k}.at`] !== 'none' && !paths.length) faults.push(`reviews.${k}.at is ${keys[`${k}.at`]}, but reviews.${k}.paths is empty`);
-  }
   if (!due.length) {
-    console.log('ADR-0033: every reviews.<kind>.at is none, nothing to check');
+    console.log('ADR-0033: reviews is [], nothing to check');
     return 0;
   }
   // The plugins, when the repository declares Claude Code.
@@ -2512,15 +2574,15 @@ function reviews(root: string, file: string, opts: Options): number {
     try {
       enabled = (JSON.parse(readFileSync(join(root, SETTINGS), 'utf8')) as { enabledPlugins?: Record<string, unknown> }).enabledPlugins ?? {};
     } catch { /* missing or unreadable: no plugin is enabled */ }
-    for (const k of due) {
-      const plugin = KIND_PLUGIN[k];
-      if (plugin && !Object.entries(enabled).some(([id, on]) => id.startsWith(`${plugin}@`) && on === true)) {
-        faults.push(`reviews.${k} needs the ${plugin} plugin, which ${SETTINGS} does not enable`);
+    for (const e of due) {
+      const name = e.plugin.split('@')[0];
+      if (e.plugin !== 'none' && !Object.entries(enabled).some(([id, on]) => id.startsWith(`${name}@`) && on === true)) {
+        faults.push(`the ${e.kind} review needs the ${name} plugin, which ${SETTINGS} does not enable`);
       }
     }
   } else unread.push(`no accepted ${ref('ADR-0017')} holds claude-code in agent.hosts, so plugins are not read`);
   // `pr` kinds: the branch's diff against its base.
-  const pr = due.filter((k) => keys[`${k}.at`] === 'pr');
+  const pr = due.filter((e) => e.at === 'pr');
   if (pr.length) {
     const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
     const name = opts.branch || GITHUB_HEAD_REF || CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || CI_COMMIT_BRANCH || gitOut(root, 'branch', '--show-current');
@@ -2531,14 +2593,13 @@ function reviews(root: string, file: string, opts: Options): number {
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
       const base = baseOf(root, `ADR-0033: reviews on ${name}`, opts.from);
-      for (const k of pr) {
-        const paths = keys[`${k}.paths`] as string[];
+      for (const { kind: k, paths } of pr) {
         // Without a base, every commit is new (baseOf).
         const touched = base === null
           ? gitOut(root, 'log', '--format=%H', 'HEAD', '--', ...paths)
           : gitOut(root, 'diff', '--name-only', `${base}...HEAD`, '--', ...paths);
         if (!touched) {
-          console.log(`ADR-0033: ${name} touches no reviews.${k}.paths, no ${k} report is due`);
+          console.log(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);
           continue;
         }
         const report = `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`;
@@ -2549,7 +2610,7 @@ function reviews(root: string, file: string, opts: Options): number {
     }
   }
   // `release` kinds: the commits since the previous tag, for the manifest's version.
-  const release = due.filter((k) => keys[`${k}.at`] === 'release');
+  const release = due.filter((e) => e.at === 'release');
   if (release.length) {
     const version = manifestVersion(root);
     noVersion = !version;
@@ -2558,11 +2619,10 @@ function reviews(root: string, file: string, opts: Options): number {
       const tag = gitOut(root, 'tag', '--list', `v${version}`, `*-v${version}`).split('\n').filter(Boolean)[0];
       const end = tag || 'HEAD';
       const previous = gitOut(root, 'describe', '--tags', '--abbrev=0', `${end}${tag ? '^' : ''}`);
-      for (const k of release) {
-        const paths = keys[`${k}.paths`] as string[];
+      for (const { kind: k, paths } of release) {
         const touched = gitOut(root, 'log', '--format=%H', previous ? `${previous}..${end}` : end, '--', ...paths);
         if (!touched) {
-          console.log(`ADR-0033: nothing under reviews.${k}.paths changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
+          console.log(`ADR-0033: nothing under the paths of the ${k} review changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
           continue;
         }
         const report = `docs/releases/v${version}/${k}.md`;
