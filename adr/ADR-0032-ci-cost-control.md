@@ -1,7 +1,7 @@
 ---
 adr: ADR-0032
-slug: ci-spend
-title: CI spend
+slug: ci-cost-control
+title: CI cost control
 summary: >-
   When a repository pays for its CI, one merge must not start dozens of
   runs. Release and draft pull requests skip the heavy jobs, dependency
@@ -23,7 +23,7 @@ traits:
       on_exhaustion:
 ---
 
-# CI spend
+# CI cost control
 
 ## Status
 

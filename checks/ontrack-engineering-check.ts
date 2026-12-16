@@ -2306,7 +2306,7 @@ function taskRunner(root: string, file: string): number {
   return 0;
 }
 
-// ADR-0032 CI spend: when the CI is billed, the bots' configuration and the
+// ADR-0032 CI cost control: when the CI is billed, the bots' configuration and the
 // heavy pull request jobs, read from the committed files.
 const Budget = z.object({
   'budget.amount': z.string().regex(/^(?:\d+(?:\.\d+)?|none)$/, 'a number, 0 or more, or none'),
@@ -2381,7 +2381,7 @@ function pullRequestTypes(text: string): string[] {
 
 const OFF_PULL_REQUEST = /github\.event_name\s*(?:!=\s*["']pull_request["']|==\s*["'](?:merge_group|push)["'])/;
 
-function ciSpend(root: string, file: string): number {
+function ciCostControl(root: string, file: string): number {
   const keys = traitsOf(Budget, 'ADR-0032', 'pipeline', file, readFileSync(file, 'utf8'));
   const amount = keys['budget.amount'];
   const exhaustion = keys['budget.on_exhaustion'];
@@ -2551,7 +2551,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0029': readingLoad,
   'ADR-0030': pipeline,
   'ADR-0031': taskRunner,
-  'ADR-0032': ciSpend,
+  'ADR-0032': ciCostControl,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,
