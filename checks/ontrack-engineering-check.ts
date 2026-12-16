@@ -2452,10 +2452,10 @@ function ciCostControl(root: string, file: string): number {
 
 // --- ADR-0033 reviews: a committed report per kind, fresh against the paths it covers.
 
-const KINDS = ['security', 'devex', 'accessibility'] as const;
+const KINDS = ['security', 'devex', 'accessibility', 'architecture'] as const;
 type Kind = (typeof KINDS)[number];
 // The plugin each kind's skill comes from, enabled when agent.hosts holds claude-code.
-const KIND_PLUGIN: Record<Kind, string | null> = { security: 'claude-security', devex: null, accessibility: 'design' };
+const KIND_PLUGIN: Record<Kind, string | null> = { security: 'claude-security', devex: null, accessibility: 'design', architecture: 'engineering' };
 const At = z.enum(['pr', 'release', 'none']);
 // `paths` arrives as the flow list's text: `[a, b]`, or `[]`.
 const Paths = one().refine((v) => flow(v) !== null, 'a flow list such as [src/]').transform((v) => flow(v)!);

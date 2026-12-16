@@ -4,8 +4,8 @@ slug: reviews
 title: Reviews
 summary: >-
   Some reviews are due, not suggested: a security review in each pull
-  request that touches the code, a devex or accessibility review where the
-  repository calls for one. Each leaves a committed report that the check
+  request that touches the code, a devex, accessibility or architecture
+  review where the repository calls for one. Each leaves a committed report that the check
   reads. Recommended: security in each pull request.
 status: proposed
 revision: 1
@@ -26,6 +26,9 @@ traits:
       at:
       paths:
     accessibility:
+      at:
+      paths:
+    architecture:
       at:
       paths:
 ---
@@ -72,9 +75,9 @@ shares its blind spots.
 | `security` | `claude-security@claude-plugins-official` |
 | `devex` | none: the report replays the adopter journey |
 | `accessibility` | `accessibility-review`, `design@knowledge-work-plugins` |
+| `architecture` | `architecture`, `engineering@knowledge-work-plugins` |
 
-With Claude Code, the repository enables each plugin. Other reviews go in
-its own ADRs.
+With Claude Code, the repository enables each plugin.
 
 **What ontrack-engineering recommends, and why.**
 
@@ -82,8 +85,9 @@ its own ADRs.
 | --- | --- | --- |
 | `reviews.security.at` | `pr` | every repository has code an attacker reads, and a finding costs least before the merge |
 
-`devex` fits a CLI or a library, `accessibility` a frontend: ontrack-engineering
-recommends no value for them. Each `paths` names what the repository holds,
+`devex` fits a CLI or a library, `accessibility` a frontend, `architecture`
+more than one module or service: ontrack-engineering recommends no value
+for them. Each `paths` names what the repository holds,
 such as `[src/, package-lock.json, .github/workflows/]`.
 
 Everything below disappears when you rule, from this sentence up to the
@@ -117,6 +121,7 @@ who filled in the findings.
 ### Neutral
 
 - A kind ruled `none` costs nothing.
+- A review of another kind goes in the repository's own ADR.
 - The release check needs the tags: the job checks out the history.
 
 ## Alternatives Considered
@@ -145,12 +150,14 @@ Rejected: a mechanism repeated in ADR-0012, ADR-0013 and ADR-0015 drifts.
 - Original to ontrack-engineering.
 - [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ADRs are ruled on.
 - [ADR-0012, delivery](ADR-0012-delivery.md): the release tool and the release notes.
+- [ADR-0003, architecture](ADR-0003-architecture.md): the pattern an architecture review holds the change to.
 - [ADR-0013, frontend](ADR-0013-frontend.md): where accessibility is ruled.
 - [ADR-0015, secrets](ADR-0015-secrets.md): what a security review also looks for.
 - Claude Code: [subagents](https://code.claude.com/docs/en/sub-agents), [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces).
 - Read on 2026-12-16.
 
-**The keys.** `<kind>` is `security`, `devex` or `accessibility`.
+**The keys.** `<kind>` is `security`, `devex`, `accessibility` or
+`architecture`.
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |

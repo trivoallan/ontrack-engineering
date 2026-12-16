@@ -146,6 +146,8 @@ frontmatter:
     - { name: "traits.reviews.devex.paths", type: array, optional: true }
     - { name: "traits.reviews.accessibility.at", enum: [pr, release, none], optional: true }
     - { name: "traits.reviews.accessibility.paths", type: array, optional: true }
+    - { name: "traits.reviews.architecture.at", enum: [pr, release, none], optional: true }
+    - { name: "traits.reviews.architecture.paths", type: array, optional: true }
 structure:
   - heading:
       pattern: "^# .+"

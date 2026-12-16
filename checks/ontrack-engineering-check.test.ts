@@ -3534,7 +3534,7 @@ test('ADR-0032: what is not read is not checked', () => {
 
 // --- ADR-0033 reviews: committed reports, fresh against their paths.
 const reviewsAdr = (security = 'pr', securityPaths = '[src/]', devex = 'none', devexPaths = '[]') => ({
-  'ADR-0033-reviews.md': `  reviews:\n    security:\n      at: ${security}\n      paths: ${securityPaths}\n    devex:\n      at: ${devex}\n      paths: ${devexPaths}\n    accessibility:\n      at: none\n      paths: []`,
+  'ADR-0033-reviews.md': `  reviews:\n    security:\n      at: ${security}\n      paths: ${securityPaths}\n    devex:\n      at: ${devex}\n      paths: ${devexPaths}\n    accessibility:\n      at: none\n      paths: []\n    architecture:\n      at: none\n      paths: []`,
 });
 const claudeHost = { 'ADR-0017-agent-tooling.md': '  agent:\n    hosts: [claude-code]' };
 const report = (covers: string, findings = true) => `---\ncovers: ${covers}\n---\n\n# Security review\n${findings ? '\n## Findings\n\nNone.\n' : ''}`;
