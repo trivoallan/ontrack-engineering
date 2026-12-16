@@ -136,6 +136,9 @@ frontmatter:
     - { name: "traits.pipeline.cache", enum: [untrusted-only, none], optional: true }
     # ADR-0031
     - { name: "traits.tasks.runner", enum: [mise, just, make, scripts, none], optional: true }
+    # ADR-0032: `amount` is a number or `none`, left untyped as above.
+    - { name: "traits.pipeline.budget.amount", optional: true }
+    - { name: "traits.pipeline.budget.on_exhaustion", enum: [block, cap, self-hosted, none], optional: true }
 structure:
   - heading:
       pattern: "^# .+"
