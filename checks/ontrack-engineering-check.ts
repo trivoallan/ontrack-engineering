@@ -2450,6 +2450,135 @@ function ciCostControl(root: string, file: string): number {
   return unread.length ? UNCHECKED : 0;
 }
 
+// --- ADR-0033 reviews: a committed report per kind, fresh against the paths it covers.
+
+const KINDS = ['security', 'devex', 'accessibility'] as const;
+type Kind = (typeof KINDS)[number];
+// The plugin each kind's skill comes from, enabled when agent.hosts holds claude-code.
+const KIND_PLUGIN: Record<Kind, string | null> = { security: 'claude-security', devex: null, accessibility: 'design' };
+const At = z.enum(['pr', 'release', 'none']);
+// `paths` arrives as the flow list's text: `[a, b]`, or `[]`.
+const Paths = one().refine((v) => flow(v) !== null, 'a flow list such as [src/]').transform((v) => flow(v)!);
+const Reviews = z.object(Object.fromEntries(KINDS.flatMap((k) => [[`${k}.at`, At], [`${k}.paths`, Paths]])) as Record<`${Kind}.${'at' | 'paths'}`, typeof At | typeof Paths>);
+
+// The `covers:` commit of a report and whether it ends with a `## Findings` section.
+function reportFaults(root: string, report: string, paths: string[], end: string): string[] {
+  if (!existsSync(join(root, report))) return [`${report} is missing`];
+  const text = readFileSync(join(root, report), 'utf8');
+  const faults: string[] = [];
+  if (!/^## Findings\s*$/m.test(text)) faults.push(`${report} has no ## Findings section`);
+  const covers = frontKey(text, 'covers');
+  if (typeof covers !== 'string' || !covers) return [...faults, `${report} names no covers: commit`];
+  const sha = gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${covers}^{commit}`);
+  if (!sha || spawnSync('git', ['merge-base', '--is-ancestor', sha, end], { cwd: root }).status !== 0) {
+    return [...faults, `${report} covers ${covers}, which is not a commit of this branch`];
+  }
+  const later = gitOut(root, 'rev-list', `${sha}..${end}`, '--', ...paths).split('\n').filter(Boolean);
+  if (later.length) faults.push(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later commit(s) touch its paths: review again`);
+  return faults;
+}
+
+// The version the repository's manifest carries, package.json first.
+function manifestVersion(root: string): string | null {
+  const pkgFile = join(root, 'package.json');
+  if (existsSync(pkgFile)) {
+    try {
+      const v = (JSON.parse(readFileSync(pkgFile, 'utf8')) as { version?: unknown }).version;
+      if (typeof v === 'string' && v) return v;
+    } catch { /* not JSON: try pyproject.toml */ }
+  }
+  const py = join(root, 'pyproject.toml');
+  return existsSync(py) ? readFileSync(py, 'utf8').match(/^version\s*=\s*["']([^"']+)["']/m)?.[1] ?? null : null;
+}
+
+function reviews(root: string, file: string, opts: Options): number {
+  const keys = traitsOf(Reviews, 'ADR-0033', 'reviews', file, readFileSync(file, 'utf8'));
+  const due = KINDS.filter((k) => keys[`${k}.at`] !== 'none');
+  const faults: string[] = [];
+  const unread: string[] = [];
+  let noVersion = false;
+  for (const k of KINDS) {
+    const paths = keys[`${k}.paths`] as string[];
+    if (keys[`${k}.at`] !== 'none' && !paths.length) faults.push(`reviews.${k}.at is ${keys[`${k}.at`]}, but reviews.${k}.paths is empty`);
+  }
+  if (!due.length) {
+    console.log('ADR-0033: every reviews.<kind>.at is none, nothing to check');
+    return 0;
+  }
+  // The plugins, when the repository declares Claude Code.
+  const hosts = toolRuling(root, 'ADR-0017', 'agent', 'hosts');
+  if (Array.isArray(hosts.value) && hosts.value.includes('claude-code')) {
+    let enabled: Record<string, unknown> = {};
+    try {
+      enabled = (JSON.parse(readFileSync(join(root, SETTINGS), 'utf8')) as { enabledPlugins?: Record<string, unknown> }).enabledPlugins ?? {};
+    } catch { /* missing or unreadable: no plugin is enabled */ }
+    for (const k of due) {
+      const plugin = KIND_PLUGIN[k];
+      if (plugin && !Object.entries(enabled).some(([id, on]) => id.startsWith(`${plugin}@`) && on === true)) {
+        faults.push(`reviews.${k} needs the ${plugin} plugin, which ${SETTINGS} does not enable`);
+      }
+    }
+  } else unread.push(`no accepted ${ref('ADR-0017')} holds claude-code in agent.hosts, so plugins are not read`);
+  // `pr` kinds: the branch's diff against its base.
+  const pr = due.filter((k) => keys[`${k}.at`] === 'pr');
+  if (pr.length) {
+    const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
+    const name = opts.branch || GITHUB_HEAD_REF || CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || CI_COMMIT_BRANCH || gitOut(root, 'branch', '--show-current');
+    const head = gitOut(root, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
+    const defaults = head ? [head.slice(head.indexOf('/') + 1)] : ['main', 'master'];
+    const toolBranch = TOOLS.some(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
+    if (!name || defaults.includes(name)) console.log(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
+    else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
+    else {
+      const base = baseOf(root, `ADR-0033: reviews on ${name}`, opts.from);
+      for (const k of pr) {
+        const paths = keys[`${k}.paths`] as string[];
+        // Without a base, every commit is new (baseOf).
+        const touched = base === null
+          ? gitOut(root, 'log', '--format=%H', 'HEAD', '--', ...paths)
+          : gitOut(root, 'diff', '--name-only', `${base}...HEAD`, '--', ...paths);
+        if (!touched) {
+          console.log(`ADR-0033: ${name} touches no reviews.${k}.paths, no ${k} report is due`);
+          continue;
+        }
+        const report = `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`;
+        const found = reportFaults(root, report, paths, 'HEAD');
+        faults.push(...found);
+        if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of ${name}`);
+      }
+    }
+  }
+  // `release` kinds: the commits since the previous tag, for the manifest's version.
+  const release = due.filter((k) => keys[`${k}.at`] === 'release');
+  if (release.length) {
+    const version = manifestVersion(root);
+    noVersion = !version;
+    if (!version) unread.push('no version in package.json or pyproject.toml, so release reviews are not read');
+    else {
+      const tag = gitOut(root, 'tag', '--list', `v${version}`, `*-v${version}`).split('\n').filter(Boolean)[0];
+      const end = tag || 'HEAD';
+      const previous = gitOut(root, 'describe', '--tags', '--abbrev=0', `${end}${tag ? '^' : ''}`);
+      for (const k of release) {
+        const paths = keys[`${k}.paths`] as string[];
+        const touched = gitOut(root, 'log', '--format=%H', previous ? `${previous}..${end}` : end, '--', ...paths);
+        if (!touched) {
+          console.log(`ADR-0033: nothing under reviews.${k}.paths changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
+          continue;
+        }
+        const report = `docs/releases/v${version}/${k}.md`;
+        const found = reportFaults(root, report, paths, end);
+        faults.push(...found);
+        if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of v${version}`);
+      }
+    }
+  }
+  for (const f of faults) console.error(`ADR-0033: ${f}`);
+  for (const u of unread) console.log(`ADR-0033: ${u}`);
+  console.log('ADR-0033: the fresh subagent and who filled in the findings are not checked');
+  if (faults.length) return 1;
+  return noVersion ? UNCHECKED : 0;
+}
+
 // --- ADR-0020: the cooldown's first-party exclusions, against the provenance the registry serves.
 
 const Admission = z.object({ approver: z.enum(['person', 'agent']), install_scripts: z.enum(['ignored', 'allowed']) });
@@ -2552,6 +2681,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0030': pipeline,
   'ADR-0031': taskRunner,
   'ADR-0032': ciCostControl,
+  'ADR-0033': reviews,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,
