@@ -2306,6 +2306,150 @@ function taskRunner(root: string, file: string): number {
   return 0;
 }
 
+// ADR-0032 CI cost control: when the CI is billed, the bots' configuration and the
+// heavy pull request jobs, read from the committed files.
+const Budget = z.object({
+  'budget.amount': z.string().regex(/^(?:\d+(?:\.\d+)?|none)$/, 'a number, 0 or more, or none'),
+  'budget.on_exhaustion': z.enum(['block', 'cap', 'self-hosted', 'none']),
+});
+const LESS_OFTEN = /^(?:weekly|monthly|quarterly|semiannually|yearly)$/;
+const RENOVATE = ['renovate.json', '.github/renovate.json', '.gitlab/renovate.json', '.renovaterc', '.renovaterc.json'];
+const RENOVATE5 = ['renovate.json5', '.github/renovate.json5', '.gitlab/renovate.json5', '.renovaterc.json5'];
+
+// Rule 2 in .github/dependabot.yml: each `updates:` entry is grouped, weekly or rarer, and never rebased.
+function dependabotFaults(f: string, text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const starts = lines.flatMap((l, i) => (/^\s*-\s+package-ecosystem:/.test(l) ? [i] : []));
+  return starts.flatMap((start, n) => {
+    const block = lines.slice(start, starts[n + 1] ?? lines.length).map((l) => l.trim().replace(/^-\s+/, ''));
+    const value = (key: string) => {
+      const l = block.find((b) => b.startsWith(`${key}:`));
+      return l === undefined ? undefined : scalar(l.slice(key.length + 1));
+    };
+    const at = `${f}: the ${value('package-ecosystem')} entry ${value('directory') ? `in ${value('directory')} ` : ''}`;
+    const out: string[] = [];
+    if (!LESS_OFTEN.test(value('interval') ?? '')) out.push(`${at}runs ${value('interval') || 'with no interval'}; set schedule.interval: weekly (rule 2)`);
+    if (value('rebase-strategy') !== 'disabled') out.push(`${at}rebases its pull requests on every merge; set rebase-strategy: disabled (rule 2)`);
+    if (value('groups') === undefined) out.push(`${at}opens one pull request per dependency; add groups: (rule 2)`);
+    return out;
+  });
+}
+
+// Rule 2 in a Renovate configuration: a schedule, grouping, and rebases on conflict only.
+function renovateFaults(f: string, text: string): string[] {
+  let config: Record<string, unknown>;
+  try {
+    config = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return [`${f} is not valid JSON`];
+  }
+  const out: string[] = [];
+  const schedule = config.schedule;
+  if (!(typeof schedule === 'string' ? schedule : Array.isArray(schedule) && schedule.length)) out.push(`${f} has no schedule, so Renovate proposes at any time; set a weekly schedule (rule 2)`);
+  if (config.rebaseWhen !== 'conflicted') out.push(`${f} rebases its pull requests on every merge; set "rebaseWhen": "conflicted" (rule 2)`);
+  const presets = Array.isArray(config.extends) ? config.extends.map(String) : [];
+  const rules = Array.isArray(config.packageRules) ? (config.packageRules as Record<string, unknown>[]) : [];
+  if (!config.groupName && !presets.some((p) => p.startsWith('group:')) && !rules.some((r) => r?.groupName)) {
+    out.push(`${f} groups no update; add a groupName per ecosystem in packageRules (rule 2)`);
+  }
+  return out;
+}
+
+// The `types:` of a workflow's pull_request event; the default types when none is named.
+function pullRequestTypes(text: string): string[] {
+  const on = topLevel(text, ON);
+  const i = on?.block.findIndex((l) => /^["']?pull_request["']?:/.test(l.trim())) ?? -1;
+  if (!on || i === -1) return ['opened', 'synchronize', 'reopened'];
+  const level = indent(on.block[i]);
+  const below: string[] = [];
+  for (const l of on.block.slice(i + 1)) {
+    if (indent(l) <= level) break;
+    below.push(l);
+  }
+  const t = below.findIndex((l) => l.trim().startsWith('types:'));
+  if (t === -1) return ['opened', 'synchronize', 'reopened'];
+  const inline = scalar(below[t].trim().slice(6));
+  if (inline) return flow(inline) ?? [inline];
+  const items: string[] = [];
+  for (const l of below.slice(t + 1)) {
+    const m = l.trim().match(/^-\s*(.+)$/);
+    if (!m) break;
+    items.push(scalar(m[1]));
+  }
+  return items;
+}
+
+const OFF_PULL_REQUEST = /github\.event_name\s*(?:!=\s*["']pull_request["']|==\s*["'](?:merge_group|push)["'])/;
+
+function ciCostControl(root: string, file: string): number {
+  const keys = traitsOf(Budget, 'ADR-0032', 'pipeline', file, readFileSync(file, 'utf8'));
+  const amount = keys['budget.amount'];
+  const exhaustion = keys['budget.on_exhaustion'];
+  const name = `ADR-0032: pipeline.budget.amount is ${amount}, pipeline.budget.on_exhaustion is ${exhaustion}`;
+  if ((amount === 'none') !== (exhaustion === 'none')) {
+    throw new CheckError(`${name}; on_exhaustion is none when, and only when, the amount is none`);
+  }
+  if (amount === 'none') {
+    console.log(`${name}: the CI is not billed, nothing to check`);
+    return 0;
+  }
+  console.log(name);
+  const faults: string[] = [];
+  const unread: string[] = [];
+  if (Number(amount) === 0 && exhaustion === 'cap') faults.push('a cap at 0 is block: rule on_exhaustion block, or raise the amount');
+  // Rule 2: every committed bot configuration.
+  const files = tracked(root);
+  const bots = matching(files, ['.github/dependabot.yml', '.github/dependabot.yaml', ...RENOVATE]);
+  for (const f of bots) {
+    const text = readFileSync(join(root, f), 'utf8');
+    faults.push(...(f.includes('dependabot') ? dependabotFaults(f, text) : renovateFaults(f, text)));
+  }
+  for (const f of matching(files, RENOVATE5)) unread.push(`${f} is JSON5, not read`);
+  if (!bots.length) console.log('ADR-0032: no dependency bot configuration is committed');
+  // Rules 1, 4 and 5: the heavy pull request jobs, in GitHub Actions.
+  if (onGitLab(root)) unread.push('.gitlab-ci.yml is not read');
+  else {
+    const tool = toolRuling(root, 'ADR-0012', 'delivery', 'release_tool').value;
+    const prefix = typeof tool === 'string' ? TOOLS[0][3][tool] : undefined;
+    const queue = toolRuling(root, 'ADR-0011', 'forge', 'integration').value === 'queue';
+    if (!prefix && !queue) unread.push('no accepted ADR-0012 names a release tool, so rule 1 is not read');
+    for (const f of matching(files, WORKFLOWS)) {
+      const text = readFileSync(join(root, f), 'utf8');
+      if (!onEvents(text).includes('pull_request')) continue;
+      const ready = pullRequestTypes(text).includes('ready_for_review');
+      for (const job of jobsOf(text)) {
+        if (jobKey(job, 'uses')) continue;
+        const runsOn = [jobKey(job, 'runs-on')?.inline ?? '', ...(jobKey(job, 'runs-on')?.block ?? [])].join(' ');
+        if (/ubuntu-slim|self-hosted/.test(runsOn)) continue;
+        const at = `${f} job ${job.id}`;
+        const cond = (() => {
+          const c = jobKey(job, 'if');
+          return c ? [c.inline, ...c.block].join(' ') : '';
+        })();
+        if (NARROWING_FORBIDDEN.test(job.lines.join('\n'))) {
+          if (/pull_request\.draft|head_ref/.test(cond)) faults.push(`${at} is a scan and skips on drafts or the release branch; scans never skip`);
+          continue;
+        }
+        const offPullRequest = OFF_PULL_REQUEST.test(cond);
+        if (queue) {
+          if (!offPullRequest) faults.push(`${at} runs on pull requests on a standard runner; with a merge queue, run it only off pull requests: if: github.event_name != 'pull_request' (rule 5)`);
+          continue;
+        }
+        if (offPullRequest) continue;
+        if (prefix && !cond.includes(prefix)) faults.push(`${at} runs on the release pull request; skip it when github.head_ref starts with ${prefix} (rule 1)`);
+        if (!/pull_request\.draft/.test(cond)) faults.push(`${at} runs on drafts; skip it with if: !github.event.pull_request.draft (rule 4)`);
+        else if (!ready) faults.push(`${at} skips on drafts, but ${f} does not run on ready_for_review, so a draft marked ready keeps its skipped checks; add it to pull_request types (rule 4)`);
+      }
+    }
+  }
+  for (const f of faults) console.error(`ADR-0032: ${f}`);
+  for (const u of unread) console.log(`ADR-0032: ${u}`);
+  console.log('ADR-0032: the forge\'s budget, the light job (rule 3) and pushes (rule 6) are not checked');
+  if (faults.length) return 1;
+  console.log('ADR-0032: the committed files follow the rules');
+  return unread.length ? UNCHECKED : 0;
+}
+
 // --- ADR-0020: the cooldown's first-party exclusions, against the provenance the registry serves.
 
 const Admission = z.object({ approver: z.enum(['person', 'agent']), install_scripts: z.enum(['ignored', 'allowed']) });
@@ -2407,6 +2551,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0029': readingLoad,
   'ADR-0030': pipeline,
   'ADR-0031': taskRunner,
+  'ADR-0032': ciCostControl,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,

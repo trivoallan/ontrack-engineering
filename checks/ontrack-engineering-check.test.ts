@@ -3437,3 +3437,97 @@ test('ADR-0020: an exclusion nothing installs', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /@o\/gone is excluded from the cooldown, and package-lock\.json installs no such package/);
 });
+
+// --- ADR-0032 CI cost control: the bots' configuration and the heavy pull request jobs.
+const budget = (amount = '20', exhaustion = 'cap') => ({ 'ADR-0032-ci-cost-control.md': `  pipeline:\n    budget:\n      amount: ${amount}\n      on_exhaustion: ${exhaustion}` });
+const releaseTool = { 'ADR-0012-delivery.md': '  delivery:\n    release_tool: release-please' };
+const queueAdr = { 'ADR-0011-forge-and-ci.md': '  forge:\n    integration: queue' };
+const DEPENDABOT_OK = 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n    rebase-strategy: disabled\n    groups:\n      npm:\n        patterns: ["*"]\n';
+const prFlow = (types: string, jobs: string) => `on:\n  pull_request:\n${types}  push:\n    branches: [main]\njobs:\n${jobs}`;
+const heavy = (id: string, cond = '') => `  ${id}:\n${cond ? `    if: ${cond}\n` : ''}    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n`;
+const SKIPS = ">-\n      !github.event.pull_request.draft &&\n      !startsWith(github.head_ref, 'release-please--')";
+const READY = '    types: [opened, synchronize, reopened, ready_for_review]\n';
+
+test('ADR-0032: a public repository has nothing to check', () => {
+  const r = run(wired({ adrs: budget('none', 'none') }), 'ADR-0032');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /the CI is not billed, nothing to check/);
+});
+
+test('ADR-0032: keys empty, invalid or inconsistent', () => {
+  assert.match(run(wired({ adrs: budget('') }), 'ADR-0032').stderr, /pipeline\.budget\.amount is not set/);
+  assert.match(run(wired({ adrs: budget('lots') }), 'ADR-0032').stderr, /pipeline\.budget\.amount is not a number, 0 or more, or none/);
+  assert.match(run(wired({ adrs: budget('20', 'panic') }), 'ADR-0032').stderr, /pipeline\.budget\.on_exhaustion has an unknown value: panic/);
+  assert.match(run(wired({ adrs: budget('none', 'cap') }), 'ADR-0032').stderr, /on_exhaustion is none when, and only when, the amount is none/);
+  const zero = run(wired({ adrs: budget('0', 'cap') }), 'ADR-0032');
+  assert.equal(zero.status, 1);
+  assert.match(zero.stderr, /a cap at 0 is block/);
+});
+
+test('ADR-0032: grouped weekly bots and skipping heavy jobs pass', () => {
+  const files = {
+    '.github/dependabot.yml': DEPENDABOT_OK,
+    'renovate.json': JSON.stringify({ schedule: ['before 6am on monday'], rebaseWhen: 'conflicted', packageRules: [{ matchManagers: ['npm'], groupName: 'npm' }] }),
+    '.github/workflows/ci.yml': prFlow(READY, heavy('test', SKIPS)
+      + '  lint:\n    runs-on: ubuntu-slim\n    steps:\n      - run: vale .\n'
+      + "  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: github/codeql-action/analyze@abc\n"
+      + "  publish:\n    if: github.event_name == 'push'\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n"
+      + '  call:\n    uses: o/r/.github/workflows/x.yml@abc\n'),
+    '.github/workflows/release.yml': 'on:\n  push:\njobs:\n' + heavy('build'),
+  };
+  const r = run(wired({ adrs: { ...budget(), ...releaseTool }, files }), 'ADR-0032');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /the committed files follow the rules/);
+});
+
+test('ADR-0032: bots that rebase, run daily or do not group fail', () => {
+  const files = {
+    '.github/dependabot.yml': 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: daily\n  - package-ecosystem: github-actions\n    schedule:\n      interval: weekly\n    rebase-strategy: disabled\n    groups:\n      actions:\n        patterns: ["*"]\n',
+    'renovate.json': '{"extends": ["config:recommended"]}',
+    '.github/renovate.json': '{not json',
+  };
+  const r = run(wired({ adrs: budget(), files }), 'ADR-0032');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the npm entry in \/ runs daily/);
+  assert.match(r.stderr, /the npm entry in \/ rebases its pull requests/);
+  assert.match(r.stderr, /the npm entry in \/ opens one pull request per dependency/);
+  assert.doesNotMatch(r.stderr, /github-actions entry/);
+  assert.match(r.stderr, /renovate\.json has no schedule/);
+  assert.match(r.stderr, /renovate\.json rebases its pull requests/);
+  assert.match(r.stderr, /renovate\.json groups no update/);
+  assert.match(r.stderr, /\.github\/renovate\.json is not valid JSON/);
+});
+
+test('ADR-0032: heavy jobs on the release branch or drafts fail', () => {
+  const files = {
+    '.github/workflows/ci.yml': prFlow('', heavy('test') + heavy('image', '${{ !github.event.pull_request.draft }}')
+      + "  scan:\n    if: ${{ !github.event.pull_request.draft }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: grype .\n"),
+  };
+  const r = run(wired({ adrs: { ...budget(), ...releaseTool }, files }), 'ADR-0032');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /job test runs on the release pull request; skip it when github\.head_ref starts with release-please-- \(rule 1\)/);
+  assert.match(r.stderr, /job test runs on drafts/);
+  assert.match(r.stderr, /job image skips on drafts, but .* does not run on ready_for_review/);
+  assert.match(r.stderr, /job scan is a scan and skips on drafts or the release branch/);
+});
+
+test('ADR-0032: with a merge queue, heavy jobs run only off pull requests', () => {
+  const files = {
+    '.github/workflows/ci.yml': prFlow('    types:\n      - opened\n      - ready_for_review\n', heavy('test', "github.event_name != 'pull_request'") + heavy('image', SKIPS)),
+  };
+  const r = run(wired({ adrs: { ...budget('10', 'block'), ...queueAdr }, files }), 'ADR-0032');
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.stderr, /job test/);
+  assert.match(r.stderr, /job image runs on pull requests on a standard runner; with a merge queue/);
+});
+
+test('ADR-0032: what is not read is not checked', () => {
+  const noTool = run(wired({ adrs: budget(), files: { 'renovate.json5': '{}' } }), 'ADR-0032');
+  assert.equal(noTool.status, 78, noTool.stdout + noTool.stderr);
+  assert.match(noTool.stdout, /renovate\.json5 is JSON5, not read/);
+  assert.match(noTool.stdout, /no accepted ADR-0012 names a release tool/);
+  assert.match(noTool.stdout, /no dependency bot configuration is committed/);
+  const gitlab = run(wired({ adrs: { ...budget(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab' } }), 'ADR-0032');
+  assert.equal(gitlab.status, 78);
+  assert.match(gitlab.stdout, /\.gitlab-ci\.yml is not read/);
+});

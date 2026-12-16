@@ -42,10 +42,11 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0029 | reading-load | proposed |
 | ADR-0030 | pipeline-optimization | proposed |
 | ADR-0031 | task-runner | proposed |
+| ADR-0032 | ci-cost-control | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
-- **THEN** they are exactly the thirty-one files in the table, with the slugs shown
+- **THEN** they are exactly the thirty-two files in the table, with the slugs shown
 
 #### Scenario: No other track is named
 - **WHEN** `adr/` is searched for the name of the track these ADRs were first adapted from, or for one of its decision numbers
@@ -1722,3 +1723,10 @@ ADR-0031 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ont
 #### Scenario: Key
 - **WHEN** ADR-0031's `traits:` block is read
 - **THEN** it holds `tasks.runner`, empty
+
+### Requirement: ADR-0032 rules CI cost control
+ADR-0032 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0032`, a `summary:`, and the keys `pipeline.budget.amount` (a number, 0 or more, or `none`) and `pipeline.budget.on_exhaustion` (`block`, `cap`, `self-hosted` or `none`). It SHALL recommend `cap` for `pipeline.budget.on_exhaustion`. Its Decision SHALL apply only when `pipeline.budget.amount` is not `none`, and fix six rules: the release pull request skips tests and image builds, scans still running; dependency bots open one grouped pull request per ecosystem, weekly, rebased only on conflict, security updates staying immediate; quick controls share one light job on the cheapest runner; a draft runs only the light job until marked ready; with a merge queue, a pull request runs only the light job; an agent runs the `check` task green before pushing.
+
+#### Scenario: Keys
+- **WHEN** ADR-0032's `traits:` block is read
+- **THEN** it holds `pipeline.budget.amount` and `pipeline.budget.on_exhaustion`, both empty
