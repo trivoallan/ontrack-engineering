@@ -42,7 +42,8 @@ shares its blind spots.
 1. **A change to the entry's `paths` calls for a committed report.**
 2. **The report names the commit it covers**, in a `covers:` key. A later
    commit on the paths makes it stale.
-3. **A fresh subagent runs the review**, with the entry's `skill`.
+3. **A fresh subagent runs the review**, with the entry's `skill`. Prefer
+   a skill from Anthropic's marketplace, `claude-plugins-official`.
 4. **The report ends with a findings section**, each fixed, moved to an
    issue, or none. A person fills it in, unless
    [ADR-0022, review and merge](ADR-0022-review-and-merge.md) lets the
@@ -57,11 +58,12 @@ shares its blind spots.
 | `release` | since the previous tag | `docs/releases/v<version>/<kind>.md`, before the release merges |
 
 With Claude Code, the repository enables each entry's `plugin`. Any
-`kind` fits: these come from the track's `Suggested skills`.
+`kind` fits. Examples, from Anthropic's marketplace where it has one:
 
 | `kind` | `skill` | `plugin` |
 | --- | --- | --- |
 | `security` | `claude-security` | `claude-security@claude-plugins-official` |
+| `code` | `review-pr` | `pr-review-toolkit@claude-plugins-official` |
 | `devex` | `none`: the report replays the adopter journey | `none` |
 | `accessibility` | `accessibility-review` | `design@knowledge-work-plugins` |
 | `architecture` | `architecture` | `engineering@knowledge-work-plugins` |
@@ -81,9 +83,8 @@ reviews:
     plugin: claude-security@claude-plugins-official
 ```
 
-Add `devex` for a CLI or a library, `accessibility` for a frontend,
-`architecture` for more than one module or service. Each `paths` names
-what the repository holds.
+Add the other kinds where they fit. Each `paths` names what the
+repository holds.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
@@ -149,6 +150,7 @@ Rejected: a mechanism repeated in ADR-0012, ADR-0013 and ADR-0015 drifts.
 
 - Original to ontrack-engineering.
 - [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ADRs are ruled on.
+- [Impose reviews](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/impose-reviews.md): the how-to, with a diagram of a review's path.
 - [ADR-0012, delivery](ADR-0012-delivery.md): the release tool and the release notes.
 - [ADR-0003, architecture](ADR-0003-architecture.md): the pattern an architecture review holds the change to.
 - [ADR-0013, frontend](ADR-0013-frontend.md): where accessibility is ruled.

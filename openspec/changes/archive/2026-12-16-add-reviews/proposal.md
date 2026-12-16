@@ -9,7 +9,7 @@ The `Suggested skills` lines are reading material (ADR-0017): nothing runs them,
 
 ## What Changes
 
-- ADR-0033 "Reviews", with `reviews`: a list of entries, each a `kind`, `at` (`pr`, `release`), `paths`, `skill` and `plugin`. Recommended: one `security` entry at `pr`; `devex`, `accessibility` and `architecture` as examples.
+- ADR-0033 "Reviews", with `reviews`: a list of entries, each a `kind`, `at` (`pr`, `release`), `paths`, `skill` and `plugin`. Recommended: one `security` entry at `pr`; `code`, `devex`, `accessibility` and `architecture` as examples, preferring skills from Anthropic's marketplace.
 - A check that requires a fresh report, with a `covers:` commit and a `## Findings` section, where the paths changed, and the entry's plugin when the repository declares Claude Code.
 
 ## Capabilities
@@ -22,4 +22,4 @@ The `Suggested skills` lines are reading material (ADR-0017): nothing runs them,
 
 ## Impact
 
-`adr/ADR-0033-reviews.md`, `adr/.mdschema.yml`, `checks/ontrack-engineering-check.ts`, its tests, `README.md`.
+`adr/ADR-0033-reviews.md`, `adr/.mdschema.yml`, `checks/ontrack-engineering-check.ts`, its tests, `docs/how-to/impose-reviews.md`, `README.md`.
