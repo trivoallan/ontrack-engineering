@@ -1,6 +1,6 @@
 # Curb CI spend
 
-A how-to for [ADR-0032, frugality](../../adr/ADR-0032-frugality.md). Its
+A how-to for [ADR-0032, CI spend](../../adr/ADR-0032-ci-spend.md). Its
 rules apply when `pipeline.budget.amount` is not `none`. This page shows
 how to write them on GitHub Actions and on GitLab CI.
 

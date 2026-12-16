@@ -1,6 +1,6 @@
 ---
 summary: >-
-  A new ADR-0032, Frugality, stops one merge from turning into dozens of billed CI runs: release and draft pull requests skip heavy jobs, bots group weekly, quick controls share one cheap job. A public repository rules it off.
+  A new ADR-0032, CI spend, stops one merge from turning into dozens of billed CI runs: release and draft pull requests skip heavy jobs, bots group weekly, quick controls share one cheap job. A public repository rules it off.
 ---
 
 ## Why
@@ -9,7 +9,7 @@ Three private repositories consuming this track ran out of GitHub Actions credit
 
 ## What Changes
 
-- ADR-0032 "Frugality", whose rules apply only when `pipeline.budget.amount` is not `none`. Keys `pipeline.budget.amount` and `pipeline.budget.on_exhaustion` (recommended `cap`).
+- ADR-0032 "CI spend", whose rules apply only when `pipeline.budget.amount` is not `none`. Keys `pipeline.budget.amount` and `pipeline.budget.on_exhaustion` (recommended `cap`).
 - A check that reads the dependency bots' configuration and the heavy pull request jobs of GitHub Actions workflows.
 - A how-to, `docs/how-to/curb-ci-spend.md`, with the examples per forge.
 
@@ -23,4 +23,4 @@ Three private repositories consuming this track ran out of GitHub Actions credit
 
 ## Impact
 
-`adr/ADR-0032-frugality.md`, `adr/.mdschema.yml`, `checks/ontrack-engineering-check.ts`, its tests, `docs/how-to/curb-ci-spend.md`, `README.md`.
+`adr/ADR-0032-ci-spend.md`, `adr/.mdschema.yml`, `checks/ontrack-engineering-check.ts`, its tests, `docs/how-to/curb-ci-spend.md`, `README.md`.

@@ -36,7 +36,7 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0029 | reading-load | proposed |
 | ADR-0030 | pipeline-optimization | proposed |
 | ADR-0031 | task-runner | proposed |
-| ADR-0032 | frugality | proposed |
+| ADR-0032 | ci-spend | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
@@ -48,7 +48,7 @@ ontrack-engineering SHALL ship exactly these ADRs:
 
 ## ADDED Requirements
 
-### Requirement: ADR-0032 rules frugality
+### Requirement: ADR-0032 rules CI spend
 ADR-0032 SHALL ship `proposed`, at revision 1, with `check: npx --no-install ontrack-engineering-check ADR-0032`, a `summary:`, and the keys `pipeline.budget.amount` (a number, 0 or more, or `none`) and `pipeline.budget.on_exhaustion` (`block`, `cap`, `self-hosted` or `none`). It SHALL recommend `cap` for `pipeline.budget.on_exhaustion`. Its Decision SHALL apply only when `pipeline.budget.amount` is not `none`, and fix six rules: the release pull request skips tests and image builds, scans still running; dependency bots open one grouped pull request per ecosystem, weekly, rebased only on conflict, security updates staying immediate; quick controls share one light job on the cheapest runner; a draft runs only the light job until marked ready; with a merge queue, a pull request runs only the light job; an agent runs the `check` task green before pushing.
 
 #### Scenario: Keys

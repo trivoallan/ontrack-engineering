@@ -3438,8 +3438,8 @@ test('ADR-0020: an exclusion nothing installs', () => {
   assert.match(r.stdout, /@o\/gone is excluded from the cooldown, and package-lock\.json installs no such package/);
 });
 
-// --- ADR-0032 frugality: the bots' configuration and the heavy pull request jobs.
-const budget = (amount = '20', exhaustion = 'cap') => ({ 'ADR-0032-frugality.md': `  pipeline:\n    budget:\n      amount: ${amount}\n      on_exhaustion: ${exhaustion}` });
+// --- ADR-0032 CI spend: the bots' configuration and the heavy pull request jobs.
+const budget = (amount = '20', exhaustion = 'cap') => ({ 'ADR-0032-ci-spend.md': `  pipeline:\n    budget:\n      amount: ${amount}\n      on_exhaustion: ${exhaustion}` });
 const releaseTool = { 'ADR-0012-delivery.md': '  delivery:\n    release_tool: release-please' };
 const queueAdr = { 'ADR-0011-forge-and-ci.md': '  forge:\n    integration: queue' };
 const DEPENDABOT_OK = 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n    rebase-strategy: disabled\n    groups:\n      npm:\n        patterns: ["*"]\n';
