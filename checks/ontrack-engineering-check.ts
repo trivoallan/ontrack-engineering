@@ -3,7 +3,7 @@
 // Runs the check this package ships for one ADR, from the consuming repository's
 // root, as called by that ADR's `check:` line through `ontrack check`.
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { join, dirname, basename, delimiter, relative } from 'node:path';
+import { join, dirname, basename, delimiter, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -2728,6 +2728,27 @@ function admission(root: string, file: string): number {
   return failed ? 1 : 0;
 }
 
+// --- ADR-0034 personas: the file names at least `minimum` personas, one `##` heading each.
+const Personas = z.object({ file: z.string().min(1), minimum: z.string().regex(/^[1-9]\d*$/, 'a whole number, 1 or more') });
+
+function personas(root: string, file: string): number {
+  const { file: path, minimum } = traitsOf(Personas, 'ADR-0034', 'personas', file, readFileSync(file, 'utf8'));
+  const name = `ADR-0034: personas.file is ${path}, personas.minimum is ${minimum}`;
+  const full = resolve(root, path);
+  if (relative(root, full).startsWith('..') || isAbsolute(path)) throw new CheckError(`${name}; the file must be inside the repository`);
+  if (!existsSync(full)) {
+    console.error(`${name}, but ${path} does not exist; list the project's personas there, one \`##\` heading each`);
+    return 1;
+  }
+  const count = (readFileSync(full, 'utf8').match(/^## \S/gm) ?? []).length;
+  if (count < Number(minimum)) {
+    console.error(`${name}, but ${path} names ${count}; add a \`##\` heading per persona`);
+    return 1;
+  }
+  console.log(`${name}: ${path} names ${count}`);
+  return 0;
+}
+
 const CHECKS: Record<string, Check> = {
   'ADR-0001': adrs,
   'ADR-0025': tools,
@@ -2742,6 +2763,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0031': taskRunner,
   'ADR-0032': ciCostControl,
   'ADR-0033': reviews,
+  'ADR-0034': personas,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,

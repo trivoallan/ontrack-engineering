@@ -3638,3 +3638,33 @@ test('ADR-0033: a release review without a version is not checked', () => {
   writeFileSync(join(dir, 'pyproject.toml'), '[project]\nversion = "2.0.0"\n');
   assert.match(runWith(dir, ['ADR-0033']).stderr, /docs\/releases\/v2\.0\.0\/devex\.md is missing/);
 });
+
+// --- ADR-0034 personas: the file names at least `minimum` personas.
+const personasAdr = (file: string, minimum: string) => ({ 'ADR-0034-personas.md': `  personas:\n    file: ${file}\n    minimum: ${minimum}` });
+
+test('ADR-0034: enough personas passes', () => {
+  const r = runWith(wired({ adrs: personasAdr('docs/personas.md', '2'), files: { 'docs/personas.md': '# P\n\n## Maintainer\n\n## Contributor\n' } }), ['ADR-0034']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /docs\/personas\.md names 2/);
+});
+
+test('ADR-0034: a missing file fails', () => {
+  const r = runWith(wired({ adrs: personasAdr('docs/personas.md', '1') }), ['ADR-0034']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /docs\/personas\.md does not exist/);
+});
+
+test('ADR-0034: too few personas fails', () => {
+  const r = runWith(wired({ adrs: personasAdr('docs/personas.md', '2'), files: { 'docs/personas.md': '# P\n\n## Maintainer\n\n### Not one\n' } }), ['ADR-0034']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /names 1; add a `##` heading per persona/);
+});
+
+test('ADR-0034: a file outside the repository, or an unruled minimum, fails', () => {
+  const out = runWith(wired({ adrs: personasAdr('../personas.md', '1') }), ['ADR-0034']);
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /must be inside the repository/);
+  const bad = runWith(wired({ adrs: personasAdr('docs/personas.md', 'many') }), ['ADR-0034']);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /personas\.minimum is not a whole number/);
+});

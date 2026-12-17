@@ -141,6 +141,9 @@ frontmatter:
     - { name: "traits.pipeline.budget.on_exhaustion", enum: [block, cap, self-hosted, none], optional: true }
     # ADR-0033: a list of { kind, at, paths, skill, plugin }, `[]` for none.
     - { name: "traits.reviews", type: array, optional: true }
+    # ADR-0034: where the personas are written, and how many at least.
+    - { name: "traits.personas.file", optional: true }
+    - { name: "traits.personas.minimum", optional: true }
 structure:
   - heading:
       pattern: "^# .+"
