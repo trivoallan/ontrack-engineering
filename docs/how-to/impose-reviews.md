@@ -8,6 +8,8 @@ how a review goes from a change to a report that `ontrack check` accepts.
 ```mermaid
 flowchart TD
     change["A commit touches an entry's paths"] --> at{"at?"}
+    at -- "pr, draft" --> wait["No report yet: check with --draft"]
+    wait -- "marked ready" --> prReport
     at -- pr --> prReport["docs/reviews/#lt;branch#gt;/#lt;kind#gt;.md"]
     at -- release --> relReport["docs/releases/v#lt;version#gt;/#lt;kind#gt;.md"]
     prReport --> sub["A fresh subagent runs the entry's skill"]
@@ -18,12 +20,15 @@ flowchart TD
     who -- "maintainer or peer" --> personFills["A person rules on each finding"]
     agentFills --> check{"ontrack check"}
     personFills --> check
-    check -- "a later commit touches the paths" --> stale["Stale: review again"]
+    check -- "a later commit touches the paths" --> stale["Stale: review the commits since covers:"]
     stale --> sub
     check -- "report fresh" --> green["The check passes"]
 ```
 
-Release and dependency bot branches owe no `pr` report.
+Release and dependency bot branches owe no `pr` report: the vulnerability
+scan of [ADR-0019](../../adr/ADR-0019-vulnerabilities.md) reads what a bot
+bumps. A draft owes none either, until it is marked ready. Reports stay in
+the repository after the merge, as the audit trail.
 
 ## 1. Rule the entries
 
@@ -83,4 +88,26 @@ into the report ([ADR-0019, vulnerabilities](../../adr/ADR-0019-vulnerabilities.
 ## 4. Keep it fresh
 
 Push a fix-up on `src/`, and the check fails: the report is stale. Run the
-review again and move `covers:` to the new commit.
+review again on the commits since `covers:` only, add that pass above
+`## Findings`, and move `covers:` to the new commit:
+
+```markdown
+## Pass 2
+
+Scanned 4f2c1a9..b81d3e0 with claude-security: the fix-up to the session
+cookie.
+```
+
+The report keeps one `## Findings` section, at the end, for every pass.
+
+## 5. Skip the review on a draft
+
+While the pull request is a draft, run the check with `--draft`:
+
+```sh
+npx --no-install ontrack-engineering-check ADR-0033 --draft
+```
+
+In CI, the check reads the forge's draft flag: `pull_request.draft` in the
+GitHub event, `CI_MERGE_REQUEST_DRAFT` on GitLab. Mark the pull request
+ready, and its first report is due: a full review of the branch.

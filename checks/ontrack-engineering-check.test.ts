@@ -593,7 +593,7 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
 
 // The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
 // GITHUB_ACTIONS cleared too: these tests run in CI, and a test that wants it sets it.
-const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '' };
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '', GITHUB_EVENT_PATH: '', CI_MERGE_REQUEST_DRAFT: '' };
 
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
@@ -3589,6 +3589,20 @@ test('ADR-0033: a pull request touching the paths needs a fresh report', () => {
   const stale = runWith(dir, ['ADR-0033']);
   assert.equal(stale.status, 1);
   assert.match(stale.stderr, /but 1 later commit\(s\) touch its paths: review again/);
+});
+
+test('ADR-0033: a draft owes no pr report until it is ready', () => {
+  const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  for (const [args, env] of [[['--draft'], {}], [[], { CI_MERGE_REQUEST_DRAFT: 'true' }]] as const) {
+    const r = runWith(dir, ['ADR-0033', ...args], env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /feat\/x is a draft, no pr report is due until it is ready/);
+  }
+  const event = join(dir, '..', `event-${Date.now()}.json`);
+  writeFileSync(event, JSON.stringify({ pull_request: { draft: true } }));
+  assert.equal(runWith(dir, ['ADR-0033'], { GITHUB_EVENT_PATH: event }).status, 0);
+  writeFileSync(event, JSON.stringify({ pull_request: { draft: false } }));
+  assert.match(runWith(dir, ['ADR-0033'], { GITHUB_EVENT_PATH: event }).stderr, /docs\/reviews\/feat-x\/security\.md is missing/);
 });
 
 test('ADR-0033: a report needs a covers commit of the branch and a findings section', () => {
