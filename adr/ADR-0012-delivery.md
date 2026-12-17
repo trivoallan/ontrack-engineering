@@ -7,11 +7,13 @@ summary: >-
   is deployed. Recommended: release-please, with release notes written for
   consumers.
 status: proposed
-revision: 3
+revision: 4
 date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0012
+instructions:
+  - "With `delivery.release_notes: highlights`, commit `docs/releases/v<version>/highlights.md` before the release pull request merges. Read every commit after its `covers:`, then move `covers:` to the last one read."
 traits:
   delivery:
     target:
@@ -107,11 +109,27 @@ only half the job (publishes without a changelog) still counts: say
 - **`highlights`:** the changelog, plus a short text for readers that heads
   the release's notes on the forge. It says what the release brings and what
   a consumer must do. In a repository that ships ADRs, it names every ADR
-  the release revises. With `release-please`, write it once the tag exists,
-  and prepend it to the GitHub release (`gh release edit`). release-please
-  rewrites its release pull request at every merge, so text written there is
-  lost. A
-  release is not finished until its highlights are written.
+  the release revises.
+
+**The highlights live in `docs/releases/v<version>/highlights.md`.** They
+land on the default branch before the release pull request merges. With
+`release-please`, never write them in the release pull request: it is
+rewritten at every merge. The release workflow, or `gh release edit`,
+prepends them to the release on the forge.
+
+**The highlights name the last commit they cover**, in a `covers:` key of
+their frontmatter. A later commit the changelog lists makes them stale:
+`feat`, `fix`, `perf`, `revert`, or a breaking change. The author reads
+those commits, completes the text, then moves `covers:`. A devex review, or
+any other review a release owes, is an entry of
+[ADR-0033, reviews](ADR-0033-reviews.md) with `at: release`.
+
+```yaml
+---
+title: my-package 1.4.0
+covers: 035c35a
+---
+```
 - **`none`:** there are no versions. It goes with
   `delivery.release_tool: none`.
 
@@ -144,13 +162,20 @@ Consequences heading, which stays. To rule, follow the steps in
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root. It reads the keys you ruled and checks
-only that the files they imply are committed, not what those files say:
+that the files they imply are committed. Apart from the highlights'
+`covers:`, it does not read what those files say:
 
 - `delivery.release_tool`: with `release-please`, a workflow uses
   `googleapis/release-please-action`;
 - `delivery.target`: with `container`, a `Dockerfile` or `Containerfile`;
 - `deployment.manifests`: with a relative path, at least one committed file
-  under it. A URL has nothing to check.
+  under it. A URL has nothing to check;
+- `delivery.release_notes`: with `highlights`, the version's
+  `highlights.md`. The version comes from `package.json` or
+  `pyproject.toml`. The file must name a `covers:` commit, and no
+  changelog commit may follow it, up to the version's tag once it exists,
+  or `HEAD` before. The check prints the commits the text misses. It exits
+  78 when no version can be read.
 
 Any other value has nothing to check, and passes.
 
@@ -208,6 +233,7 @@ alike, and it is proven on GitHub Actions. ontrack-engineering assumes GitHub on
 
 - Suggested skills: `deploy-checklist` from `engineering@knowledge-work-plugins`; `verification-before-completion` from `superpowers@superpowers-marketplace`, for the last tasks of a change; `deliver-release-notes` from `pm-skills@product-on-purpose`, for the highlights.
 - [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0033, reviews](ADR-0033-reviews.md): the reviews a release owes, such as devex.
 - [release-please](https://github.com/googleapis/release-please) and [Semantic Versioning](https://semver.org/).
 
 **The keys.**
@@ -243,3 +269,4 @@ a repository that already ruled must rule on again.
 
 - Revision 2: with `release-please` and a version below 1.0.0, `release-please-config.json` sets `"bump-minor-pre-major": true`. No key changed: if your repository is below 1.0.0, set the option.
 - Revision 3: a new key, `delivery.release_notes` (`changelog`, `highlights` or `none`, recommended `highlights`), and a change's last tasks now include updating the documentation it makes false. Rule on `delivery.release_notes`; nothing else to rule on again.
+- Revision 4: with `highlights`, the text lives in `docs/releases/v<version>/highlights.md`, before the release pull request merges, and names the last commit it covers in `covers:`. The check fails when a changelog commit follows it. No key changed: add `covers:` to your next highlights.

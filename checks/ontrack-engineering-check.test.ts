@@ -3638,3 +3638,65 @@ test('ADR-0033: a release review without a version is not checked', () => {
   writeFileSync(join(dir, 'pyproject.toml'), '[project]\nversion = "2.0.0"\n');
   assert.match(runWith(dir, ['ADR-0033']).stderr, /docs\/releases\/v2\.0\.0\/devex\.md is missing/);
 });
+
+// --- ADR-0012 highlights: present for the version, and covering every changelog commit.
+const highlightsAdr = (notes = 'highlights') => ({ 'ADR-0012-delivery.md': `  delivery:\n    target: none\n    environments: []\n    release_tool: manual\n    release_notes: ${notes}\n    registry: none\n  deployment:\n    manifests: none` });
+const highlights = (covers?: string) => `---\ntitle: x 1.1.0\n${covers ? `covers: ${covers}\n` : ''}---\n\nWhat it brings.\n`;
+const commitAs = (dir: string, message: string, files: Files = { 'src/a.ts': message }) => {
+  commitFiles(dir, files);
+  git(dir, 'commit', '-q', '--amend', '-m', message);
+};
+
+test('ADR-0012: other release notes read no highlights', () => {
+  const r = runWith(branched({ adrs: highlightsAdr('changelog') }), ['ADR-0012']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout + r.stderr, /highlights/);
+});
+
+test('ADR-0012: highlights missing, or without covers', () => {
+  const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
+  const missing = runWith(dir, ['ADR-0012']);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /delivery\.release_notes is highlights, but docs\/releases\/v1\.1\.0\/highlights\.md is missing/);
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights() });
+  assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md names no covers: commit/);
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights('0123456789abcdef0123456789abcdef01234567') });
+  assert.match(runWith(dir, ['ADR-0012']).stderr, /covers 0123456789abcdef0123456789abcdef01234567, which is not a commit of this branch/);
+});
+
+test('ADR-0012: a later changelog commit makes the highlights stale', () => {
+  const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
+  commitAs(dir, 'feat: first');
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights(head(dir)) });
+  const fresh = runWith(dir, ['ADR-0012']);
+  assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+  assert.match(fresh.stdout, /docs\/releases\/v1\.1\.0\/highlights\.md covers every changelog commit up to HEAD/);
+  commitAs(dir, 'chore: tidy');
+  commitAs(dir, 'docs(readme): a word');
+  assert.equal(runWith(dir, ['ADR-0012']).status, 0);
+  for (const message of ['fix(cli): a bug', 'perf: faster', 'refactor!: drop a flag', 'refactor: x\n\nBREAKING CHANGE: gone']) {
+    const d = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
+    commitFiles(d, { 'docs/releases/v1.1.0/highlights.md': highlights(head(d)) });
+    commitAs(d, message);
+    const stale = runWith(d, ['ADR-0012']);
+    assert.equal(stale.status, 1, message);
+    assert.match(stale.stderr, /1 later changelog commit\(s\) are not in it; read them, then move covers:/, message);
+    assert.ok(stale.stderr.includes(message.split('\n')[0]), message);
+  }
+});
+
+test('ADR-0012: the highlights cover the commits up to the version tag', () => {
+  const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights(head(dir)) });
+  git(dir, 'tag', 'v1.1.0');
+  commitAs(dir, 'feat: after the release');
+  const r = runWith(dir, ['ADR-0012']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /covers every changelog commit up to v1\.1\.0/);
+});
+
+test('ADR-0012: highlights without a version are not checked', () => {
+  const r = runWith(branched({ adrs: highlightsAdr() }), ['ADR-0012']);
+  assert.equal(r.status, 78, r.stdout + r.stderr);
+  assert.match(r.stdout, /no version in package\.json or pyproject\.toml, so the highlights are not read/);
+});

@@ -2558,6 +2558,44 @@ function manifestVersion(root: string): string | null {
   return existsSync(py) ? readFileSync(py, 'utf8').match(/^version\s*=\s*["']([^"']+)["']/m)?.[1] ?? null : null;
 }
 
+// ADR-0012: the wiring rows, then, with `delivery.release_notes: highlights`, the version's
+// highlights.md: present, with a `covers:` commit no later changelog commit outdates.
+// A changelog commit is one release-please lists: feat, fix, perf, revert, or a breaking change.
+const CHANGELOG = /^(?:feat|fix|perf|revert)(?:\([^)]*\))?!?:|^\w+(?:\([^)]*\))?!:/;
+const BREAKING = /^BREAKING[ -]CHANGE:/m;
+
+function delivery(root: string, file: string, opts: Options): number {
+  const rows = wiring('ADR-0012', WIRING['ADR-0012'])(root, file, opts);
+  const traits = readTraits(readFileSync(file, 'utf8'), 'delivery');
+  if (traits?.release_notes !== 'highlights') return rows;
+  const version = manifestVersion(root);
+  if (!version) {
+    console.log('ADR-0012: delivery.release_notes is highlights, but no version in package.json or pyproject.toml, so the highlights are not read');
+    return rows || UNCHECKED;
+  }
+  // The range ADR-0033 reads for a release report: up to the version's tag once it exists.
+  const tag = gitOut(root, 'tag', '--list', `v${version}`, `*-v${version}`).split('\n').filter(Boolean)[0];
+  const end = tag || 'HEAD';
+  const report = `docs/releases/v${version}/highlights.md`;
+  const fail = (msg: string) => { console.error(`ADR-0012: ${msg}`); return 1; };
+  if (!existsSync(join(root, report))) return fail(`delivery.release_notes is highlights, but ${report} is missing`);
+  const covers = frontKey(readFileSync(join(root, report), 'utf8'), 'covers');
+  if (typeof covers !== 'string' || !covers) return fail(`${report} names no covers: commit, the last one its author read`);
+  const sha = gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${covers}^{commit}`);
+  if (!sha || spawnSync('git', ['merge-base', '--is-ancestor', sha, end], { cwd: root }).status !== 0) {
+    return fail(`${report} covers ${covers}, which is not a commit of this branch`);
+  }
+  const later = gitOut(root, 'log', '--format=%h%x00%s%x00%b%x1e', `${sha}..${end}`).split('\x1e')
+    .map((c) => c.replace(/^\n/, '').split('\0'))
+    .filter(([h, s, b]) => h && (CHANGELOG.test(s) || BREAKING.test(b ?? '')))
+    .map(([h, s]) => `${h} ${s}`);
+  if (later.length) {
+    return fail(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later changelog commit(s) are not in it; read them, then move covers:\n${later.map((l) => `  ${l}`).join('\n')}`);
+  }
+  console.log(`ADR-0012: ${report} covers every changelog commit up to ${tag || 'HEAD'}`);
+  return rows;
+}
+
 function reviews(root: string, file: string, opts: Options): number {
   const due = reviewEntries(file);
   const faults: string[] = [];
@@ -2750,6 +2788,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0019': vulnerabilities,
   'ADR-0020': admission,
   ...Object.fromEntries(Object.entries(WIRING).map(([n, entries]) => [n, wiring(n, entries)])),
+  'ADR-0012': delivery, // after WIRING, which also holds ADR-0012
   'ADR-0018': dependencies, // after WIRING, which also holds ADR-0018
   'ADR-0024': codeScanning, // after WIRING, which also holds ADR-0024
 };
