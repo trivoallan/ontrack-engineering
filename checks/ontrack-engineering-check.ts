@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>]
+// ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>] [--draft]
 // Runs the check this package ships for one ADR, from the consuming repository's
 // root, as called by that ADR's `check:` line through `ontrack check`.
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
@@ -2500,6 +2500,18 @@ function manifestVersion(root: string): string | null {
   return existsSync(py) ? readFileSync(py, 'utf8').match(/^version\s*=\s*["']([^"']+)["']/m)?.[1] ?? null : null;
 }
 
+// A draft pull request: --draft, GitLab's CI_MERGE_REQUEST_DRAFT, or the GitHub event's pull_request.draft.
+function isDraft(opts: Options): boolean {
+  if (opts.draft || process.env.CI_MERGE_REQUEST_DRAFT === 'true') return true;
+  const event = process.env.GITHUB_EVENT_PATH;
+  if (!event || !existsSync(event)) return false;
+  try {
+    return (JSON.parse(readFileSync(event, 'utf8')) as { pull_request?: { draft?: unknown } }).pull_request?.draft === true;
+  } catch {
+    return false;
+  }
+}
+
 function reviews(root: string, file: string, opts: Options): number {
   const due = reviewEntries(file);
   const faults: string[] = [];
@@ -2532,6 +2544,7 @@ function reviews(root: string, file: string, opts: Options): number {
     const defaults = head ? [head.slice(head.indexOf('/') + 1)] : ['main', 'master'];
     const toolBranch = TOOLS.some(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
     if (!name || defaults.includes(name)) console.log(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
+    else if (isDraft(opts)) console.log(`ADR-0033: ${name} is a draft, no pr report is due until it is ready (rule 7)`);
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
       const base = baseOf(root, `ADR-0033: reviews on ${name}`, opts.from);
@@ -2697,12 +2710,13 @@ const CHECKS: Record<string, Check> = {
 
 // --- Arguments (ADR-0005): parseArgs tokenizes, the schema validates and defaults.
 
-const USAGE = 'usage: ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>]';
+const USAGE = 'usage: ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>] [--draft]';
 const Args = z.object({
   positionals: z.tuple([z.string().min(1)]),
   values: z.object({
     from: z.string().min(1).default('origin/HEAD'),
     branch: z.string().default(''),
+    draft: z.boolean().default(false),
   }),
 });
 type Options = z.infer<typeof Args>['values'];
@@ -2710,7 +2724,7 @@ type Options = z.infer<typeof Args>['values'];
 function args(argv: string[]): { number: string; opts: Options } {
   let tokens;
   try {
-    tokens = parseArgs({ args: argv, strict: true, allowPositionals: true, options: { from: { type: 'string' }, branch: { type: 'string' } } });
+    tokens = parseArgs({ args: argv, strict: true, allowPositionals: true, options: { from: { type: 'string' }, branch: { type: 'string' }, draft: { type: 'boolean' } } });
   } catch (e) {
     // An unknown option, or one without its value: Node's message names it.
     if ((e as NodeJS.ErrnoException).code?.startsWith('ERR_PARSE_ARGS')) throw new CheckError(`${(e as Error).message}\n${USAGE}`);
