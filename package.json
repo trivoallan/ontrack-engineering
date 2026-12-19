@@ -62,7 +62,7 @@
     "@commitlint/config-conventional": "^21.2.4",
     "@fission-ai/openspec": "2.3.0",
     "@trivoallan/ontrack": "^0.12.0",
-    "@types/node": "22.20.7",
+    "@types/node": "22.20.8",
     "trivoallan": "npm:@trivoallan/ontrack-engineering@^0.15.0",
     "typescript": "7.0.2"
   },
