@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -3719,6 +3719,12 @@ test('ADR-0012: highlights missing, or without covers', () => {
   mkdirSync(join(dir, 'docs/releases/v1.1.0'), { recursive: true });
   writeFileSync(join(dir, 'docs/releases/v1.1.0/highlights.md'), highlights(head(dir)));
   assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md is not committed/);
+  // Committed, then deleted from the working tree: reported, not thrown.
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights(head(dir)) });
+  rmSync(join(dir, 'docs/releases/v1.1.0/highlights.md'));
+  const deleted = runWith(dir, ['ADR-0012']);
+  assert.equal(deleted.status, 1);
+  assert.match(deleted.stderr, /highlights\.md is not committed/);
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights() });
   assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md names no covers: commit/);
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights('0123456789abcdef0123456789abcdef01234567') });
@@ -3726,6 +3732,19 @@ test('ADR-0012: highlights missing, or without covers', () => {
   // A ref moves with each commit, so it would cover commits nobody read.
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights('HEAD') });
   assert.match(runWith(dir, ['ADR-0012']).stderr, /covers HEAD, which is not a commit id: write the commit's SHA/);
+});
+
+test('ADR-0012: covers names a commit, never a branch with a hex name', () => {
+  const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
+  const first = head(dir).slice(0, 7);
+  commitAs(dir, 'feat: unread');
+  // A branch named like the first commit's id, moved to the unread commit.
+  git(dir, 'branch', first, 'HEAD');
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights(first) });
+  const r = runWith(dir, ['ADR-0012']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /1 later changelog commit\(s\) are not in it/);
+  assert.ok(r.stderr.includes('feat: unread'));
 });
 
 test('ADR-0012: a later changelog commit makes the highlights stale', () => {
