@@ -3734,6 +3734,19 @@ test('ADR-0012: highlights missing, or without covers', () => {
   assert.match(runWith(dir, ['ADR-0012']).stderr, /covers HEAD, which is not a commit id: write the commit's SHA/);
 });
 
+test('ADR-0012: covers names a commit, never a branch with a hex name', () => {
+  const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
+  const first = head(dir).slice(0, 7);
+  commitAs(dir, 'feat: unread');
+  // A branch named like the first commit's id, moved to the unread commit.
+  git(dir, 'branch', first, 'HEAD');
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights(first) });
+  const r = runWith(dir, ['ADR-0012']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /1 later changelog commit\(s\) are not in it/);
+  assert.ok(r.stderr.includes('feat: unread'));
+});
+
 test('ADR-0012: a later changelog commit makes the highlights stale', () => {
   const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
   commitAs(dir, 'feat: first');
