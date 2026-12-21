@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.15.0...v0.16.0) (2026-12-21)
+
+
+### Features
+
+* **adr:** CI cost control when CI is billed, in a new ADR-0032 ([#301](https://github.com/trivoallan/ontrack-engineering/issues/301)) ([0c3dfcb](https://github.com/trivoallan/ontrack-engineering/commit/0c3dfcb7f81afb404534db4ab9c2b2987ef197c1))
+* **adr:** highlights name the last commit they cover, in ADR-0012 rev. 4 ([#308](https://github.com/trivoallan/ontrack-engineering/issues/308)) ([dd2f5ab](https://github.com/trivoallan/ontrack-engineering/commit/dd2f5abc33189bb3503e75cad5786656ee468fb9))
+* **adr:** imposed reviews proven by a committed report, in a new ADR-0033 ([#305](https://github.com/trivoallan/ontrack-engineering/issues/305)) ([e681474](https://github.com/trivoallan/ontrack-engineering/commit/e681474d43b359b566f8aa70269e37c33db3e220))
+* **adr:** reviews skip drafts and re-review fix-ups incrementally (ADR-0033) ([#310](https://github.com/trivoallan/ontrack-engineering/issues/310)) ([b4fa55c](https://github.com/trivoallan/ontrack-engineering/commit/b4fa55c91fa1b854a37b65f6dca9b5c830e4135f))
+* **checks:** read the rulings from ONTRACK_TRAITS instead of the ADR files ([#307](https://github.com/trivoallan/ontrack-engineering/issues/307)) ([f39c0f6](https://github.com/trivoallan/ontrack-engineering/commit/f39c0f6a00ba37009702626dc48b0123c90b816b))
+
 ## [0.15.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.14.0...v0.15.0) (2026-12-12)
 
 
