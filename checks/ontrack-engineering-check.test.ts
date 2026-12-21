@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -3719,6 +3719,12 @@ test('ADR-0012: highlights missing, or without covers', () => {
   mkdirSync(join(dir, 'docs/releases/v1.1.0'), { recursive: true });
   writeFileSync(join(dir, 'docs/releases/v1.1.0/highlights.md'), highlights(head(dir)));
   assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md is not committed/);
+  // Committed, then deleted from the working tree: reported, not thrown.
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights(head(dir)) });
+  rmSync(join(dir, 'docs/releases/v1.1.0/highlights.md'));
+  const deleted = runWith(dir, ['ADR-0012']);
+  assert.equal(deleted.status, 1);
+  assert.match(deleted.stderr, /highlights\.md is not committed/);
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights() });
   assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md names no covers: commit/);
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights('0123456789abcdef0123456789abcdef01234567') });
