@@ -13,7 +13,7 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0033
 instructions:
-  - "When a change touches the `paths` of a `reviews` entry, commit its report where ADR-0033 says. Give it a `covers:` commit, and review again after a later commit on those paths."
+  - "When a ready pull request touches the `paths` of a `reviews` entry, commit its report where ADR-0033 says, with a `covers:` commit. After a later commit on those paths, review only the commits since `covers:`, add that pass to the report and move `covers:`. While the pull request is a draft, run its check with `--draft`."
   - "Run each review from a fresh subagent that did not write the change, with the entry's `skill`. End the report with a `## Findings` section, which a person fills in unless `review.by` is `agent`."
   - "A security report never describes a vulnerability that is not public. It says there is none, or that one went to the forge's private channel."
 traits:
@@ -41,24 +41,26 @@ shares its blind spots.
 
 1. **A change to the entry's `paths` calls for a committed report.**
 2. **The report names the commit it covers**, in a `covers:` key. A later
-   commit on the paths makes it stale.
-3. **A fresh subagent runs the review**, with the entry's `skill`. Prefer
-   a skill from Anthropic's marketplace, `claude-plugins-official`.
-4. **The report ends with a findings section**, each fixed, moved to an
-   issue, or none. A person fills it in, unless
-   [ADR-0022, review and merge](ADR-0022-review-and-merge.md) lets the
-   agent merge.
+   commit on the paths makes it stale: the next pass reads only the
+   commits since.
+3. **A fresh subagent runs the review**, with the entry's `skill`.
+4. **The report ends with a findings section**, which a person fills in,
+   unless [ADR-0022, review and merge](ADR-0022-review-and-merge.md) lets
+   the agent merge.
 5. **A security report never describes a vulnerability that is not
    public** ([ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md)).
 6. **Release and dependency bot branches owe no pull request report.**
+   ADR-0019's scan covers them.
+7. **A draft owes no pull request report** until it is ready.
+8. **Reports stay after the merge**, as the audit trail.
 
 | `at` | Changes read | Report |
 | --- | --- | --- |
 | `pr` | the branch against its base | `docs/reviews/<branch>/<kind>.md`, `/` written `-` |
 | `release` | since the previous tag | `docs/releases/v<version>/<kind>.md`, before the release merges |
 
-With Claude Code, the repository enables each entry's `plugin`. Any
-`kind` fits. Examples, from Anthropic's marketplace where it has one:
+Any `kind` fits. With Claude Code, enable its `plugin`. Examples, from
+Anthropic's marketplace where it has one:
 
 | `kind` | `skill` | `plugin` |
 | --- | --- | --- |
@@ -72,7 +74,7 @@ With Claude Code, the repository enables each entry's `plugin`. Any
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `reviews` | a `security` entry, `at: pr` | every repository has code an attacker reads, and a finding costs least before the merge |
+| `reviews` | a `security` entry, `at: pr` | every repository has code an attacker reads, and a fix costs least before the merge |
 
 ```yaml
 reviews:
@@ -83,19 +85,18 @@ reviews:
     plugin: claude-security@claude-plugins-official
 ```
 
-Add the other kinds where they fit. Each `paths` names what the
-repository holds.
+Add other kinds where they fit.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-reads the diff of the branch against its base for each `pr` entry. For each
-`release` entry, it reads the commits since the previous tag, with the
-version from `package.json` or `pyproject.toml`. It fails when a report is
+reads the branch's diff for each `pr` entry, drafts apart. For each
+`release` entry, it reads the commits since the previous tag, for the
+version in `package.json` or `pyproject.toml`. It fails when a report is
 missing, has no `covers:` commit of the branch, is stale, or has no
-`## Findings` section. It also fails when an entry's plugin is not enabled.
+`## Findings` section. It also fails when a plugin is not enabled.
 It exits 78 when no version can be read. It reads neither the subagent nor
 who filled in the findings.
 
@@ -112,7 +113,8 @@ who filled in the findings.
 
 - Each such pull request spends a subagent's tokens and one more file.
 - `docs/reviews/` grows by one directory per reviewed branch.
-- A fix-up commit on the paths means a new review.
+- A fix-up commit on the paths after the draft means a new pass, on its
+  commits only.
 
 ### Neutral
 

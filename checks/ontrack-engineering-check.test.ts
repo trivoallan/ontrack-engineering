@@ -593,7 +593,7 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
 
 // The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
 // GITHUB_ACTIONS cleared too: these tests run in CI, and a test that wants it sets it.
-const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '' };
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '', GITHUB_EVENT_PATH: '', CI_MERGE_REQUEST_DRAFT: '' };
 
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
@@ -825,16 +825,15 @@ test('ADR-0009: rejected ADR exempts nothing', () => {
   assert.match(r.stderr, /not exempt: ADR-0018 is rejected, not accepted/);
 });
 
-test('ADR-0009: duplicate tool ADR fails a tool branch only', () => {
+// The ruling comes from the traits ontrack hands over, not from whichever file is named ADR-0018.
+test('ADR-0009: a second ADR-0018 file does not hide the ruling', () => {
   const dir = branched({
     adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') },
     files: { 'docs/adr/other/ADR-0018-x.md': '---\nstatus: accepted\n---\n' },
   });
   const r = runWith(dir, ['ADR-0009', '--branch', 'dependabot/x']);
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /several files match/);
-  const ok = runWith(dir, ['ADR-0009', '--branch', 'feat/x']);
-  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /dependabot\/x is a tool branch/);
 });
 
 test('ADR-0009: tool prefix needs its separator', () => {
@@ -1982,14 +1981,14 @@ test('ruling: a proposed copy does not count', () => {
 });
 
 test('ruling: a local ADR supersedes the package\'s', () => {
-  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  updates:\n    bot: none', 'supersedes: [trivoallan/ADR-0018-dependencies]\n') };
+  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  updates:\n    bot: none', 'supersedes: [trivoallan/ADR-0018]\n') };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /not exempt: ADR-0018 is superseded by local\/ADR-0003-updates, which does not rule dependencies\.updater/);
+  assert.match(r.stderr, /not exempt: no ADR in force rules dependencies\.updater/);
 });
 
 test('ruling: read from the local ADR that supersedes the package\'s', () => {
-  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: dependabot', 'supersedes: [trivoallan/ADR-0018-dependencies]\n') };
+  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: dependabot', 'supersedes: [trivoallan/ADR-0018]\n') };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('renovate') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /dependabot\/x is a tool branch/);
@@ -1997,7 +1996,7 @@ test('ruling: read from the local ADR that supersedes the package\'s', () => {
 
 test('ruling: read from the last ADR of a supersession chain', () => {
   const files = {
-    'docs/adr/local/ADR-0003-a.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: renovate', 'supersedes: [trivoallan/ADR-0018-dependencies]\n'),
+    'docs/adr/local/ADR-0003-a.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: renovate', 'supersedes: [trivoallan/ADR-0018]\n'),
     'docs/adr/local/ADR-0004-b.md': adrText('ADR-0004', 'accepted', '  dependencies:\n    updater: dependabot', 'supersedes: [ADR-0003]\n'),
   };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('renovate') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
@@ -2006,24 +2005,62 @@ test('ruling: read from the last ADR of a supersession chain', () => {
 
 test('ruling: a supersession cycle ends', () => {
   const files = {
-    'docs/adr/local/ADR-0003-a.md': adrText('ADR-0003', 'accepted', '  x:\n    y: z', 'supersedes: [trivoallan/ADR-0018-dependencies, ADR-0004]\n'),
+    'docs/adr/local/ADR-0003-a.md': adrText('ADR-0003', 'accepted', '  x:\n    y: z', 'supersedes: [trivoallan/ADR-0018, ADR-0004]\n'),
     'docs/adr/local/ADR-0004-b.md': adrText('ADR-0004', 'accepted', '  x:\n    y: z', 'supersedes: [ADR-0003]\n'),
   };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /does not rule dependencies\.updater/);
+  assert.match(r.stderr, /no ADR in force rules dependencies\.updater/);
 });
 
 test('ruling: a block list, by adr value, from the same directory', () => {
   const files = { 'docs/adr/trivoallan/ADR-0026-x.md': adrText('ADR-0026', 'accepted', '  x:\n    y: z', 'supersedes:\n  - ADR-0018\n') };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
-  assert.match(r.stderr, /superseded by trivoallan\/ADR-0026-x/);
+  assert.match(r.stderr, /not exempt: no ADR in force rules dependencies\.updater/);
 });
 
 test('ruling: a superseding ADR that is not accepted supersedes nothing', () => {
-  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'proposed', '  updates:\n    bot: none', 'supersedes: [trivoallan/ADR-0018-dependencies]\n') };
+  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'proposed', '  updates:\n    bot: none', 'supersedes: [trivoallan/ADR-0018]\n') };
   const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
   assert.equal(r.status, 0, r.stderr);
+});
+
+// --- ONTRACK_TRAITS (ontrack ADR-0037): `ontrack check` hands over the rulings; a run by hand asks ontrack.
+
+const withTraits = (cwd: string, args: string[], traits: string) =>
+  spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH, ONTRACK_TRAITS: traits } });
+
+test('ONTRACK_TRAITS: the rulings it holds win over the files', () => {
+  const dir = repo({ traits: commitlint('[]'), messages: ['bad message'] });
+  const r = withTraits(dir, ['ADR-0006'], '{"commits":{"tool":"none"}}');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ADR-0006: commits\.tool is none, nothing to check/);
+});
+
+test('ONTRACK_TRAITS: a value YAML read as a number is read as text', () => {
+  const dir = wired({ adrs: { 'ADR-0022-review-and-merge.md': '  review:\n    by: agent\n    approvals: 0' } });
+  const r = withTraits(dir, ['ADR-0022'], '{"review":{"by":"agent","approvals":0}}');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ADR-0022: review\.by is agent, nothing to check/);
+  const bad = withTraits(dir, ['ADR-0022'], '{"review":{"by":"agent","approvals":2.5}}');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /review\.approvals is not a whole number/);
+});
+
+test('ONTRACK_TRAITS: not a JSON object stops the check', () => {
+  const dir = repo({ traits: '    tool: none' });
+  for (const traits of ['{', '[]', 'null']) {
+    const r = withTraits(dir, ['ADR-0006'], traits);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /ONTRACK_TRAITS is not a JSON object; run this check through `npx ontrack check`/);
+  }
+});
+
+test('ONTRACK_TRAITS unset: two ADRs in force deciding one key stop the check, as ontrack check', () => {
+  const files = { 'docs/adr/local/ADR-0003-updates.md': adrText('ADR-0003', 'accepted', '  dependencies:\n    updater: renovate') };
+  const r = runWith(branched({ adrs: { ...branchingAdr('[feat]'), ...deps('dependabot') }, files }), ['ADR-0009', '--branch', 'dependabot/x']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /trait "dependencies\.updater" is decided by both/);
 });
 
 test('ADR-0022: agent host not ruled yet', () => {
@@ -2114,12 +2151,12 @@ test('ADR-0025: an unforeseen tool not found is a note', () => {
 });
 
 test('ADR-0025: a superseded ADR names no tool', () => {
-  const files = { 'docs/adr/local/ADR-0003-secrets.md': adrText('ADR-0003', 'accepted', '  s:\n    g: x', 'supersedes: [trivoallan/ADR-0015-secrets]\n') };
+  const files = { 'docs/adr/local/ADR-0003-secrets.md': adrText('ADR-0003', 'accepted', '  s:\n    g: x', 'supersedes: [trivoallan/ADR-0015]\n') };
   const dir = wired({ adrs: { ...toolsAdr('mise'), ...secretsAdr('gitleaks') }, files });
   fakeMise(dir);
   const r = runWith(dir, ['ADR-0025'], { PATH: onTools(dir) });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /ADR-0015 is superseded by local\/ADR-0003-secrets, which does not rule secrets\.\w+, names no tool here/);
+  assert.match(r.stdout, /ADR-0015 secrets\.guard: no ADR in force rules secrets\.guard, names no tool here/);
 });
 
 test('ADR-0025: script lists without verifying', () => {
@@ -2253,9 +2290,15 @@ test('installed, another ADR is named <namespace>/<number>', () => {
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
   symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
-  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...NO_CI_BRANCH } });
+  // No ontrack is installed here: the rulings come from ONTRACK_TRAITS, as `ontrack check` passes them.
+  const env = { ...process.env, ...NO_CI_BRANCH, ONTRACK_TRAITS: '{"branching":{"prefixes":["feat"]}}' };
+  const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no aliased\/ADR-0018 in docs\/adr\/\*\/ rules dependencies\.updater/);
+  const { ONTRACK_TRAITS: _, ...bare } = env;
+  const without = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009'], { cwd: dir, encoding: 'utf8', env: bare });
+  assert.equal(without.status, 1);
+  assert.match(without.stderr, /ONTRACK_TRAITS is not set, and no @trivoallan\/ontrack is installed/);
 });
 
 // ADR-0027: two rows, a relative source, and no tracked state file.
@@ -3591,6 +3634,20 @@ test('ADR-0033: a pull request touching the paths needs a fresh report', () => {
   assert.match(stale.stderr, /but 1 later commit\(s\) touch its paths: review again/);
 });
 
+test('ADR-0033: a draft owes no pr report until it is ready', () => {
+  const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  for (const [args, env] of [[['--draft'], {}], [[], { CI_MERGE_REQUEST_DRAFT: 'true' }]] as const) {
+    const r = runWith(dir, ['ADR-0033', ...args], env);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /feat\/x is a draft, no pr report is due until it is ready/);
+  }
+  const event = join(dir, '..', `event-${Date.now()}.json`);
+  writeFileSync(event, JSON.stringify({ pull_request: { draft: true } }));
+  assert.equal(runWith(dir, ['ADR-0033'], { GITHUB_EVENT_PATH: event }).status, 0);
+  writeFileSync(event, JSON.stringify({ pull_request: { draft: false } }));
+  assert.match(runWith(dir, ['ADR-0033'], { GITHUB_EVENT_PATH: event }).stderr, /docs\/reviews\/feat-x\/security\.md is missing/);
+});
+
 test('ADR-0033: a report needs a covers commit of the branch and a findings section', () => {
   const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
   commitFiles(dir, { 'docs/reviews/feat-x/security.md': report('0123456789abcdef0123456789abcdef01234567', false) });
@@ -3657,11 +3714,18 @@ test('ADR-0012: highlights missing, or without covers', () => {
   const dir = branched({ adrs: highlightsAdr(), files: { 'package.json': '{"version": "1.1.0"}' } });
   const missing = runWith(dir, ['ADR-0012']);
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /delivery\.release_notes is highlights, but docs\/releases\/v1\.1\.0\/highlights\.md is missing/);
+  assert.match(missing.stderr, /delivery\.release_notes is highlights, but docs\/releases\/v1\.1\.0\/highlights\.md is not committed/);
+  // On disk but not committed: a clean checkout would not have it.
+  mkdirSync(join(dir, 'docs/releases/v1.1.0'), { recursive: true });
+  writeFileSync(join(dir, 'docs/releases/v1.1.0/highlights.md'), highlights(head(dir)));
+  assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md is not committed/);
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights() });
   assert.match(runWith(dir, ['ADR-0012']).stderr, /highlights\.md names no covers: commit/);
   commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights('0123456789abcdef0123456789abcdef01234567') });
   assert.match(runWith(dir, ['ADR-0012']).stderr, /covers 0123456789abcdef0123456789abcdef01234567, which is not a commit of this branch/);
+  // A ref moves with each commit, so it would cover commits nobody read.
+  commitFiles(dir, { 'docs/releases/v1.1.0/highlights.md': highlights('HEAD') });
+  assert.match(runWith(dir, ['ADR-0012']).stderr, /covers HEAD, which is not a commit id: write the commit's SHA/);
 });
 
 test('ADR-0012: a later changelog commit makes the highlights stale', () => {

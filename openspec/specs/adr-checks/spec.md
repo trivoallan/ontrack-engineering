@@ -395,8 +395,8 @@ SHALL fail and say the merge settings cannot be read.
 - **THEN** the check exits non-zero and says `dependencies.updater` is not `dependabot`
 
 #### Scenario: Tool branch refused when its ADR is superseded
-- **WHEN** ADR-0018 says `dependencies.updater: dependabot`, an accepted local ADR supersedes it, and the branch is `dependabot/npm_and_yarn/zod-4.1.0`
-- **THEN** the check exits non-zero and names the ADR that supersedes ADR-0018
+- **WHEN** ADR-0018 says `dependencies.updater: dependabot`, an accepted local ADR that rules no `dependencies.updater` supersedes it, and the branch is `dependabot/npm_and_yarn/zod-4.1.0`
+- **THEN** the check exits non-zero and says no ADR in force rules `dependencies.updater`
 
 #### Scenario: Tool prefix needs its separator
 - **WHEN** `branching.prefixes` is `[feat]` and the branch is `dependabot-tweaks`
@@ -902,26 +902,25 @@ GitLab forge" applies in place of what this one says of GitHub.
 - **THEN** the check exits non-zero and says zizmor is not installed
 
 ### Requirement: Another ADR read as a ruling
-When a check reads a trait from an ADR other than the one it checks, it
-SHALL count that ADR's ruling only when the copy's `status:` is `accepted`
-and no `accepted` ADR in the repository supersedes it. An ADR supersedes
-another as ontrack reads it: its `supersedes:` key names the other by its
-`adr:` value or its file name, plainly in the same directory, or as
-`<namespace>/<name>` or `local/<name>` from another directory. When the
-ruling does not count, the check's message SHALL say whether the ADR is
-missing, not accepted, or superseded, and name the ADR that supersedes it.
+When a check reads a trait decided by an ADR other than the one it checks,
+it SHALL take the value `ONTRACK_TRAITS` holds, whichever ADR in force
+decides it: ontrack has already left out ADRs that are not `accepted` or
+that an `accepted` ADR supersedes. When `ONTRACK_TRAITS` holds no value,
+the check's message SHALL say whether the ADR it names is missing, not
+accepted, or whether no ADR in force rules the key (it is superseded, or
+leaves the key out).
 
 #### Scenario: Proposed copy ignored
 - **WHEN** ADR-0012 is `proposed` and already holds `delivery.release_tool: release-please`
-- **THEN** a check reading ADR-0012 treats `delivery.release_tool` as not ruled and says ADR-0012 is not accepted
+- **THEN** a check reading `delivery.release_tool` treats it as not ruled and says ADR-0012 is not accepted
 
 #### Scenario: Local ADR supersedes the package's
-- **WHEN** `docs/adr/local/ADR-0003-secrets.md` is `accepted` with `supersedes: [trivoallan/ADR-0015-secrets]`
-- **THEN** a check reading `trivoallan/ADR-0015` treats it as superseded and names `local/ADR-0003-secrets`
+- **WHEN** `docs/adr/local/ADR-0003-updates.md` is `accepted` with `supersedes: [trivoallan/ADR-0018]` and rules `dependencies.updater: dependabot`, and the package's ADR-0018 rules `renovate`
+- **THEN** a check reading `dependencies.updater` reads `dependabot`
 
 #### Scenario: Superseding ADR not accepted
-- **WHEN** the only ADR naming `trivoallan/ADR-0015-secrets` in `supersedes:` is `proposed`
-- **THEN** `trivoallan/ADR-0015` still counts as a ruling
+- **WHEN** the only ADR naming `trivoallan/ADR-0018` in `supersedes:` is `proposed`
+- **THEN** `trivoallan/ADR-0018` still counts as a ruling
 
 ### Requirement: Namespace in references to another ADR
 When a check's message names an ADR of this package other than the one it
@@ -938,8 +937,9 @@ check runs outside `node_modules`), it SHALL name it `<number>`.
 is absent or empty, it SHALL exit non-zero and say it is not set. It SHALL
 then go through each trait that names a pinned tool, `secrets.guard` in
 ADR-0015 and `forge.audit` in ADR-0011, and print one line per trait:
-- when the ADR is missing, not accepted, or superseded, that it names no
-  tool here, with the reason;
+- when no ADR in force rules the trait, that it names no tool here, with
+  the reason: the ADR is missing, not accepted, or no ADR in force rules
+  the key;
 - when the value is `none`, that it names no tool;
 - otherwise the tool, which is the value, and the ADR and trait naming it.
 
@@ -969,8 +969,8 @@ such a tool, and exit `0` otherwise.
 - **THEN** the check prints a note about `trufflehog` and does not fail on it
 
 #### Scenario: Superseded ADR
-- **WHEN** an accepted local ADR supersedes `trivoallan/ADR-0015-secrets`
-- **THEN** the check prints that `trivoallan/ADR-0015` is superseded by that ADR and does not look for its tool
+- **WHEN** an accepted local ADR that rules no `secrets.guard` supersedes `trivoallan/ADR-0015`
+- **THEN** the check prints that no ADR in force rules `secrets.guard` and does not look for its tool
 
 #### Scenario: Script lists without verifying
 - **WHEN** `tools.manager` is `script` and `secrets.guard` is `gitleaks`
@@ -1836,3 +1836,40 @@ The check MUST NOT create, modify or delete any file.
 #### Scenario: Tool branch
 - **WHEN** the branch is `dependabot/npm/x`
 - **THEN** no `pr` report is due
+
+### Requirement: The rulings come from ONTRACK_TRAITS
+A check SHALL read every trait it acts on, its own ADR's and another ADR's,
+from `ONTRACK_TRAITS`, the JSON object `ontrack check` passes to each
+command (ontrack ADR-0037). It MUST NOT parse a traits block nor follow
+`supersedes:` itself. A number, a boolean or null SHALL be read as text,
+null as empty; a nested map SHALL be read as dotted keys
+(`language.default`). A value that is not a JSON object SHALL make the
+check exit `1` and say to run it through `npx ontrack check`.
+
+#### Scenario: The handed rulings win over the files
+- **WHEN** ADR-0006's copy rules `commits.tool: commitlint` and `ONTRACK_TRAITS` is `{"commits":{"tool":"none"}}`
+- **THEN** the check prints that `commits.tool` is `none`, with nothing to check, and exits `0`
+
+#### Scenario: A number read as text
+- **WHEN** `ONTRACK_TRAITS` holds `"review":{"by":"agent","approvals":0}`
+- **THEN** the ADR-0022 check reads `review.approvals` as `0` and accepts it
+
+#### Scenario: Not a JSON object
+- **WHEN** `ONTRACK_TRAITS` is `[]`
+- **THEN** the check exits `1` and says to run it through `npx ontrack check`
+
+### Requirement: A run by hand asks ontrack for the rulings
+When `ONTRACK_TRAITS` is not set (a mise task, a test), a check SHALL build
+the same object with the `@trivoallan/ontrack` the repository installs,
+else the one installed beside the package. When neither is installed, it
+SHALL exit `1` and say to run it through `npx ontrack check`. An error
+ontrack raises while reading the rulings SHALL make the check exit `1`
+with ontrack's message.
+
+#### Scenario: Run by hand without ontrack
+- **WHEN** `ONTRACK_TRAITS` is not set and no `@trivoallan/ontrack` is installed
+- **THEN** the check exits `1` and says to run it through `npx ontrack check`
+
+#### Scenario: Run by hand, two ADRs decide one key
+- **WHEN** `ONTRACK_TRAITS` is not set and two accepted ADRs, neither superseding the other, decide `dependencies.updater`
+- **THEN** the check exits `1` with ontrack's message naming the trait

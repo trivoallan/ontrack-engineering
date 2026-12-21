@@ -171,8 +171,8 @@ that the files they imply are committed. Apart from the highlights'
 - `deployment.manifests`: with a relative path, at least one committed file
   under it. A URL has nothing to check;
 - `delivery.release_notes`: with `highlights`, the version's
-  `highlights.md`. The version comes from `package.json` or
-  `pyproject.toml`. The file must name a `covers:` commit, and no
+  `highlights.md`, committed. The version comes from `package.json` or
+  `pyproject.toml`. It must name a `covers:` commit by its SHA. No
   changelog commit may follow it, up to the version's tag once it exists,
   or `HEAD` before. The check prints the commits the text misses. It exits
   78 when no version can be read.
@@ -269,4 +269,4 @@ a repository that already ruled must rule on again.
 
 - Revision 2: with `release-please` and a version below 1.0.0, `release-please-config.json` sets `"bump-minor-pre-major": true`. No key changed: if your repository is below 1.0.0, set the option.
 - Revision 3: a new key, `delivery.release_notes` (`changelog`, `highlights` or `none`, recommended `highlights`), and a change's last tasks now include updating the documentation it makes false. Rule on `delivery.release_notes`; nothing else to rule on again.
-- Revision 4: with `highlights`, the text lives in `docs/releases/v<version>/highlights.md`, before the release pull request merges, and names the last commit it covers in `covers:`. The check fails when a changelog commit follows it. No key changed: add `covers:` to your next highlights.
+- Revision 4: with `highlights`, the text lives in `docs/releases/v<version>/highlights.md`, before the release pull request merges, and names the last commit it covers in `covers:`. The check fails when a changelog commit follows it. No key changed. The check reads the version `package.json` carries now, so commit that version's highlights once. Copy them from the forge's release, and point `covers:` at the commit of its tag.

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>]
+// ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>] [--draft]
 // Runs the check this package ships for one ADR, from the consuming repository's
 // root, as called by that ADR's `check:` line through `ontrack check`.
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname, basename, delimiter, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -15,7 +15,7 @@ import { frontSummary, parseGlossary, readingRule, renderFiles, sentenceRule, st
 
 class CheckError extends Error {}
 
-// A trait value as readTraits returns it, before a schema has looked at it.
+// A trait value as groupOf returns it, before a schema has looked at it.
 type Trait = string | string[];
 type Traits = Record<string, Trait>;
 type Check = (root: string, file: string, opts: Options) => number;
@@ -57,43 +57,78 @@ function scalar(raw: string): string {
   return v;
 }
 
-// The keys of `traits.<group>` in the frontmatter, read line by line, no YAML parser.
-// A value is a string, a list (flow `[a, b]` or block `- a`), or '' when empty.
-// A key one level deeper (ADR-0002's `language: { default: … }`) reads as `language.default`.
-// ponytail: handles the shapes this package's ADRs use, not arbitrary YAML.
-function readTraits(text: string, group: string): Traits | null {
-  const lines = text.split(/\r?\n/);
-  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
-  if (end === -1) return null;
-  const front = lines.slice(1, end);
-  const t = front.indexOf('traits:');
-  if (t === -1) return null;
-  const g = front.findIndex((l, i) => i > t && l === `  ${group}:`);
-  if (g === -1) return null;
+// --- The decided traits (ontrack ADR-0037): `ontrack check` hands every command
+// ONTRACK_TRAITS, one JSON object merging the traits of every ADR in force, so a
+// check never parses a traits block nor follows `supersedes:` itself.
+
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+const isMap = (v: unknown): v is Record<string, Json> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+// Set by main before a check runs.
+let DECIDED: Record<string, Json> = {};
+
+// One value as the schemas read it: YAML gave numbers, booleans and null, a schema wants text.
+const text = (v: Json): string => (v === null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+// The keys of `traits.<group>`: a value is text or a list of texts, '' when empty;
+// a nested map reads as dotted keys (ADR-0002's `language: { default: … }` as
+// `language.default`). null when no ADR in force decides the group.
+function groupOf(group: string): Traits | null {
+  const g = DECIDED[group];
+  if (!isMap(g)) return null;
   const traits: Traits = {};
-  let current: string | null = null;
-  for (const line of front.slice(g + 1)) {
-    if (!line.startsWith('    ')) break;
-    const item = line.match(/^\s{6,}-\s*(.*)$/);
-    if (item && current) {
-      if (!Array.isArray(traits[current])) traits[current] = [];
-      (traits[current] as string[]).push(scalar(item[1]));
-      continue;
-    }
-    const sub = current && line.match(/^ {6}([\w-]+):\s*(.*)$/);
-    if (sub) {
-      traits[`${current}.${sub[1]}`] = scalar(sub[2]);
-      continue;
-    }
-    const kv = line.match(/^ {4}([\w-]+):\s*(.*)$/);
-    if (!kv) continue;
-    current = kv[1];
-    const v = scalar(kv[2]);
-    traits[current] = v.startsWith('[') && v.endsWith(']')
-      ? v.slice(1, -1).split(',').map((s) => scalar(s)).filter(Boolean)
-      : v;
-  }
+  const add = (prefix: string, value: Json) => {
+    if (isMap(value)) for (const [k, v] of Object.entries(value)) add(`${prefix}.${k}`, v);
+    else traits[prefix] = Array.isArray(value) ? value.map(text) : text(value);
+  };
+  for (const [k, v] of Object.entries(g)) add(k, v);
   return traits;
+}
+
+// `traits.<group>` as a list of maps (ADR-0033 `reviews`): null when no ADR in force decides it.
+function entriesOf(group: string): Record<string, Trait>[] | null {
+  const g = DECIDED[group];
+  if (g === undefined || g === null) return null;
+  return (Array.isArray(g) ? g : [g]).map((e) => (isMap(e)
+    ? Object.fromEntries(Object.entries(e).map(([k, v]) => [k, Array.isArray(v) ? v.map(text) : text(v)]))
+    : {}));
+}
+
+// ONTRACK_TRAITS, or, for a run by hand (a mise task, a test), the same object
+// built by the ontrack the repository installs, else the one beside this script.
+async function decided(root: string): Promise<Record<string, Json>> {
+  const raw = process.env.ONTRACK_TRAITS;
+  if (raw !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = undefined;
+    }
+    if (!isMap(parsed)) throw new CheckError('ONTRACK_TRAITS is not a JSON object; run this check through `npx ontrack check`');
+    return parsed;
+  }
+  for (const from of [join(root, 'package.json'), fileURLToPath(import.meta.url)]) {
+    let dir: string;
+    try {
+      dir = dirname(createRequire(from).resolve('@trivoallan/ontrack/package.json'));
+    } catch {
+      continue;
+    }
+    // ponytail: ontrack exports no API (ADR-0037 defers one); these two modules are what `check` itself calls.
+    const { adrsInForce } = await import(pathToFileURL(join(dir, 'dist', 'src', 'instructions.js')).href);
+    const { decidedTraits } = await import(pathToFileURL(join(dir, 'dist', 'src', 'check.js')).href);
+    // Before 0.12.0, ontrack neither passes ONTRACK_TRAITS nor builds it.
+    if (typeof adrsInForce !== 'function' || typeof decidedTraits !== 'function') {
+      throw new CheckError(`ONTRACK_TRAITS is not set, and the @trivoallan/ontrack in ${dir} is older than 0.12.0: update it, then run this check through \`npx ontrack check\``);
+    }
+    try {
+      return decidedTraits(adrsInForce(root));
+    } catch (e) {
+      throw new CheckError((e as Error).message);
+    }
+  }
+  throw new CheckError('ONTRACK_TRAITS is not set, and no @trivoallan/ontrack is installed to read the rulings: run this check through `npx ontrack check`');
 }
 
 // A top-level key of the frontmatter (`status`, `adr`, `supersedes`): a scalar,
@@ -117,38 +152,6 @@ function frontKey(text: string, key: string): Trait | undefined {
   return items.length ? items : '';
 }
 
-// Every ADR file under docs/adr/, flat or in a namespace directory.
-function adrFiles(root: string): string[] {
-  const base = join(root, 'docs', 'adr');
-  if (!existsSync(base)) return [];
-  return readdirSync(base, { withFileTypes: true }).flatMap((d) => {
-    if (d.isFile() && d.name.endsWith('.md')) return [join(base, d.name)];
-    if (!d.isDirectory()) return [];
-    return readdirSync(join(base, d.name)).filter((f) => f.endsWith('.md')).map((f) => join(base, d.name, f));
-  });
-}
-
-// The accepted ADR whose `supersedes:` names `file`, as ontrack reads it: a plain
-// name (`adr:` value or file name) within the same directory, `<dir>/<name>` across.
-function supersededBy(root: string, file: string): { name: string; file: string } | undefined {
-  const dir = basename(dirname(file));
-  const names = new Set([basename(file, '.md'), frontKey(readFileSync(file, 'utf8'), 'adr')].filter((n) => typeof n === 'string' && n));
-  for (const other of adrFiles(root)) {
-    if (other === file) continue;
-    const text = readFileSync(other, 'utf8');
-    if (frontKey(text, 'status') !== 'accepted') continue;
-    const sup = frontKey(text, 'supersedes');
-    const otherDir = dirname(other) === join(root, 'docs', 'adr') ? '' : basename(dirname(other));
-    for (const entry of Array.isArray(sup) ? sup : sup ? [sup] : []) {
-      const e = entry.replace(/\.md$/, '');
-      const cut = e.lastIndexOf('/');
-      const [d, n] = cut === -1 ? [otherDir, e] : [e.slice(0, cut), e.slice(cut + 1)];
-      if (d === dir && names.has(n)) return { name: `${otherDir ? `${otherDir}/` : ''}${basename(other, '.md')}`, file: other };
-    }
-  }
-  return undefined;
-}
-
 // --- Trait schemas (ADR-0005): each check declares the shape of the keys it reads.
 
 // One value: a non-empty string, never a list. A list: strings, possibly none.
@@ -157,8 +160,8 @@ const list = () => z.array(z.string());
 
 // The keys of `traits.<group>` validated against `schema`, or a CheckError whose
 // message the adr-checks spec fixes for that kind of issue, naming <group>.<key>.
-function traitsOf<S extends z.ZodObject>(schema: S, number: string, group: string, file: string, text: string): z.infer<S> {
-  const raw: Traits = readTraits(text, group) ?? {};
+function traitsOf<S extends z.ZodObject>(schema: S, number: string, group: string, file: string): z.infer<S> {
+  const raw: Traits = groupOf(group) ?? {};
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
@@ -199,13 +202,12 @@ function baseOf(root: string, name: string, from: string): string | null {
 }
 
 function commits(root: string, file: string, { from }: Options): number {
-  const text = readFileSync(file, 'utf8');
-  const { tool } = traitsOf(CommitsTool, 'ADR-0006', 'commits', file, text);
+  const { tool } = traitsOf(CommitsTool, 'ADR-0006', 'commits', file);
   if (tool === 'hook' || tool === 'none') {
     console.log(`ADR-0006: commits.tool is ${tool}, nothing to check`);
     return 0;
   }
-  const { scopes } = traitsOf(CommitsScopes, 'ADR-0006', 'commits', file, text);
+  const { scopes } = traitsOf(CommitsScopes, 'ADR-0006', 'commits', file);
   const base = baseOf(root, `ADR-0006: commits.tool is ${tool}`, from);
 
   const conventional = resolveFrom(root, '@commitlint/config-conventional');
@@ -383,7 +385,6 @@ const WIRING: Record<string, Entry[]> = {
 
 function wiring(number: string, entries: Entry[]): Check {
   return (root, file) => {
-    const text = readFileSync(file, 'utf8');
     const gitlab = onGitLab(root);
     const traits: Record<string, Record<string, string>> = {};
     let files: string[] | undefined;
@@ -393,7 +394,7 @@ function wiring(number: string, entries: Entry[]): Check {
       // Every entry is validated, so one run reports every key at fault.
       let value: string;
       try {
-        value = traitsOf(z.object({ [key]: one() }), number, group, file, text)[key];
+        value = traitsOf(z.object({ [key]: one() }), number, group, file)[key];
       } catch (e) {
         if (!(e instanceof CheckError)) throw e;
         console.error(e.message);
@@ -427,7 +428,7 @@ function wiring(number: string, entries: Entry[]): Check {
 // ponytail: dependabot only; Renovate can merge without GitHub's auto-merge (platformAutomerge: false).
 function dependencies(root: string, file: string, opts: Options): number {
   const rows = wiring('ADR-0018', WIRING['ADR-0018'])(root, file, opts);
-  const traits = readTraits(readFileSync(file, 'utf8'), 'dependencies');
+  const traits = groupOf('dependencies');
   if (traits?.updater !== 'dependabot' || !['patch', 'minor'].includes(String(traits?.automerge)) || onGitLab(root)) return rows;
   return autoMergeSetting(root, String(traits.automerge)) || rows;
 }
@@ -522,11 +523,13 @@ const TOOLS: [adr: string, group: string, key: string, prefixes: Record<string, 
   ['ADR-0018', 'dependencies', 'updater', { dependabot: 'dependabot/', renovate: 'renovate/' }],
 ];
 
-// What ADR `adr` rules for `key`, counted only when its copy is accepted. When an
-// accepted ADR supersedes it, the ruling is read from the last ADR of that chain,
-// which must rule `group.key` itself; `why` says otherwise. `found` is false when no
-// file matches (several files still throw).
+// What the repository rules for `group.key`, as ONTRACK_TRAITS holds it, whichever
+// ADR in force decides it. Unruled, `why` says whether ADR `adr` is missing (`found`
+// false), not accepted, or ruled away (superseded, or the key left out). Several
+// files matching `adr` still throw.
 function toolRuling(root: string, adr: string, group: string, key: string): { found: boolean; value?: unknown; why?: string } {
+  const value = groupOf(group)?.[key];
+  if (value !== undefined) return { found: true, value };
   let file: string;
   try {
     file = findAdr(root, adr);
@@ -534,28 +537,16 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
     if (e instanceof CheckError && /no file matches/.test(e.message)) return { found: false };
     throw e;
   }
-  const text = readFileSync(file, 'utf8');
-  const status = frontKey(text, 'status');
+  const status = frontKey(readFileSync(file, 'utf8'), 'status');
   if (status !== 'accepted') return { found: true, why: `${ref(adr)} is ${status || 'without a status'}, not accepted` };
-  let current = { file, text };
-  let last: string | undefined;
-  const seen = new Set([file]);
-  for (let by = supersededBy(root, file); by && !seen.has(by.file); by = supersededBy(root, by.file)) {
-    seen.add(by.file);
-    last = by.name;
-    current = { file: by.file, text: readFileSync(by.file, 'utf8') };
-  }
-  const value = readTraits(current.text, group)?.[key];
-  if (last && value === undefined) return { found: true, why: `${ref(adr)} is superseded by ${last}, which does not rule ${group}.${key}` };
-  return { found: true, value };
+  return { found: true, why: `no ADR in force rules ${group}.${key}` };
 }
 
 function branching(root: string, file: string, { branch }: Options): number {
-  const text = readFileSync(file, 'utf8');
-  const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file, text);
+  const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file);
   // Both parts run, so one run shows every problem.
   const named = branchName(root, prefixes, branch);
-  const set = mergeSettings(root, file, text);
+  const set = mergeSettings(root, file);
   return named || set;
 }
 
@@ -566,13 +557,13 @@ const Merging = z.object({ model: z.enum(['github-flow', 'trunk-based', 'gitflow
 // Revision 2: the forge's merge settings match branching.merge (and, with github-flow, a merged
 // branch is deleted). Read in GitHub Actions only, as ADR-0022's ruleset: locally, whether gh is
 // signed in would decide the result. GraphQL, as the token of a read-only job sees these fields there.
-function mergeSettings(root: string, file: string, text: string): number {
-  if (onGitLab(root)) return gitlabMergeSettings(root, file, text);
+function mergeSettings(root: string, file: string): number {
+  if (onGitLab(root)) return gitlabMergeSettings(root, file);
   if (process.env.GITHUB_ACTIONS !== 'true') {
     console.log('ADR-0009: merge settings not read outside GitHub Actions');
     return 0;
   }
-  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
+  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file);
   const [owner, name] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
   if (!owner || !name) throw new CheckError('ADR-0009: GITHUB_REPOSITORY is not set, so the merge settings cannot be read');
   const query = 'query($owner:String!,$name:String!){repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge}}';
@@ -635,10 +626,10 @@ function gitlabProject(root: string, number: string, what: string, keys: string[
   return project;
 }
 
-function gitlabMergeSettings(root: string, file: string, text: string): number {
+function gitlabMergeSettings(root: string, file: string): number {
   const project = gitlabProject(root, 'ADR-0009', 'merge settings', ['merge_method', 'squash_option', 'remove_source_branch_after_merge']);
   if (project === null) return 0;
-  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file, text);
+  const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file);
   const want = GITLAB_MERGE[merge];
   const wrong: string[] = [];
   if (project.squash_option !== want.squash) wrong.push(`squash_option is ${project.squash_option}, not ${want.squash}`);
@@ -698,7 +689,7 @@ function branchName(root: string, prefixes: string[], branch?: string): number {
 const Secrets = z.object({ guard: one() });
 
 function secrets(root: string, file: string, { from }: Options): number {
-  const { guard } = traitsOf(Secrets, 'ADR-0015', 'secrets', file, readFileSync(file, 'utf8'));
+  const { guard } = traitsOf(Secrets, 'ADR-0015', 'secrets', file);
   // betterleaks, gitleaks' successor by its author, takes the same arguments.
   if (guard !== 'gitleaks' && guard !== 'betterleaks') {
     console.log(`ADR-0015: secrets.guard is ${guard}, nothing to check`);
@@ -715,13 +706,12 @@ const ChangesFramework = z.object({ framework: one() });
 const ChangesSchema = z.object({ schema: one() });
 
 function changes(root: string, file: string): number {
-  const text = readFileSync(file, 'utf8');
-  const { framework } = traitsOf(ChangesFramework, 'ADR-0016', 'changes', file, text);
+  const { framework } = traitsOf(ChangesFramework, 'ADR-0016', 'changes', file);
   if (framework !== 'openspec') {
     console.log(`ADR-0016: changes.framework is ${framework}, nothing to check`);
     return 0;
   }
-  const { schema } = traitsOf(ChangesSchema, 'ADR-0016', 'changes', file, text);
+  const { schema } = traitsOf(ChangesSchema, 'ADR-0016', 'changes', file);
   if (schema === 'none') throw new CheckError('ADR-0016: changes.schema is none, which goes with changes.framework: none, not openspec');
 
   let failed = false;
@@ -891,10 +881,9 @@ function renamed(value: unknown): string {
 }
 
 function agentTooling(root: string, file: string): number {
-  const text = readFileSync(file, 'utf8');
-  const old = readTraits(text, 'agent')?.host;
+  const old = groupOf('agent')?.host;
   if (old !== undefined) throw new CheckError(`ADR-0017: ${renamed(old)}`);
-  const { hosts } = traitsOf(Agent, 'ADR-0017', 'agent', file, text);
+  const { hosts } = traitsOf(Agent, 'ADR-0017', 'agent', file);
   if (!hosts.length) {
     console.log('ADR-0017: agent.hosts is empty, nothing to check');
     return 0;
@@ -913,18 +902,17 @@ function agentTooling(root: string, file: string): number {
 }
 
 // ADR-0022 reads ADR-0017: the denies it looks for belong to each agent host.
-// `approvals` arrives as text from readTraits; the regex keeps "2.5" and "-1" out.
+// `approvals` arrives as text from groupOf; the regex keeps "2.5" and "-1" out.
 const Review = z.object({
   by: z.enum(['maintainer', 'peer', 'agent']),
   approvals: one().regex(/^\d+$/, 'a whole number').transform(Number),
 });
 
 function review(root: string, file: string): number {
-  const text = readFileSync(file, 'utf8');
-  if (readTraits(text, 'review')?.merge_by !== undefined) {
+  if (groupOf('review')?.merge_by !== undefined) {
     throw new CheckError(`ADR-0022: review.merge_by was replaced by review.by and review.approvals in revision 2; rule on them and remove review.merge_by from ${file}`);
   }
-  const { by, approvals } = traitsOf(Review, 'ADR-0022', 'review', file, text);
+  const { by, approvals } = traitsOf(Review, 'ADR-0022', 'review', file);
   const name = `ADR-0022: review.by is ${by}`;
   if (by === 'peer' && approvals < 1) throw new CheckError(`${name}, so review.approvals must be 1 or more, not ${approvals}`);
   if (by !== 'peer' && approvals !== 0) throw new CheckError(`${name}, so review.approvals must be 0, not ${approvals}`);
@@ -1017,7 +1005,7 @@ type ScanningTool = { tool?: string; security_alerts_threshold?: string };
 
 function codeScanning(root: string, file: string, opts: Options): number {
   const rows = wiring('ADR-0024', WIRING['ADR-0024'])(root, file, opts);
-  const traits = readTraits(readFileSync(file, 'utf8'), 'code_scanning');
+  const traits = groupOf('code_scanning');
   const want = SECURITY_THRESHOLD[String(traits?.fail_on)];
   if (traits?.tool !== 'codeql' || !want || onGitLab(root)) return rows;
   const name = `ADR-0024: code_scanning.fail_on is ${traits.fail_on}`;
@@ -1095,7 +1083,7 @@ function pyprojectLicense(text: string): string | undefined {
 }
 
 function license(root: string, file: string): number {
-  const { spdx } = traitsOf(License, 'ADR-0023', 'license', file, readFileSync(file, 'utf8'));
+  const { spdx } = traitsOf(License, 'ADR-0023', 'license', file);
   const files = tracked(root);
   let failed = false;
   const fail = (msg: string) => { console.error(`ADR-0023: ${msg}`); failed = true; };
@@ -1135,8 +1123,7 @@ const ForgeAudit = z.object({ audit: one() });
 const ForgeIntegration = z.object({ integration: z.enum(['queue', 'up-to-date', 'none']) });
 
 function forge(root: string, file: string, opts: Options): number {
-  const text = readFileSync(file, 'utf8');
-  const vendor = readTraits(text, 'forge')?.vendor; // absent: GitHub
+  const vendor = groupOf('forge')?.vendor; // absent: GitHub
   const gitlab = vendor === 'gitlab';
   let failed = forgeGate(gitlab ? gitlabGate : gate)(root, file, opts) !== 0;
   if (vendor !== undefined && !VENDORS.includes(String(vendor)) || Array.isArray(vendor)) {
@@ -1144,14 +1131,14 @@ function forge(root: string, file: string, opts: Options): number {
     failed = true;
   }
   // Revision 4 moved the key to ADR-0022; a leftover still reads as a ruling to an agent.
-  if (readTraits(text, 'forge')?.review !== undefined) {
+  if (groupOf('forge')?.review !== undefined) {
     console.error('ADR-0011: forge.review moved to ADR-0022 review.by; rule on it there and remove it here');
     failed = true;
   }
   // Each key reports, whatever the others did.
   const read = <S extends z.ZodObject>(schema: S): z.infer<S> | null => {
     try {
-      return traitsOf(schema, 'ADR-0011', 'forge', file, text);
+      return traitsOf(schema, 'ADR-0011', 'forge', file);
     } catch (e) {
       if (!(e instanceof CheckError)) throw e;
       console.error(e.message);
@@ -1162,11 +1149,11 @@ function forge(root: string, file: string, opts: Options): number {
   // The default branch's rules, read once for the gate and the integration.
   let cached: ReturnType<typeof branchRules> | undefined;
   const rules: Rules = (name) => (cached === undefined ? (cached = branchRules(root, 'ADR-0011', name)) : cached);
-  if (readTraits(text, 'forge')?.gate === 'blocking' && !(gitlab ? gitlabGateSetting(root) : gateRules(rules))) failed = true;
+  if (groupOf('forge')?.gate === 'blocking' && !(gitlab ? gitlabGateSetting(root) : gateRules(rules))) failed = true;
   const audit = read(ForgeAudit)?.audit;
   if (audit !== undefined && !forgeAudit(root, audit, gitlab)) failed = true;
   const integration = read(ForgeIntegration)?.integration;
-  if (integration !== undefined && !forgeIntegration(root, text, integration, gitlab, rules)) failed = true;
+  if (integration !== undefined && !forgeIntegration(root, integration, gitlab, rules)) failed = true;
   return failed ? 1 : 0;
 }
 
@@ -1228,10 +1215,10 @@ function forgeAudit(root: string, audit: string, gitlab: boolean): boolean {
 const SCANS = /^\s*-?\s*uses:\s*["']?github\/codeql-action\/(analyze|upload-sarif)@/m;
 const MERGE_METHOD: Record<string, string> = { squash: 'SQUASH', 'merge-commit': 'MERGE', rebase: 'REBASE' };
 
-function forgeIntegration(root: string, adr: string, integration: string, gitlab: boolean, branchRulesOf: Rules): boolean {
+function forgeIntegration(root: string, integration: string, gitlab: boolean, branchRulesOf: Rules): boolean {
   const name = `ADR-0011: forge.integration is ${integration}`;
   const fail = (msg: string) => { console.error(`${name}, but ${msg}`); return false; };
-  const gateValue = readTraits(adr, 'forge')?.gate;
+  const gateValue = groupOf('forge')?.gate;
   if (integration !== 'none' && gateValue !== 'blocking') return fail(`${integration} requires forge.gate: blocking, and forge.gate is ${gateValue || 'not set'}`);
   if (gitlab) {
     if (integration === 'queue') return fail('merge trains are not in Community Edition, which forge.vendor: gitlab covers');
@@ -1293,7 +1280,7 @@ function forgeIntegration(root: string, adr: string, integration: string, gitlab
 const Tools = z.object({ manager: z.enum(['mise', 'aqua', 'script', 'none']) });
 
 function tools(root: string, file: string): number {
-  const { manager } = traitsOf(Tools, 'ADR-0025', 'tools', file, readFileSync(file, 'utf8'));
+  const { manager } = traitsOf(Tools, 'ADR-0025', 'tools', file);
   const name = `ADR-0025: tools.manager is ${manager}`;
   console.log(name);
   let failed = false;
@@ -1356,7 +1343,7 @@ function adrs(root: string, file: string): number {
     for (const f of flat) console.log(`  git mv docs/adr/${f} docs/adr/local/`);
     return 1;
   }
-  const { format } = traitsOf(Format, 'ADR-0001', 'record-architecture-decisions', file, readFileSync(file, 'utf8'));
+  const { format } = traitsOf(Format, 'ADR-0001', 'record-architecture-decisions', file);
   const name = `ADR-0001: record-architecture-decisions.format is ${format}`;
   if (format !== 'nygard') {
     console.log(`${name}, nothing to check`);
@@ -1557,7 +1544,7 @@ const GENERATED = /^\.vale\/styles\/Glossary[^/]*\//;
 function writing(root: string, file: string, opts: Options): number {
   const wired = wiring('ADR-0028', WRITING_ROWS)(root, file, opts);
   const reading = [readingTime(root, file), sentenceLength(root, file), summaries(root, file)].every(Boolean);
-  const glossary = readTraits(readFileSync(file, 'utf8'), 'writing')?.glossary;
+  const glossary = groupOf('writing')?.glossary;
   if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired === 0 && reading ? 0 : 1;
   const files = tracked(root);
   const faults: string[] = [];
@@ -1636,7 +1623,7 @@ const LEGACY: Budgets = { adr: 'ADR-0028', group: 'writing', prefix: 'reading_ti
 const LOAD: Budgets = { adr: 'ADR-0029', group: 'reading', prefix: 'budget', keys: ['adr', 'change', 'docs', 'pull_request', 'track', 'issue', 'comment'] };
 
 function readingTime(root: string, file: string, at: Budgets = LEGACY): boolean {
-  const traits = readTraits(readFileSync(file, 'utf8'), at.group) ?? {};
+  const traits = groupOf(at.group) ?? {};
   const faults: string[] = [];
   const say = (m: string) => console.log(`${at.adr}: ${m}`);
   if (at === LEGACY && !Object.keys(traits).some((k) => k.startsWith('reading_time.'))) {
@@ -1708,7 +1695,7 @@ function readingTime(root: string, file: string, at: Budgets = LEGACY): boolean 
 // Vale occurrence rule at warning and a .vale.ini section that enables it. Which
 // files it covers is the repository's choice: the check asks for one section.
 function sentenceLength(root: string, file: string): boolean {
-  const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
+  const traits = groupOf('writing') ?? {};
   const faults: string[] = [];
   const keys = Object.keys(traits).filter((k) => k.startsWith('sentence_length.'));
   // Absent: an ADR imported before revision 5, as a newer check meets an older ruling. Not a fault.
@@ -1749,7 +1736,7 @@ function sentenceLength(root: string, file: string): boolean {
 const statusOf = (text: string) => text.match(/^status:\s*([\w-]+)/m)?.[1] ?? '';
 
 function summaries(root: string, file: string): boolean {
-  const traits = readTraits(readFileSync(file, 'utf8'), 'writing') ?? {};
+  const traits = groupOf('writing') ?? {};
   const faults: string[] = [];
   const keys = ['adr', 'change', 'track'];
   if (!keys.some((k) => `summary.${k}` in traits)) {
@@ -1806,7 +1793,7 @@ function summaries(root: string, file: string): boolean {
 // and the density rules, each a Vale rule at warning that some .vale.ini section enables.
 function readingLoad(root: string, file: string): number {
   const budgets = readingTime(root, file, LOAD);
-  const traits = readTraits(readFileSync(file, 'utf8'), 'reading') ?? {};
+  const traits = groupOf('reading') ?? {};
   const faults: string[] = [];
   const rules: { rule: string; want: string; why: string }[] = [{ rule: 'References', want: referenceRule(), why: 'a reference names its subject' }];
   const v = traits.code_spans;
@@ -1867,17 +1854,16 @@ function docs(root: string, file: string, opts: Options): number {
 }
 
 function channels(root: string, file: string): boolean {
-  const text = readFileSync(file, 'utf8');
   const fail = (msg: string) => { console.error(`ADR-0008: docs.channels ${msg}`); return false; };
   let tool: string;
   try {
-    tool = traitsOf(DocsTool, 'ADR-0008', 'docs', file, text).tool;
+    tool = traitsOf(DocsTool, 'ADR-0008', 'docs', file).tool;
   } catch (e) {
     if (e instanceof CheckError) return false; // the docs.tool row already said so
     throw e;
   }
   if (tool === 'none') {
-    if (readTraits(text, 'docs')?.channels === undefined) {
+    if (groupOf('docs')?.channels === undefined) {
       console.log('ADR-0008: docs.tool is none, no channels to check');
       return true;
     }
@@ -1885,7 +1871,7 @@ function channels(root: string, file: string): boolean {
   }
   let listed: string[];
   try {
-    listed = traitsOf(Channels, 'ADR-0008', 'docs', file, text).channels;
+    listed = traitsOf(Channels, 'ADR-0008', 'docs', file).channels;
   } catch (e) {
     if (!(e instanceof CheckError)) throw e;
     console.error(e.message);
@@ -1924,7 +1910,7 @@ const SYFT_CONFIGS = ['.syft.yaml', '.syft.yml', '.syft/config.yaml', '.syft/con
 const devInConfig = (text: string) => /^javascript:\s*$[\s\S]*?^\s+include-dev-dependencies:\s*true\s*$/m.test(text);
 
 function vulnerabilities(root: string, file: string): number {
-  const scanner = readTraits(readFileSync(file, 'utf8'), 'vulnerabilities')?.scanner;
+  const scanner = groupOf('vulnerabilities')?.scanner;
   if (typeof scanner !== 'string' || !scanner) throw new CheckError('ADR-0019: vulnerabilities.scanner is not set');
   const name = `ADR-0019: vulnerabilities.scanner is ${scanner}`;
   if (scanner !== 'grype') {
@@ -2169,7 +2155,7 @@ function gitlabPipeline(root: string, timeout: string, cache: string): string[] 
 }
 
 function pipeline(root: string, file: string): number {
-  const { timeout, cache } = traitsOf(Pipeline, 'ADR-0030', 'pipeline', file, readFileSync(file, 'utf8'));
+  const { timeout, cache } = traitsOf(Pipeline, 'ADR-0030', 'pipeline', file);
   const name = `ADR-0030: pipeline.timeout is ${timeout}, pipeline.cache is ${cache}`;
   console.log(name);
   if (onGitLab(root)) {
@@ -2288,7 +2274,7 @@ function listTasks(root: string, runner: string): Map<string, string> | number {
 }
 
 function taskRunner(root: string, file: string): number {
-  const { runner } = traitsOf(Tasks, 'ADR-0031', 'tasks', file, readFileSync(file, 'utf8'));
+  const { runner } = traitsOf(Tasks, 'ADR-0031', 'tasks', file);
   const name = `ADR-0031: tasks.runner is ${runner}`;
   if (runner === 'none') {
     console.log(`${name}, nothing to check`);
@@ -2382,7 +2368,7 @@ function pullRequestTypes(text: string): string[] {
 const OFF_PULL_REQUEST = /github\.event_name\s*(?:!=\s*["']pull_request["']|==\s*["'](?:merge_group|push)["'])/;
 
 function ciCostControl(root: string, file: string): number {
-  const keys = traitsOf(Budget, 'ADR-0032', 'pipeline', file, readFileSync(file, 'utf8'));
+  const keys = traitsOf(Budget, 'ADR-0032', 'pipeline', file);
   const amount = keys['budget.amount'];
   const exhaustion = keys['budget.on_exhaustion'];
   const name = `ADR-0032: pipeline.budget.amount is ${amount}, pipeline.budget.on_exhaustion is ${exhaustion}`;
@@ -2452,50 +2438,6 @@ function ciCostControl(root: string, file: string): number {
 
 // --- ADR-0033 reviews: a committed report per kind, fresh against the paths it covers.
 
-// A flow value as readTraits reads it: `[a, b]` a list, `{ k: v }` a map, else a scalar.
-function flowValue(raw: string): Trait | Record<string, Trait> {
-  const v = scalar(raw);
-  if (!(v.startsWith('{') && v.endsWith('}'))) return flow(v) ?? v;
-  const map: Record<string, Trait> = {};
-  // Commas inside a nested [list] do not split the map.
-  for (const part of v.slice(1, -1).split(/,(?![^[]*\])/)) {
-    const m = part.match(/^\s*([\w-]+):\s*(.*?)\s*$/);
-    if (m) map[m[1]] = flow(m[2]) ?? scalar(m[2]);
-  }
-  return map;
-}
-
-// `traits.<group>` as a list of maps, block (`- k: v` then `  k: v`) or flow (`- { k: v }`):
-// null when the group is absent or empty, [] for `[]`. ponytail: the shapes ADR-0033 shows.
-function readEntries(text: string, group: string): Record<string, Trait>[] | null {
-  const lines = text.split(/\r?\n/);
-  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
-  if (end === -1) return null;
-  const front = lines.slice(1, end);
-  const t = front.indexOf('traits:');
-  const g = front.findIndex((l, i) => t !== -1 && i > t && l.startsWith(`  ${group}:`));
-  if (g === -1) return null;
-  const inline = scalar(front[g].slice(group.length + 3));
-  if (inline === '[]') return [];
-  const entries: Record<string, Trait>[] = [];
-  for (const line of front.slice(g + 1)) {
-    if (!line.startsWith('    ')) break;
-    const item = line.match(/^ {4}-\s*(.*)$/);
-    const body = item ? item[1] : line.trim();
-    if (item) {
-      const v = flowValue(body);
-      if (typeof v === 'object' && !Array.isArray(v)) {
-        entries.push(v);
-        continue;
-      }
-      entries.push({});
-    }
-    const kv = body.match(/^([\w-]+):\s*(.*)$/);
-    if (kv && entries.length) entries.at(-1)![kv[1]] = flowValue(kv[2]) as Trait;
-  }
-  return entries.length ? entries : null;
-}
-
 const Entry = z.object({
   kind: one().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'kebab-case'),
   at: z.enum(['pr', 'release']),
@@ -2507,7 +2449,7 @@ type Review = z.infer<typeof Entry>;
 
 // The ruled entries, or a CheckError naming the entry and its key.
 function reviewEntries(file: string): Review[] {
-  const raw = readEntries(readFileSync(file, 'utf8'), 'reviews');
+  const raw = entriesOf('reviews');
   if (raw === null) throw new CheckError(`ADR-0033: reviews is not set in ${file}; the ADR is not ruled`);
   const kinds = new Set<string>();
   return raw.map((e, n) => {
@@ -2559,15 +2501,19 @@ function manifestVersion(root: string): string | null {
 }
 
 // ADR-0012: the wiring rows, then, with `delivery.release_notes: highlights`, the version's
-// highlights.md: present, with a `covers:` commit no later changelog commit outdates.
+// highlights.md: committed, with a `covers:` commit no later changelog commit outdates.
 // A changelog commit is one release-please lists: feat, fix, perf, revert, or a breaking change.
 const CHANGELOG = /^(?:feat|fix|perf|revert)(?:\([^)]*\))?!?:|^\w+(?:\([^)]*\))?!:/;
-const BREAKING = /^BREAKING[ -]CHANGE:/m;
+
+// `git log` in a range: null when git fails, so a failed read never passes as an empty range.
+function logOf(root: string, ...args: string[]): string[] | null {
+  const r = spawnSync('git', ['log', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null;
+}
 
 function delivery(root: string, file: string, opts: Options): number {
   const rows = wiring('ADR-0012', WIRING['ADR-0012'])(root, file, opts);
-  const traits = readTraits(readFileSync(file, 'utf8'), 'delivery');
-  if (traits?.release_notes !== 'highlights') return rows;
+  if (groupOf('delivery')?.release_notes !== 'highlights') return rows;
   const version = manifestVersion(root);
   if (!version) {
     console.log('ADR-0012: delivery.release_notes is highlights, but no version in package.json or pyproject.toml, so the highlights are not read');
@@ -2578,22 +2524,40 @@ function delivery(root: string, file: string, opts: Options): number {
   const end = tag || 'HEAD';
   const report = `docs/releases/v${version}/highlights.md`;
   const fail = (msg: string) => { console.error(`ADR-0012: ${msg}`); return 1; };
-  if (!existsSync(join(root, report))) return fail(`delivery.release_notes is highlights, but ${report} is missing`);
+  if (!tracked(root).includes(report)) return fail(`delivery.release_notes is highlights, but ${report} is not committed`);
   const covers = frontKey(readFileSync(join(root, report), 'utf8'), 'covers');
   if (typeof covers !== 'string' || !covers) return fail(`${report} names no covers: commit, the last one its author read`);
+  // A commit id, never a ref such as HEAD: a ref moves while the text stays.
+  if (!/^[0-9a-f]{7,64}$/i.test(covers)) return fail(`${report} covers ${covers}, which is not a commit id: write the commit's SHA`);
   const sha = gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${covers}^{commit}`);
   if (!sha || spawnSync('git', ['merge-base', '--is-ancestor', sha, end], { cwd: root }).status !== 0) {
     return fail(`${report} covers ${covers}, which is not a commit of this branch`);
   }
-  const later = gitOut(root, 'log', '--format=%h%x00%s%x00%b%x1e', `${sha}..${end}`).split('\x1e')
-    .map((c) => c.replace(/^\n/, '').split('\0'))
-    .filter(([h, s, b]) => h && (CHANGELOG.test(s) || BREAKING.test(b ?? '')))
-    .map(([h, s]) => `${h} ${s}`);
+  // Subjects, then the commits with a breaking-change footer, without reading whole bodies.
+  const subjects = logOf(root, '--format=%h %s', `${sha}..${end}`);
+  const breaking = logOf(root, '--format=%h', '-E', '--grep=^BREAKING[ -]CHANGE:', `${sha}..${end}`);
+  if (subjects === null || breaking === null) return fail(`git log ${sha.slice(0, 12)}..${end} failed, so the highlights are not read`);
+  const later = subjects.filter((l) => {
+    const [h, ...rest] = l.split(' ');
+    return CHANGELOG.test(rest.join(' ')) || breaking.includes(h);
+  });
   if (later.length) {
     return fail(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later changelog commit(s) are not in it; read them, then move covers:\n${later.map((l) => `  ${l}`).join('\n')}`);
   }
   console.log(`ADR-0012: ${report} covers every changelog commit up to ${tag || 'HEAD'}`);
   return rows;
+}
+
+// A draft pull request: --draft, GitLab's CI_MERGE_REQUEST_DRAFT, or the GitHub event's pull_request.draft.
+function isDraft(opts: Options): boolean {
+  if (opts.draft || process.env.CI_MERGE_REQUEST_DRAFT === 'true') return true;
+  const event = process.env.GITHUB_EVENT_PATH;
+  if (!event || !existsSync(event)) return false;
+  try {
+    return (JSON.parse(readFileSync(event, 'utf8')) as { pull_request?: { draft?: unknown } }).pull_request?.draft === true;
+  } catch {
+    return false;
+  }
 }
 
 function reviews(root: string, file: string, opts: Options): number {
@@ -2628,6 +2592,7 @@ function reviews(root: string, file: string, opts: Options): number {
     const defaults = head ? [head.slice(head.indexOf('/') + 1)] : ['main', 'master'];
     const toolBranch = TOOLS.some(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
     if (!name || defaults.includes(name)) console.log(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
+    else if (isDraft(opts)) console.log(`ADR-0033: ${name} is a draft, no pr report is due until it is ready (rule 7)`);
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
       const base = baseOf(root, `ADR-0033: reviews on ${name}`, opts.from);
@@ -2734,9 +2699,8 @@ function attestedSource(name: string, version: string): string | null {
 }
 
 function admission(root: string, file: string): number {
-  const text = readFileSync(file, 'utf8');
-  traitsOf(Admission, 'ADR-0020', 'admission', file, text);
-  const raw = readTraits(text, 'admission')?.first_party ?? '';
+  traitsOf(Admission, 'ADR-0020', 'admission', file);
+  const raw = groupOf('admission')?.first_party ?? '';
   const excludes = cooldownExcludes(root);
   if (!excludes.length) {
     console.log(`ADR-0020: .npmrc excludes no package from the cooldown${raw === '' || (Array.isArray(raw) && !raw.length) ? '; admission.first_party is not ruled yet' : ''}`);
@@ -2795,12 +2759,13 @@ const CHECKS: Record<string, Check> = {
 
 // --- Arguments (ADR-0005): parseArgs tokenizes, the schema validates and defaults.
 
-const USAGE = 'usage: ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>]';
+const USAGE = 'usage: ontrack-engineering-check <ADR number> [--from <ref>] [--branch <name>] [--draft]';
 const Args = z.object({
   positionals: z.tuple([z.string().min(1)]),
   values: z.object({
     from: z.string().min(1).default('origin/HEAD'),
     branch: z.string().default(''),
+    draft: z.boolean().default(false),
   }),
 });
 type Options = z.infer<typeof Args>['values'];
@@ -2808,7 +2773,7 @@ type Options = z.infer<typeof Args>['values'];
 function args(argv: string[]): { number: string; opts: Options } {
   let tokens;
   try {
-    tokens = parseArgs({ args: argv, strict: true, allowPositionals: true, options: { from: { type: 'string' }, branch: { type: 'string' } } });
+    tokens = parseArgs({ args: argv, strict: true, allowPositionals: true, options: { from: { type: 'string' }, branch: { type: 'string' }, draft: { type: 'boolean' } } });
   } catch (e) {
     // An unknown option, or one without its value: Node's message names it.
     if ((e as NodeJS.ErrnoException).code?.startsWith('ERR_PARSE_ARGS')) throw new CheckError(`${(e as Error).message}\n${USAGE}`);
@@ -2822,12 +2787,14 @@ function args(argv: string[]): { number: string; opts: Options } {
   return { number: parsed.data.positionals[0], opts: parsed.data.values };
 }
 
-function main(argv: string[], root = process.cwd()): number {
+async function main(argv: string[], root = process.cwd()): Promise<number> {
   try {
     const { number, opts } = args(argv);
     const check = CHECKS[number];
     if (!check) throw new CheckError(`this package ships no check for ${number}`);
-    return check(root, findAdr(root, number), opts);
+    const file = findAdr(root, number);
+    DECIDED = await decided(root);
+    return check(root, file, opts);
   } catch (e) {
     if (!(e instanceof CheckError)) throw e;
     console.error(e.message);
@@ -2835,4 +2802,4 @@ function main(argv: string[], root = process.cwd()): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));
