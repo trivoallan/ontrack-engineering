@@ -2524,12 +2524,14 @@ function delivery(root: string, file: string, opts: Options): number {
   const end = tag || 'HEAD';
   const report = `docs/releases/v${version}/highlights.md`;
   const fail = (msg: string) => { console.error(`ADR-0012: ${msg}`); return 1; };
-  if (!tracked(root).includes(report)) return fail(`delivery.release_notes is highlights, but ${report} is not committed`);
+  if (!tracked(root).includes(report) || !existsSync(join(root, report))) return fail(`delivery.release_notes is highlights, but ${report} is not committed`);
   const covers = frontKey(readFileSync(join(root, report), 'utf8'), 'covers');
   if (typeof covers !== 'string' || !covers) return fail(`${report} names no covers: commit, the last one its author read`);
   // A commit id, never a ref such as HEAD: a ref moves while the text stays.
   if (!/^[0-9a-f]{7,64}$/i.test(covers)) return fail(`${report} covers ${covers}, which is not a commit id: write the commit's SHA`);
-  const sha = gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${covers}^{commit}`);
+  // The objects the id abbreviates, never a ref: a branch named `deadbee` would move.
+  const commits = gitOut(root, 'rev-parse', `--disambiguate=${covers}`).split('\n').filter((o) => o && gitOut(root, 'cat-file', '-t', o) === 'commit');
+  const sha = commits.length === 1 ? commits[0] : '';
   if (!sha || spawnSync('git', ['merge-base', '--is-ancestor', sha, end], { cwd: root }).status !== 0) {
     return fail(`${report} covers ${covers}, which is not a commit of this branch`);
   }
