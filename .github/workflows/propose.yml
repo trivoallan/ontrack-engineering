@@ -24,6 +24,6 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: trivoallan/ontrack/.github/workflows/propose.yml@8b53ff23f2e30b8c7e6b981600b1a2b6287872bf # v0.12.0
+    uses: trivoallan/ontrack/.github/workflows/propose.yml@fafbc73b45b37d7fa4d736aebad00578fbc52f59 # v0.13.0
     with:
       frameworks: openspec
