@@ -48,7 +48,7 @@ jobs:
       # when the lockfile is there). The tests drive the pre-commit hook, which
       # runs that gitleaks. mise's own version is written here and nothing
       # updates it: keep it at mise.toml's min_version.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
       # ADR-0020: install from package-lock.json without resolving again; a
