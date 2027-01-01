@@ -10,19 +10,34 @@ export class HistoryError extends Error {}
 /** `breaking` when its subject has a `!` or its body a BREAKING CHANGE footer; `id` is abbreviated. */
 export type Commit = { id: string; subject: string; breaking: boolean };
 
-// git's output, trimmed. `none` holds the exit codes that mean "nothing found"
-// for that command; any other failure throws.
-function git(root: string, args: string[], none: number[] = []): string {
+function run(root: string, args: string[]) {
   const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new HistoryError(`git ${args[0]} did not run: ${r.error.message}`);
-  if (r.status === 0) return r.stdout.trim();
-  if (r.status !== null && none.includes(r.status)) return '';
-  throw new HistoryError(`git ${args[0]} failed: ${r.stderr.trim() || `exit code ${r.status}`}`);
+  const failed = () => new HistoryError(`git ${args[0]} failed: ${r.stderr.trim() || `exit code ${r.status}`}`);
+  return { status: r.status ?? -1, out: r.stdout.trim(), err: r.stderr.trim(), failed };
+}
+
+// git's output. `none` holds the exit codes that mean "nothing found" for that
+// command; any other failure throws.
+function git(root: string, args: string[], none: number[] = []): string {
+  const { status, out, failed } = run(root, args);
+  if (status === 0) return out;
+  if (none.includes(status)) return '';
+  throw failed();
 }
 
 const lines = (text: string) => text.split('\n').filter(Boolean);
 const isCommit = (root: string, rev: string) =>
   git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`], [1]) !== '';
+
+// Whether `end` holds `commit`. git also exits 1 when it cannot read a commit on
+// the way, as in a damaged clone: only what it prints tells that from a no.
+function holds(root: string, end: string, commit: string): boolean {
+  const { status, err, failed } = run(root, ['merge-base', '--is-ancestor', commit, end]);
+  if (status === 0) return true;
+  if (status === 1 && !err) return false;
+  throw failed();
+}
 
 // The branch origin/HEAD points to; '' when it is not set.
 const remoteDefault = (root: string) =>
@@ -40,8 +55,7 @@ export const defaultBranch = (root: string): string => remoteDefault(root) || 'm
 export function currentBranch(root: string, given = ''): { name: string; isDefault: boolean; guessed: boolean } {
   const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
   const name = given || GITHUB_HEAD_REF || CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || CI_COMMIT_BRANCH || git(root, ['branch', '--show-current']);
-  const known = remoteDefault(root);
-  return { name, isDefault: name === (known || 'main'), guessed: !known };
+  return { name, isDefault: name === defaultBranch(root), guessed: !remoteDefault(root) };
 }
 
 /**
@@ -52,7 +66,8 @@ export function currentBranch(root: string, given = ''): { name: string; isDefau
  */
 export function baseOf(root: string, from: string): string | null {
   if (isCommit(root, from)) return from;
-  const origin = lines(git(root, ['remote'])).includes('origin') || git(root, ['for-each-ref', '--count=1', 'refs/remotes/origin/']);
+  // Its URL, not its name: a global `remote.origin.fetch` makes `git remote` list an origin no one added.
+  const origin = git(root, ['config', '--get', 'remote.origin.url'], [1]) || git(root, ['for-each-ref', '--count=1', 'refs/remotes/origin/']);
   if (from === 'origin/HEAD' && !origin) return null;
   throw new HistoryError(`${from} is not a commit here, so no commit was scanned; fetch it (git remote set-head origin --auto sets origin/HEAD), or pass the base with --from <ref>`);
 }
@@ -66,7 +81,7 @@ export function branchTouches(root: string, base: string | null, paths: string[]
 /** Whether a commit after `start`, up to `end`, touches `paths`; every commit up to `end` when `start` is null. */
 export const rangeTouches = (root: string, start: string | null, end: string, paths: string[]): boolean =>
   // A repository before its first commit has no HEAD to read, and nothing touched.
-  (start !== null || isCommit(root, end)) && git(root, ['log', '-1', '--format=%H', start === null ? end : `${start}..${end}`, '--', ...paths]) !== '';
+  (start !== null || isCommit(root, end)) && git(root, ['log', '-1', '--no-show-signature', '--format=%H', start === null ? end : `${start}..${end}`, '--', ...paths]) !== '';
 
 /**
  * The commits of a version: after `previous`, the tag before it (null for a
@@ -90,9 +105,8 @@ export function commitsAfter(root: string, covers: string, end: string, paths: s
   // The objects the id abbreviates, never a ref: a branch named `deadbee` would
   // move. cat-file exits 128 on an object the repository lacks.
   const ids = lines(git(root, ['rev-parse', `--disambiguate=${covers}`])).filter((o) => git(root, ['cat-file', '-t', o], [128]) === 'commit');
-  const held = ids.length === 1 && spawnSync('git', ['merge-base', '--is-ancestor', ids[0], end], { cwd: root }).status === 0;
-  if (!held) return { refused: 'which is not a commit of this branch' };
-  const log = (...args: string[]) => lines(git(root, ['log', ...args, `${ids[0]}..${end}`, '--', ...paths]));
+  if (ids.length !== 1 || !holds(root, end, ids[0])) return { refused: 'which is not a commit of this branch' };
+  const log = (...args: string[]) => lines(git(root, ['log', '--no-show-signature', ...args, `${ids[0]}..${end}`, '--', ...paths]));
   const footers = new Set(log('--format=%h', '-E', '--grep=^BREAKING[ -]CHANGE:'));
   return {
     commits: log('--format=%h %s').map((l) => {

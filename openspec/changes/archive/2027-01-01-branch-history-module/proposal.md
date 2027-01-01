@@ -3,6 +3,8 @@ summary: >-
   The checks read the branch's history through one module. A report's `covers:` is always a SHA, and a git read that fails fails the check.
 ---
 
+Issue served: trivoallan/ontrack-engineering#334
+
 ## Why
 
 Seven checks asked git their own way, and the copies drifted. ADR-0033

@@ -192,7 +192,7 @@ const CommitsTool = z.object({ tool: z.enum(['commitlint', 'hook', 'none']) });
 const CommitsScopes = z.object({ scopes: list() });
 
 // The base of the commits a check reads (baseOf), said in the words of its ruling, `name`.
-function base(root: string, name: string, from: string): string | null {
+function rulingBase(root: string, name: string, from: string): string | null {
   try {
     const found = baseOf(root, from);
     if (found === null) console.log(`${name.split(':')[0]}: no origin remote yet, so every commit is read`);
@@ -209,7 +209,7 @@ function commits(root: string, file: string, { from }: Options): number {
     return 0;
   }
   const { scopes } = traitsOf(CommitsScopes, 'ADR-0006', 'commits', file);
-  const since = base(root, `ADR-0006: commits.tool is ${tool}`, from);
+  const since = rulingBase(root, `ADR-0006: commits.tool is ${tool}`, from);
 
   const conventional = resolveFrom(root, '@commitlint/config-conventional');
   const cli = join(dirname(resolveFrom(root, '@commitlint/cli/package.json')), 'cli.js');
@@ -541,7 +541,13 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
 function branching(root: string, file: string, { branch }: Options): number {
   const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file);
   // Both parts run, so one run shows every problem.
-  const named = branchName(root, prefixes, branch);
+  let named = 1;
+  try {
+    named = branchName(root, prefixes, branch);
+  } catch (e) {
+    if (!(e instanceof HistoryError)) throw e;
+    console.error(`ADR-0009: ${e.message}`);
+  }
   const set = mergeSettings(root, file);
   return named || set;
 }
@@ -689,7 +695,7 @@ function secrets(root: string, file: string, { from }: Options): number {
   }
   const name = `ADR-0015: secrets.guard is ${guard}`;
   // gitleaks exits 0 on a range git cannot read, having scanned nothing: the base is checked first.
-  const since = base(root, name, from);
+  const since = rulingBase(root, name, from);
   return runTool(root, guard, ['git', `--log-opts=${since === null ? 'HEAD' : `${since}..HEAD`}`, '--redact', '--verbose', '--no-banner'], name);
 }
 
@@ -2556,7 +2562,7 @@ function reviews(root: string, file: string, opts: Options): number {
     else if (isDraft(opts)) console.log(`ADR-0033: ${name} is a draft, no pr report is due until it is ready (rule 7)`);
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
-      const since = base(root, `ADR-0033: reviews on ${name}`, opts.from);
+      const since = rulingBase(root, `ADR-0033: reviews on ${name}`, opts.from);
       for (const { kind: k, paths } of pr) {
         if (!branchTouches(root, since, paths)) {
           console.log(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);

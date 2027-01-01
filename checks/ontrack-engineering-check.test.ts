@@ -738,6 +738,15 @@ test('ADR-0009: bad branch name and drift both reported', () => {
   assert.match(r.stderr, /rebase is allowed/);
 });
 
+test('ADR-0009: a git read that fails does not hide the merge settings', () => {
+  const dir = wired({ adrs: branchingAdr('[feat]') });
+  rmSync(join(dir, '.git'), { recursive: true });
+  const r = runWith(dir, ['ADR-0009']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^ADR-0009: git branch failed: .*not a git repository/m);
+  assert.match(r.stdout, /merge settings not read outside GitHub Actions/);
+});
+
 test('ADR-0009: default branch', () => {
   const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009']);
   assert.equal(r.status, 0, r.stderr);

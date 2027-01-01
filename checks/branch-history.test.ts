@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -68,6 +68,13 @@ test('base: none without origin, refused when it is not a commit', () => {
   assert.equal(branchTouches(dir, 'main', ['README.md']), true);
 });
 
+test('base: a remote.origin setting without a URL is no origin', () => {
+  const { dir, git } = empty();
+  // As a global gitconfig that fetches pull request refs leaves it.
+  git('config', 'remote.origin.fetch', '+refs/pull/*/head:refs/remotes/origin/pr/*');
+  assert.equal(baseOf(dir, 'origin/HEAD'), null);
+});
+
 test('version: from the previous tag to its own, or HEAD', () => {
   const { dir, git, commit } = empty();
   commit('feat: a', 'src/a.ts');
@@ -112,6 +119,15 @@ test('covers: a SHA the branch holds, never a ref', () => {
   for (const ref of ['HEAD', 'main', 'v1.0.0', 'HEAD~1', '--all']) assert.match(refused(ref), /not a commit id/, ref);
   for (const sha of [elsewhere, '0123456789abcdef0123456789abcdef01234567', git('rev-parse', 'HEAD^{tree}')]) assert.match(refused(sha), /not a commit of this branch/, sha);
   assert.equal(refused(first), '');
+});
+
+test('covers: a commit git cannot read on the way is a failure, not a no', () => {
+  const { dir, commit } = empty();
+  const first = commit('chore: init');
+  const lost = commit('feat: a');
+  commit('feat: b');
+  rmSync(join(dir, '.git', 'objects', lost.slice(0, 2), lost.slice(2)));
+  assert.throws(() => commitsAfter(dir, first, 'HEAD'), /^Error: git merge-base failed: /);
 });
 
 test('a git read that fails throws', () => {
