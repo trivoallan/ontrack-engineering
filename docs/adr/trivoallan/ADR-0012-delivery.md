@@ -3,11 +3,13 @@ adr: ADR-0012
 slug: delivery
 title: Delivery
 status: accepted
-revision: 3
+revision: 4
 date: 2026-11-15
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0012
+instructions:
+  - "With `delivery.release_notes: highlights`, commit `docs/releases/v<version>/highlights.md` before the release pull request merges. Read every commit after its `covers:`, then move `covers:` to the last one read."
 traits:
   delivery:
     target: package
