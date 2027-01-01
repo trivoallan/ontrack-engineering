@@ -2555,6 +2555,8 @@ function reviews(root: string, file: string, opts: Options): number {
       }
     }
   } else unread.push(`no accepted ${ref('ADR-0017')} holds claude-code in agent.hosts, so plugins are not read`);
+  // The reports due, gathered before any is read: each leaves the others out of its freshness.
+  const reports: { report: string; paths: string[]; end: string; of: string }[] = [];
   // `pr` kinds: the branch's diff against its base.
   const pr = due.filter((e) => e.at === 'pr');
   if (pr.length) {
@@ -2565,17 +2567,12 @@ function reviews(root: string, file: string, opts: Options): number {
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
       const since = rulingBase(root, `ADR-0033: reviews on ${name}`, opts.from);
-      const reportOf = (k: string) => `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`;
-      const reports = pr.map((e) => reportOf(e.kind));
       for (const { kind: k, paths } of pr) {
         if (!branchTouches(root, since, paths)) {
           console.log(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);
           continue;
         }
-        const report = reportOf(k);
-        const found = reportFaults(root, report, paths, 'HEAD', reports);
-        faults.push(...found);
-        if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of ${name}`);
+        reports.push({ report: `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`, paths, end: 'HEAD', of: `the ${k} review of ${name}` });
       }
     }
   }
@@ -2587,19 +2584,19 @@ function reviews(root: string, file: string, opts: Options): number {
     if (!version) unread.push('no version in package.json or pyproject.toml, so release reviews are not read');
     else {
       const { previous, end } = versionRange(root, version);
-      const reportOf = (k: string) => `docs/releases/v${version}/${k}.md`;
-      const reports = release.map((e) => reportOf(e.kind));
       for (const { kind: k, paths } of release) {
         if (!rangeTouches(root, previous, end, paths)) {
           console.log(`ADR-0033: nothing under the paths of the ${k} review changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
           continue;
         }
-        const report = reportOf(k);
-        const found = reportFaults(root, report, paths, end, reports);
-        faults.push(...found);
-        if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of v${version}`);
+        reports.push({ report: `docs/releases/v${version}/${k}.md`, paths, end, of: `the ${k} review of v${version}` });
       }
     }
+  }
+  for (const { report, paths, end, of } of reports) {
+    const found = reportFaults(root, report, paths, end, reports.map((r) => r.report));
+    faults.push(...found);
+    if (!found.length) console.log(`ADR-0033: ${report} covers ${of}`);
   }
   for (const f of faults) console.error(`ADR-0033: ${f}`);
   for (const u of unread) console.log(`ADR-0033: ${u}`);
