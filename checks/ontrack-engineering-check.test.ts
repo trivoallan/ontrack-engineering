@@ -151,6 +151,44 @@ test('scope outside the list', () => {
   assert.match(r.stdout + r.stderr, /scope-enum/);
 });
 
+// What Dependabot can write: a capital after the prefix, and lines past 100 characters.
+const LONG = `Bumps the actions group with 1 update: ${'x'.repeat(100)}.`;
+const bumped = (branch: string, updater: string | null, message: string) => {
+  const dir = repo({ traits: commitlint('[api]') });
+  if (updater) {
+    writeFileSync(join(dir, 'docs/adr/trivoallan/ADR-0018-dependencies.md'), `---\nadr: ADR-0018\nstatus: accepted\ntraits:\n  dependencies:\n    updater: ${updater}\n---\n`);
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'docs: rule updates');
+  }
+  git(dir, 'checkout', '-q', '-b', branch);
+  git(dir, 'commit', '-q', '--allow-empty', '-m', message);
+  return spawnSync(process.execPath, [script, 'ADR-0006'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_HEAD_REF: '' } });
+};
+
+test('ADR-0006: the wording of Dependabot is not linted on its branch', () => {
+  const r = bumped('dependabot/github_actions/x', 'dependabot', `chore: Bump x ${'y'.repeat(100)}\n\n${LONG}\n\nSigned-off-by: ${'z'.repeat(110)}`);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /is a Dependabot branch \(.*ADR-0018.* dependencies\.updater: dependabot\), so the case and length rules are off/);
+});
+
+test('ADR-0006: the type and the scope of Dependabot are still linted', () => {
+  let r = bumped('dependabot/x', 'dependabot', 'chore(deps): Bump x');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /scope-enum/);
+  r = bumped('dependabot/x', 'dependabot', 'Bump x from 1 to 2');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /type-empty/);
+});
+
+test('ADR-0006: every rule applies on another branch, or when Dependabot is not ruled', () => {
+  for (const [branch, updater] of [['feat/x', 'dependabot'], ['dependabot/x', null], ['dependabot/x', 'renovate']] as const) {
+    const r = bumped(branch, updater, `chore: Bump x\n\n${LONG}`);
+    assert.notEqual(r.status, 0, `${branch}, ${updater}`);
+    assert.match(r.stdout + r.stderr, /subject-case/);
+    assert.match(r.stdout + r.stderr, /body-max-line-length/);
+  }
+});
+
 test('no scope allowed', () => {
   const r = check(repo({ traits: commitlint('[]'), messages: ['feat(api): x'] }));
   assert.notEqual(r.status, 0);
