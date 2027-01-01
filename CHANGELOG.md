@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.16.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.15.0...v0.16.0) (2027-01-01)
+
+
+### Features
+
+* **adr:** CI cost control when CI is billed, in a new ADR-0032 ([#301](https://github.com/trivoallan/ontrack-engineering/issues/301)) ([0c3dfcb](https://github.com/trivoallan/ontrack-engineering/commit/0c3dfcb7f81afb404534db4ab9c2b2987ef197c1))
+* **adr:** highlights name the last commit they cover, in ADR-0012 rev. 4 ([#308](https://github.com/trivoallan/ontrack-engineering/issues/308)) ([dd2f5ab](https://github.com/trivoallan/ontrack-engineering/commit/dd2f5abc33189bb3503e75cad5786656ee468fb9))
+* **adr:** imposed reviews proven by a committed report, in a new ADR-0033 ([#305](https://github.com/trivoallan/ontrack-engineering/issues/305)) ([e681474](https://github.com/trivoallan/ontrack-engineering/commit/e681474d43b359b566f8aa70269e37c33db3e220))
+* **adr:** reviews skip drafts and re-review fix-ups incrementally (ADR-0033) ([#310](https://github.com/trivoallan/ontrack-engineering/issues/310)) ([b4fa55c](https://github.com/trivoallan/ontrack-engineering/commit/b4fa55c91fa1b854a37b65f6dca9b5c830e4135f))
+* **checks:** read the rulings from ONTRACK_TRAITS instead of the ADR files ([#307](https://github.com/trivoallan/ontrack-engineering/issues/307)) ([f39c0f6](https://github.com/trivoallan/ontrack-engineering/commit/f39c0f6a00ba37009702626dc48b0123c90b816b))
+
+
+### Bug Fixes
+
+* **checks:** accept the wording Dependabot gives its commits ([#340](https://github.com/trivoallan/ontrack-engineering/issues/340)) ([8d203cf](https://github.com/trivoallan/ontrack-engineering/commit/8d203cf63b6416939c15c4e8f6bade62a3bd9041))
+* **checks:** ADR-0012 highlights, a deleted file and covers: as a commit id ([#320](https://github.com/trivoallan/ontrack-engineering/issues/320)) ([911ea32](https://github.com/trivoallan/ontrack-engineering/commit/911ea32f9784bdfc7e8ebdbbd767099522331a69))
+* **checks:** read pipeline files as YAML, through one module ([#337](https://github.com/trivoallan/ontrack-engineering/issues/337)) ([905cb37](https://github.com/trivoallan/ontrack-engineering/commit/905cb37c11a243ef85662dc9cfdd537ed30c54d2))
+* **checks:** read the branch's history through one module ([#335](https://github.com/trivoallan/ontrack-engineering/issues/335)) ([4287e65](https://github.com/trivoallan/ontrack-engineering/commit/4287e65c4c9012405ab04848c0bef3b99198be47))
+* **checks:** report every fault when a check cannot read a part ([#339](https://github.com/trivoallan/ontrack-engineering/issues/339)) ([129a23f](https://github.com/trivoallan/ontrack-engineering/commit/129a23f7be88bbea7c4beb6be7c2f3d340ab077e))
+
 ## [0.15.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.14.0...v0.15.0) (2026-12-12)
 
 
