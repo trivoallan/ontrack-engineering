@@ -747,6 +747,13 @@ test('ADR-0009: a git read that fails does not hide the merge settings', () => {
   assert.match(r.stdout, /merge settings not read outside GitHub Actions/);
 });
 
+test('ADR-0009: prefixes not ruled do not hide the merge settings', () => {
+  const r = ci09(branched({ adrs: branchingAdr('') }), { ...squashOnly, rebaseMergeAllowed: true });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /branching\.prefixes is not set/);
+  assert.match(r.stderr, /rebase is allowed/);
+});
+
 test('ADR-0009: default branch', () => {
   const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009']);
   assert.equal(r.status, 0, r.stderr);
@@ -1033,6 +1040,16 @@ test('ADR-0016: complete change not archived', () => {
   const r = withChanges({ 'openspec/changes/add-x/tasks.md': '# Tasks\n\n- [x] 1.1 Do it\n- [ X ] 1.2 Then this\n' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /^ADR-0016: change add-x has every task checked; archive it in this pull request \(openspec archive add-x\)$/m);
+});
+
+test('ADR-0016: a schema not ruled does not hide a complete change', () => {
+  const dir = branched({ adrs: changesAdr('openspec', ''), files: { ...openspecFiles('spec-driven'), 'openspec/changes/add-x/tasks.md': '- [x] 1.1 Do it\n' } });
+  const log = stub(dir, 'openspec');
+  const r = runWith(dir, ['ADR-0016']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changes\.schema is not set/);
+  assert.match(r.stderr, /change add-x has every task checked/);
+  assert.equal(log(), 'validate --all --no-interactive\n');
 });
 
 test('ADR-0016: change with an open task', () => {
@@ -1856,6 +1873,14 @@ test('ADR-0011: the rules are read once for the gate and the integration', () =>
   const r = local11(integrate('up-to-date', { '.github/workflows/ci.yml': wf('  pull_request:') }));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.match(/ruleset not read outside GitHub Actions/g)?.length, 1);
+});
+
+test('ADR-0011: rules that cannot be read hide no other fault', () => {
+  const dir = integrate('nope', { '.github/workflows/ci.yml': pinned });
+  const r = runWith(dir, ['ADR-0011'], { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: '' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /GITHUB_REPOSITORY/);
+  assert.match(r.stderr, /forge\.integration has an unknown value: nope/);
 });
 
 // Against the real zizmor, when it is on the PATH.
@@ -3274,6 +3299,14 @@ test('ADR-0030: paths filters on merge_group, on a scan, and on a required check
   const free = ci30(wired({ adrs: pipe(), files: narrow }), [requires(false, 'other')]);
   assert.equal(free.status, 0, free.stdout + free.stderr);
   assert.match(free.stdout, /docs\.yml filters on paths and produces no required check/);
+});
+
+test('ADR-0030: rules that cannot be read hide no fault already found', () => {
+  const files = { '.github/workflows/docs.yml': flow30('  pull_request:\n    paths: [src/**]', job30('lint', '', '')) };
+  const r = runWith(wired({ adrs: pipe(), files }), ['ADR-0030'], { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: '' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /job lint has no timeout-minutes/);
+  assert.match(r.stderr, /GITHUB_REPOSITORY/);
 });
 
 test('ADR-0030: a fault reads the same in flow style', () => {
