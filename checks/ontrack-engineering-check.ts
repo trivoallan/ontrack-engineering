@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { HistoryError, baseOf, branchTouches, commitsAfter, currentBranch, defaultBranch, rangeTouches, versionRange } from './branch-history.ts';
+import { PipelineError, readGitlabPipeline, readWorkflow, type Job, type Step, type Trigger, type Workflow } from './pipelines.ts';
 import { codeSpanRule, referenceRule } from './reading-load.ts';
 import { frontSummary, parseGlossary, readingRule, renderFiles, sentenceRule, styleName, words } from './glossary.ts';
 
@@ -1112,6 +1113,29 @@ function license(root: string, file: string): number {
   return failed ? 1 : 0;
 }
 
+// The committed workflows, and why the others cannot be read.
+// A tracked file the working tree no longer holds is left out.
+function workflowsOf(root: string): { workflows: Workflow[]; unreadable: string[] } {
+  const unreadable: string[] = [];
+  const workflows = matching(tracked(root), WORKFLOWS).filter((f) => existsSync(join(root, f))).flatMap((f) => {
+    try {
+      return [readWorkflow(f, readFileSync(join(root, f), 'utf8'))];
+    } catch (e) {
+      if (!(e instanceof PipelineError)) throw e;
+      unreadable.push(e.message);
+      return [];
+    }
+  });
+  return { workflows, unreadable };
+}
+
+// Every committed workflow, for a check that looks for one: without them all, it can say nothing.
+function allWorkflows(root: string): Workflow[] {
+  const { workflows, unreadable } = workflowsOf(root);
+  if (unreadable.length) throw new PipelineError(unreadable.join('\n'));
+  return workflows;
+}
+
 // ADR-0011: forge.gate is wiring; forge.audit runs zizmor on what the workflows say.
 // ponytail: an open value, as secrets.guard; only zizmor has something to run.
 const forgeGate = (row: Row) => wiring('ADR-0011', [{ group: 'forge', key: 'gate', row: byValue({ blocking: row, informative: row }) }]);
@@ -1210,7 +1234,6 @@ function forgeAudit(root: string, audit: string, gitlab: boolean): boolean {
 }
 
 // ADR-0011 forge.integration: the triggers in the repository, then, in GitHub Actions, the default branch's rules.
-const SCANS = /^\s*-?\s*uses:\s*["']?github\/codeql-action\/(analyze|upload-sarif)@/m;
 const MERGE_METHOD: Record<string, string> = { squash: 'SQUASH', 'merge-commit': 'MERGE', rebase: 'REBASE' };
 
 function forgeIntegration(root: string, integration: string, gitlab: boolean, branchRulesOf: Rules): boolean {
@@ -1223,26 +1246,30 @@ function forgeIntegration(root: string, integration: string, gitlab: boolean, br
     console.log(`${name}, merge settings and triggers are not read on GitLab`);
     return true;
   }
-  const workflows = matching(tracked(root), WORKFLOWS).map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }));
+  const { workflows, unreadable } = workflowsOf(root);
+  for (const why of unreadable) fail(why);
   if (integration === 'none') {
     if (gateValue === 'none') {
-      console.log(`${name}, and forge.gate is none: no pipeline, nothing to check`);
-      return true;
+      if (!unreadable.length) console.log(`${name}, and forge.gate is none: no pipeline, nothing to check`);
+      return !unreadable.length;
     }
     const branch = defaultBranch(root);
-    const hit = workflows.find(({ text }) => covers(pushTrigger(text), 'push', branch));
+    const hit = workflows.find(({ on }) => covers(on.get('push'), 'push', branch));
+    // What an unreadable workflow runs on is unknown: only its own fault is said.
+    if (!hit && unreadable.length) return false;
     if (!hit) return fail(`no committed workflow runs on a push to ${branch}, so a broken ${branch} would go unseen`);
-    console.log(`${name}, ${hit.f} runs on a push to ${branch}`);
-    return true;
+    console.log(`${name}, ${hit.file} runs on a push to ${branch}`);
+    return !unreadable.length;
   }
-  let ok = true;
+  let ok = !unreadable.length;
   if (integration === 'queue') {
-    const queued = workflows.filter(({ text }) => onEvents(text).includes('merge_group'));
-    if (!queued.length) ok = fail('no committed workflow runs on merge_group, so the queue would wait for checks that never run');
-    for (const { f, text } of workflows) {
-      if (SCANS.test(text) && !onEvents(text).includes('merge_group')) ok = fail(`${f} uploads code scanning results and does not run on merge_group`);
+    const queued = workflows.filter(({ on }) => on.has('merge_group'));
+    if (!queued.length && !unreadable.length) ok = fail('no committed workflow runs on merge_group, so the queue would wait for checks that never run');
+    for (const { file, on, jobs } of workflows) {
+      const uploads = jobs.some((j) => j.steps.some((s) => s.uses === 'github/codeql-action/analyze' || s.uses === 'github/codeql-action/upload-sarif'));
+      if (uploads && !on.has('merge_group')) ok = fail(`${file} uploads code scanning results and does not run on merge_group`);
     }
-    if (ok) console.log(`${name}, ${queued.map(({ f }) => f).join(', ')} run(s) on merge_group`);
+    if (ok) console.log(`${name}, ${queued.map(({ file }) => file).join(', ')} run(s) on merge_group`);
   }
   const rules = branchRulesOf(name);
   if (rules === null) return ok;
@@ -1266,9 +1293,9 @@ function forgeIntegration(root: string, integration: string, gitlab: boolean, br
   const required = rules.rules.filter((r) => r?.type === 'required_status_checks')
     .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
   for (const context of required) {
-    const from = workflows.find(({ text }) => jobNames(text).includes(context));
+    const from = workflows.find(({ jobs }) => jobs.some((j) => j.checks.includes(context)));
     if (!from) console.log(`ADR-0011: required check ${context} comes from no committed job, not checked`);
-    else if (!onEvents(from.text).includes('merge_group')) ok = fail(`the required check ${context} comes from ${from.f}, which does not run on merge_group`);
+    else if (!from.on.has('merge_group')) ok = fail(`the required check ${context} comes from ${from.file}, which does not run on merge_group`);
   }
   if (ok) console.log(`${name}, the merge queue on ${rules.branch} uses ${queue.merge_method} and ALLGREEN`);
   return ok;
@@ -1378,101 +1405,10 @@ const DocsTool = z.object({ tool: one() });
 const Channels = z.object({ channels: list().min(1) });
 const DEPLOY = 'actions/deploy-pages';
 
-// The `push` trigger of a workflow's top-level `on:`: absent, unfiltered, or
-// filtered by `branches` and `tags`.
-type Push = { push: boolean; branches?: string[]; tags?: string[] };
-
-// ponytail: an indentation reader for the forms workflows are written in, not
-// YAML (no anchors, no multi-line flow mappings, no globs matched against the
-// default branch). A form it misses reads as a missing trigger, never a pass;
-// switch to the `yaml` package if that bites (ADR-0020: a person admits it).
-const indent = (l: string) => l.length - l.trimStart().length;
-const flow = (v: string) => v.startsWith('[') && v.endsWith(']') ? v.slice(1, -1).split(',').map(scalar).filter(Boolean) : null;
-
-// The lines under a top-level `key:` of a workflow, with the inline value when it has one.
-function topLevel(text: string, key: RegExp): { inline: string; block: string[] } | null {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() && !l.trimStart().startsWith('#'));
-  const o = lines.findIndex((l) => key.test(l));
-  if (o === -1) return null;
-  const block: string[] = [];
-  for (const l of lines.slice(o + 1)) {
-    if (indent(l) === 0) break;
-    block.push(l);
-  }
-  return { inline: scalar(lines[o].replace(key, '')), block };
-}
-
-const ON = /^["']?on["']?:/;
-
-// The events of a workflow's top-level `on:`: a scalar, a flow list, a block list or block keys.
-function onEvents(text: string): string[] {
-  const on = topLevel(text, ON);
-  if (!on) return [];
-  if (on.inline) return flow(on.inline) ?? [on.inline];
-  if (!on.block.length) return [];
-  const level = indent(on.block[0]);
-  return on.block.filter((l) => indent(l) === level).map((l) => {
-    const t = l.trim();
-    return scalar(t.startsWith('-') ? t.replace(/^-\s*/, '') : t.replace(/:.*$/, ''));
-  });
-}
-
-// The job ids under a workflow's top-level `jobs:`, and each job's literal `name:`.
-function jobNames(text: string): string[] {
-  const jobs = topLevel(text, /^["']?jobs["']?:/);
-  if (!jobs?.block.length) return [];
-  const level = indent(jobs.block[0]);
-  const names: string[] = [];
-  let inner = -1;
-  for (const l of jobs.block) {
-    if (indent(l) === level) {
-      names.push(scalar(l.trim().replace(/:.*$/, '')));
-      inner = -1;
-      continue;
-    }
-    if (inner === -1) inner = indent(l);
-    const n = indent(l) === inner && l.trim().match(/^name:\s*(.+)$/);
-    if (n) names.push(scalar(n[1]));
-  }
-  return names;
-}
-
-function pushTrigger(text: string): Push {
-  const on = topLevel(text, ON);
-  if (!on) return { push: false };
-  if (on.inline) return { push: on.inline === 'push' || (flow(on.inline) ?? []).includes('push') };
-  const block = on.block;
-  if (!block.length) return { push: false };
-  const level = indent(block[0]);
-  if (block.some((l) => indent(l) === level && /^-\s*push$/.test(scalar(l.trim())))) return { push: true };
-  const p = block.findIndex((l) => indent(l) === level && /^["']?push["']?:/.test(l.trim()));
-  if (p === -1) return { push: false };
-  const children: string[] = [];
-  for (const l of block.slice(p + 1)) {
-    if (indent(l) <= level) break;
-    children.push(l);
-  }
-  const push: Push = { push: true };
-  const inner = children.length ? indent(children[0]) : 0;
-  children.forEach((l, i) => {
-    const kv = indent(l) === inner && l.trim().match(/^(branches|tags):\s*(.*)$/);
-    if (!kv) return;
-    const v = scalar(kv[2]);
-    const items = v ? flow(v) ?? [v] : [];
-    if (!v) {
-      for (const next of children.slice(i + 1)) {
-        if (indent(next) <= inner && !next.trim().startsWith('-')) break;
-        const item = next.trim().match(/^-\s*(.*)$/);
-        if (item) items.push(scalar(item[1]));
-      }
-    }
-    push[kv[1] as 'branches' | 'tags'] = items;
-  });
-  return push;
-}
-
-const covers = (t: Push, channel: string, branch: string) => {
-  if (!t.push) return false;
+// Whether a push trigger runs on `channel`: unfiltered, or filtered by a name that matches.
+// ponytail: globs are not matched against the default branch; one reads as a missing trigger.
+const covers = (t: Trigger | undefined, channel: string, branch: string) => {
+  if (!t) return false;
   if (!t.branches && !t.tags) return true;
   return channel === 'release' ? !!t.tags?.length : !!t.branches?.includes(branch);
 };
@@ -1874,29 +1810,28 @@ function channels(root: string, file: string): boolean {
   const twice = listed.find((c, i) => listed.indexOf(c) !== i);
   if (twice) return fail(`holds ${twice} twice`);
   const name = `ADR-0008: docs.channels is ${listed.join(', ')}`;
-  const deploys = matching(tracked(root), WORKFLOWS).filter((f) => holds(root, f, [DEPLOY]));
+  const deploys = allWorkflows(root).filter(({ jobs }) => jobs.some((j) => j.steps.some((s) => s.uses === DEPLOY)));
   if (!deploys.length) {
     console.log(`${name}, but no workflow holds ${DEPLOY}, so the triggers are not checked`);
     return true;
   }
   const branch = defaultBranch(root);
   const need = (c: string) => (c === 'release' ? 'a push of tags' : `a push to ${branch}`);
-  const read = deploys.map((f) => ({ f, t: pushTrigger(readFileSync(join(root, f), 'utf8')) }));
-  const hit = read.find(({ t }) => listed.every((c) => covers(t, c, branch)));
+  const hit = deploys.find(({ on }) => listed.every((c) => covers(on.get('push'), c, branch)));
   if (hit) {
-    console.log(`${name}, ${hit.f} runs on ${listed.map(need).join(' and ')}`);
+    console.log(`${name}, ${hit.file} runs on ${listed.map(need).join(' and ')}`);
     return true;
   }
-  const missing = listed.filter((c) => !covers(read[0].t, c, branch)).map(need).join(' or ');
-  return fail(`is ${listed.join(', ')}, but ${read.map(({ f }) => f).join(', ')} is not triggered by ${missing}`);
+  const missing = listed.filter((c) => !covers(deploys[0].on.get('push'), c, branch)).map(need).join(' or ');
+  return fail(`is ${listed.join(', ')}, but ${deploys.map(({ file: f }) => f).join(', ')} is not triggered by ${missing}`);
 }
 
 // --- ADR-0019 rule 2: with Grype, a workflow scans on pull requests and on a
 // schedule, and what it scans holds the development dependencies, which Syft
-// leaves out of a lockfile by default. Text-based, as the other workflow reads.
-const GRYPE_RUN = /anchore\/scan-action@|^\s*(?:-\s+)?(?:run:\s*)?(?:[\w./-]*\/)?grype(?:\s|$)/m;
-// In an `env:` map (`KEY: 'true'`) or before a command (`KEY=true syft …`).
-const DEV_ENV = /SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES(?:["']?\s*:\s*["']?true["']?\s*$|=["']?true\b)/m;
+// leaves out of a lockfile by default.
+// In an `env:` map, or before a command (`KEY=true syft …`).
+const DEV_ENV = 'SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES';
+const scansDev = (s: Step) => s.env[DEV_ENV] === 'true' || new RegExp(`\\b${DEV_ENV}=["']?true\\b`).test(s.run);
 const SYFT_CONFIGS = ['.syft.yaml', '.syft.yml', '.syft/config.yaml', '.syft/config.yml'];
 // `include-dev-dependencies: true` nested under `javascript:`, in a Syft configuration.
 const devInConfig = (text: string) => /^javascript:\s*$[\s\S]*?^\s+include-dev-dependencies:\s*true\s*$/m.test(text);
@@ -1914,23 +1849,21 @@ function vulnerabilities(root: string, file: string): number {
     return 0;
   }
   const files = tracked(root);
-  const scans = matching(files, WORKFLOWS)
-    .map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }))
-    .filter(({ text }) => GRYPE_RUN.test(text));
+  const scans = allWorkflows(root).filter(({ jobs }) => jobs.some((j) => j.scans.includes('grype')));
   if (!scans.length) {
     console.error(`${name}, but no workflow runs Grype: use anchore/scan-action, or run \`grype\``);
     return 1;
   }
   const faults: string[] = [];
   for (const event of ['pull_request', 'schedule']) {
-    const hit = scans.find(({ text }) => onEvents(text).includes(event));
-    if (hit) console.log(`${name}, ${hit.f} runs Grype on ${event}`);
-    else faults.push(`no workflow that runs Grype is triggered by ${event} (rule 2): ${scans.map(({ f }) => f).join(', ')}`);
+    const hit = scans.find(({ on }) => on.has(event));
+    if (hit) console.log(`${name}, ${hit.file} runs Grype on ${event}`);
+    else faults.push(`no workflow that runs Grype is triggered by ${event} (rule 2): ${scans.map(({ file: f }) => f).join(', ')}`);
   }
   const config = matching(files, SYFT_CONFIGS).find((f) => devInConfig(readFileSync(join(root, f), 'utf8')));
   if (config) console.log(`${name}, ${config} includes the development dependencies`);
   else {
-    const blind = scans.filter(({ text }) => !DEV_ENV.test(text)).map(({ f }) => f);
+    const blind = scans.filter(({ jobs }) => !jobs.some((j) => j.steps.some(scansDev))).map(({ file: f }) => f);
     if (blind.length) faults.push(`${blind.join(', ')} scans no development dependencies: Syft leaves them out of a lockfile by default; set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true' on the step that writes the SBOM (rule 2)`);
     else console.log(`${name}, every workflow that runs Grype sets SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES`);
   }
@@ -1939,7 +1872,7 @@ function vulnerabilities(root: string, file: string): number {
 }
 
 // ADR-0030 pipeline optimization: the four rules, read from the committed
-// workflows with the indentation reader above, or from .gitlab-ci.yml.
+// workflows, or from .gitlab-ci.yml.
 const Pipeline = z.object({
   timeout: z.string().regex(/^(?:[1-9]\d*|none)$/, 'a positive whole number or none'),
   cache: z.enum(['untrusted-only', 'none']),
@@ -1947,7 +1880,7 @@ const Pipeline = z.object({
 // An exit code ontrack reads as "not checked", neither a pass nor a failure.
 const UNCHECKED = 78;
 // A job that may write what a later run, or a release, trusts.
-const TRUSTING = /^\s*(?:id-token|contents|packages|attestations|deployments)\s*:\s*write\b|^\s*permissions:\s*write-all\b/m;
+const TRUSTING = ['id-token', 'contents', 'packages', 'attestations', 'deployments', 'write-all'];
 // Actions that cache unless told not to, and the input that turns it off.
 const CACHE_BY_DEFAULT: Record<string, string> = {
   'actions/setup-node': 'package-manager-cache',
@@ -1955,117 +1888,27 @@ const CACHE_BY_DEFAULT: Record<string, string> = {
   'jdx/mise-action': 'cache',
   'astral-sh/setup-uv': 'enable-cache',
 };
-// The scans ADR-0019 and ADR-0024 forbid narrowing, and ADR-0011's audit.
-const NARROWING_FORBIDDEN = /^\s*-?\s*uses:\s*["']?(?:github\/codeql-action\/(?:analyze|upload-sarif)|anchore\/scan-action|zizmorcore\/zizmor-action)@|^\s*(?:-\s+)?(?:run:\s*)?(?:grype|zizmor)(?:\s|$)/m;
-
-type Job = { id: string; level: number; lines: string[] };
-
-// Each job under a workflow's top-level `jobs:`, with the lines below its id.
-function jobsOf(text: string): Job[] {
-  const jobs = topLevel(text, /^["']?jobs["']?:/);
-  if (!jobs?.block.length) return [];
-  const top = indent(jobs.block[0]);
-  const out: Job[] = [];
-  for (const l of jobs.block) {
-    if (indent(l) === top) out.push({ id: scalar(l.trim().replace(/:.*$/, '')), level: -1, lines: [] });
-    else if (out.length) {
-      const job = out[out.length - 1];
-      if (job.level === -1) job.level = indent(l);
-      job.lines.push(l);
-    }
-  }
-  return out;
-}
-
-// A key at the job's own level: its inline value, and the lines below it.
-function jobKey(job: Job, key: string): { inline: string; block: string[] } | null {
-  const i = job.lines.findIndex((l) => indent(l) === job.level && l.trim().startsWith(`${key}:`));
-  if (i === -1) return null;
-  const block: string[] = [];
-  for (const l of job.lines.slice(i + 1)) {
-    if (indent(l) <= job.level) break;
-    block.push(l);
-  }
-  return { inline: scalar(job.lines[i].trim().slice(key.length + 1)), block };
-}
-
 // The steps of a job that cache: actions/cache, a `cache:` input, or an action that caches by default.
 function caches(job: Job): string[] {
-  const steps = jobKey(job, 'steps');
-  if (!steps?.block.length) return [];
-  const level = indent(steps.block[0]);
-  const items: string[][] = [];
-  for (const l of steps.block) {
-    if (indent(l) === level && l.trim().startsWith('-')) items.push([l.trim().replace(/^-\s*/, '')]);
-    else if (items.length) items[items.length - 1].push(l.trim());
-  }
-  const input = (step: string[], key: string) => {
-    const kv = step.find((l) => l.startsWith(`${key}:`));
-    return kv === undefined ? undefined : scalar(kv.slice(key.length + 1));
-  };
-  const off = (v: string | undefined) => v !== undefined && /^(?:false|''|"")?$/.test(v);
-  return items.flatMap((step) => {
-    const uses = input(step, 'uses')?.replace(/@.*$/, '') ?? '';
-    const label = uses || 'a run step';
+  const off = (v: string | undefined) => v !== undefined && /^(?:false)?$/.test(v);
+  return job.steps.flatMap(({ uses, with: input }) => {
     if (uses === 'actions/cache' || uses.startsWith('actions/cache/')) return [uses];
     const def = CACHE_BY_DEFAULT[uses];
-    if (def && !off(input(step, def))) return [`${uses} (${def} is on unless set to false)`];
-    const cache = input(step, 'cache');
-    return cache !== undefined && !off(cache) && cache !== 'none' ? [`${label} with cache: ${cache}`] : [];
+    if (def && !off(input[def])) return [`${uses} (${def} is on unless set to false)`];
+    return input.cache !== undefined && !off(input.cache) && input.cache !== 'none' ? [`${uses} with cache: ${input.cache}`] : [];
   });
 }
 
 // Why a job is trusted: a write permission, a secret, or a deployment environment; null when none.
-function trusted(job: Job, workflowPermissions: string | null): string | null {
-  const own = jobKey(job, 'permissions');
-  const perms = own ? [own.inline, ...own.block].join('\n') : workflowPermissions;
-  if (perms === null) return 'it declares no permissions, so it holds the repository\'s default, which may write';
-  if (perms.trim() === 'write-all' || TRUSTING.test(perms)) return 'it holds a write permission';
-  const secret = job.lines.join('\n').match(/\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)([\w-]+)/);
-  if (secret) return `it reads secrets.${secret[1]}`;
-  if (jobKey(job, 'environment')) return 'it deploys to an environment';
+function trusted({ writes, secrets, environment }: Job): string | null {
+  if (writes === null) return 'it declares no permissions, so it holds the repository\'s default, which may write';
+  if (writes.some((scope) => TRUSTING.includes(scope))) return 'it holds a write permission';
+  if (secrets.length) return `it reads secrets.${secrets[0]}`;
+  if (environment) return 'it deploys to an environment';
   return null;
 }
 
 // --- ADR-0030 on GitLab CI: the same four rules, read from .gitlab-ci.yml.
-// ponytail: the root file only, `extends:` followed within it; an `include:` is not read.
-const GITLAB_KEYWORDS = new Set(['default', 'workflow', 'stages', 'variables', 'include', 'image', 'services', 'cache', 'before_script', 'after_script', 'spec']);
-
-// The top-level blocks of .gitlab-ci.yml, by key: jobs, hidden templates and keywords.
-function gitlabBlocks(text: string): Map<string, Job> {
-  const blocks = new Map<string, Job>();
-  let current: Job | null = null;
-  for (const l of text.split(/\r?\n/)) {
-    if (!l.trim() || l.trimStart().startsWith('#')) continue;
-    if (indent(l) === 0) {
-      const key = l.match(/^["']?([^"':]+)["']?:/)?.[1];
-      current = key ? { id: key, level: -1, lines: [] } : null;
-      if (current) blocks.set(current.id, current);
-      continue;
-    }
-    if (!current) continue;
-    if (current.level === -1) current.level = indent(l);
-    current.lines.push(l);
-  }
-  return blocks;
-}
-
-// A job's own key, else the first template it extends that sets it, else `default:`'s.
-function gitlabKey(blocks: Map<string, Job>, job: Job, key: string, seen = new Set<string>()): { inline: string; block: string[] } | null {
-  const own = jobKey(job, key);
-  if (own) return own;
-  seen.add(job.id);
-  const ext = jobKey(job, 'extends');
-  const parents = ext ? (flow(ext.inline) ?? (ext.inline ? [ext.inline] : ext.block.map((l) => scalar(l.trim().replace(/^-\s*/, ''))))) : [];
-  for (const p of parents.reverse()) {
-    const parent = blocks.get(p);
-    if (parent && !seen.has(p)) {
-      const hit = gitlabKey(blocks, parent, key, seen);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
 
 // A GitLab duration ("1h 30m", "45 minutes", "3600") in minutes; null when it does not parse.
 function minutes(v: string): number | null {
@@ -2081,65 +1924,52 @@ function minutes(v: string): number | null {
   return total && !rest.replace(/\band\b|[\s,]/g, '') ? total : null;
 }
 
-const GL_SCAN = /\b(?:grype|trivy|semgrep|codeql|zizmor|gitleaks|betterleaks)\b/;
-
 function gitlabPipeline(root: string, timeout: string, cache: string): string[] {
   const faults: string[] = [];
   if (!tracked(root).includes('.gitlab-ci.yml')) {
     console.log('ADR-0030: no .gitlab-ci.yml is committed, nothing to check');
     return faults;
   }
-  const text = readFileSync(join(root, '.gitlab-ci.yml'), 'utf8');
-  const blocks = gitlabBlocks(text);
-  const lines = (b: { inline: string; block: string[] } | null) => (b ? [b.inline, ...b.block].join('\n') : '');
-  const workflow = blocks.get('workflow');
-  const def = blocks.get('default');
+  const { changes, keepsDefaultBranch, jobs } = readGitlabPipeline('.gitlab-ci.yml', readFileSync(join(root, '.gitlab-ci.yml'), 'utf8'));
   // Rule 1: `changes:` never decides whether the pipeline runs.
-  if (workflow && /^\s*(?:-\s*)?changes:/m.test(workflow.lines.join('\n'))) {
+  if (changes) {
     faults.push('.gitlab-ci.yml has changes: under workflow: rules, so a merge request outside the paths gets no pipeline, and "Pipelines must succeed" blocks it; narrow the jobs instead (rule 1)');
   }
   // Rule 4: superseded merge request pipelines are cancelled, never the default branch's.
-  const wf = workflow?.lines.join('\n') ?? '';
-  if (!/CI_DEFAULT_BRANCH[\s\S]*?on_new_commit:\s*none/.test(wf)) {
+  if (!keepsDefaultBranch) {
     faults.push('.gitlab-ci.yml does not keep the default branch from being cancelled: add a workflow: rules entry for $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH with auto_cancel: on_new_commit: none (rule 4)');
   }
-  const jobs = [...blocks.values()].filter((b) => !GITLAB_KEYWORDS.has(b.id) && !b.id.startsWith('.'));
-  if (!jobs.some((j) => scalar(gitlabKey(blocks, j, 'interruptible')?.inline ?? (def ? jobKey(def, 'interruptible')?.inline ?? '' : '')) === 'true')) {
+  if (!jobs.some((j) => j.interruptible)) {
     faults.push('no job in .gitlab-ci.yml is interruptible, so a new push leaves the superseded pipeline running: set interruptible: true under default: (rule 4)');
   }
-  const globalCache = blocks.get('cache') ?? (def ? jobKey(def, 'cache') : null);
   for (const job of jobs) {
     const at = `.gitlab-ci.yml job ${job.id}`;
-    const pick = (key: string) => gitlabKey(blocks, job, key) ?? (def ? jobKey(def, key) : null);
-    const script = ['script', 'before_script', 'after_script'].map((k) => lines(gitlabKey(blocks, job, k))).join('\n');
     // Rule 1: a scan is never narrowed.
-    if (GL_SCAN.test(script) && /^\s*(?:-\s*)?changes:/m.test(lines(gitlabKey(blocks, job, 'rules')) + lines(gitlabKey(blocks, job, 'only')))) {
+    if (job.scans.length && job.changes) {
       faults.push(`${at} runs a scan and has changes: in its rules; scans are never narrowed (rule 1)`);
     }
     // Rule 3: a timeout on every job, within pipeline.timeout.
-    const t = pick('timeout')?.inline;
+    const t = job.timeout;
     if (!t) faults.push(`${at} has no timeout, and none under default:, so it runs until the project's timeout (rule 3)`);
     else {
-      const m = minutes(scalar(t));
+      const m = minutes(t);
       if (m === null) console.log(`ADR-0030: ${at} sets timeout: ${t}, not read`);
-      else if (timeout !== 'none' && m > Number(timeout)) faults.push(`${at} has timeout: ${scalar(t)}, over pipeline.timeout ${timeout} minutes (rule 3)`);
+      else if (timeout !== 'none' && m > Number(timeout)) faults.push(`${at} has timeout: ${t}, over pipeline.timeout ${timeout} minutes (rule 3)`);
     }
     // Rule 4: a job that deploys or releases is never interrupted.
-    const deploys = pick('environment') || gitlabKey(blocks, job, 'release');
-    if (deploys && scalar(pick('interruptible')?.inline ?? '') === 'true') {
+    const deploys = job.environment || job.release;
+    if (deploys && job.interruptible) {
       faults.push(`${at} deploys or releases and is interruptible; set interruptible: false on it (rule 4)`);
     }
     // Rule 2: a cache only where nothing is trusted.
-    const own = gitlabKey(blocks, job, 'cache');
-    const cached = own ? !/^\s*\[\s*\]\s*$/.test(own.inline) : !!globalCache;
-    if (!cached) continue;
+    if (!job.cached) continue;
     if (cache === 'none') {
       faults.push(`${at} uses a cache, and pipeline.cache is none (rule 2)`);
       continue;
     }
     const why = deploys ? 'it deploys or releases'
-      : gitlabKey(blocks, job, 'id_tokens') ? 'it holds an ID token'
-        : gitlabKey(blocks, job, 'secrets') ? 'it reads secrets'
+      : job.idTokens ? 'it holds an ID token'
+        : job.secrets ? 'it reads secrets'
           : null;
     if (why) faults.push(`${at} uses a cache, but ${why}; set cache: [] on it (rule 2)`);
   }
@@ -2156,40 +1986,35 @@ function pipeline(root: string, file: string): number {
     if (!faults.length) console.log('ADR-0030: .gitlab-ci.yml follows the rules');
     return faults.length ? 1 : 0;
   }
-  const workflows = matching(tracked(root), WORKFLOWS).map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }));
-  if (!workflows.length) {
+  const { workflows, unreadable } = workflowsOf(root);
+  if (!workflows.length && !unreadable.length) {
     console.log('ADR-0030: no workflow is committed, nothing to check');
     return 0;
   }
-  const faults: string[] = [];
-  const narrowed: { f: string; text: string }[] = [];
-  for (const { f, text } of workflows) {
-    const events = onEvents(text);
-    const permissions = topLevel(text, /^permissions:/);
-    const wfPerms = permissions ? [permissions.inline, ...permissions.block].join('\n') : null;
+  const faults = [...unreadable];
+  const narrowed: Workflow[] = [];
+  for (const workflow of workflows) {
+    const { file: f, on, concurrency: c, jobs } = workflow;
     // Rule 1: a paths filter on the workflow, never on merge_group or a scan.
-    if (topLevel(text, ON)?.block.some((l) => /^(?:paths|paths-ignore):/.test(l.trim()))) {
-      if (events.includes('merge_group')) faults.push(`${f} runs on merge_group and has a paths filter, so the queue can wait for a check that never starts; narrow its jobs with if: instead (rule 1)`);
-      else if (NARROWING_FORBIDDEN.test(text)) faults.push(`${f} runs a scan ADR-0019, ADR-0024 or ADR-0011 rules and has a paths filter; scans are never narrowed (rule 1)`);
-      else narrowed.push({ f, text });
+    if ([...on.values()].some((t) => t.paths)) {
+      if (on.has('merge_group')) faults.push(`${f} runs on merge_group and has a paths filter, so the queue can wait for a check that never starts; narrow its jobs with if: instead (rule 1)`);
+      else if (jobs.some((j) => j.scans.length)) faults.push(`${f} runs a scan ADR-0019, ADR-0024 or ADR-0011 rules and has a paths filter; scans are never narrowed (rule 1)`);
+      else narrowed.push(workflow);
     }
     // Rule 4: a pull request cancels its superseded runs, and only its own.
-    if (events.includes('pull_request')) {
-      const c = topLevel(text, /^concurrency:/);
-      const group = c?.block.find((l) => l.trim().startsWith('group:'))?.trim().slice(6).trim() ?? c?.inline ?? '';
-      const cancel = scalar(c?.block.find((l) => l.trim().startsWith('cancel-in-progress:'))?.trim().slice(19) ?? '');
+    if (on.has('pull_request')) {
       if (!c) faults.push(`${f} runs on pull_request with no concurrency group; add one keyed on the pull request, with cancel-in-progress (rule 4)`);
-      else if (!/github\.(?:ref|head_ref)\b|pull_request\.number/.test(group)) faults.push(`${f}'s concurrency group is not keyed on the pull request: use github.event.pull_request.number or github.ref (rule 4)`);
-      else if (cancel === 'true' && (events.includes('push') || events.includes('release'))) faults.push(`${f} cancels in progress on push or release too; use cancel-in-progress: \${{ github.event_name == 'pull_request' }} (rule 4)`);
-      else if (cancel !== 'true' && !/^\$\{\{.*pull_request.*\}\}$/.test(cancel)) faults.push(`${f}'s concurrency does not cancel a superseded pull request run: set cancel-in-progress (rule 4)`);
+      else if (!/github\.(?:ref|head_ref)\b|pull_request\.number/.test(c.group)) faults.push(`${f}'s concurrency group is not keyed on the pull request: use github.event.pull_request.number or github.ref (rule 4)`);
+      else if (c.cancel === 'true' && (on.has('push') || on.has('release'))) faults.push(`${f} cancels in progress on push or release too; use cancel-in-progress: \${{ github.event_name == 'pull_request' }} (rule 4)`);
+      else if (c.cancel !== 'true' && !/^\$\{\{.*pull_request.*\}\}$/.test(c.cancel)) faults.push(`${f}'s concurrency does not cancel a superseded pull request run: set cancel-in-progress (rule 4)`);
     }
-    for (const job of jobsOf(text)) {
+    for (const job of jobs) {
       const at = `${f} job ${job.id}`;
       // A job that calls a reusable workflow takes no timeout-minutes: the called jobs carry it.
-      if (jobKey(job, 'uses')) continue;
+      if (job.reusable) continue;
       // Rule 3: every job has timeout-minutes, within pipeline.timeout.
-      const t = jobKey(job, 'timeout-minutes')?.inline;
-      if (t === undefined || t === '') faults.push(`${at} has no timeout-minutes, so a hung run holds a runner for six hours (rule 3)`);
+      const t = job.timeout;
+      if (t === null) faults.push(`${at} has no timeout-minutes, so a hung run holds a runner for six hours (rule 3)`);
       else if (!/^\d+$/.test(t)) console.log(`ADR-0030: ${at} sets timeout-minutes from an expression, not read`);
       else if (timeout !== 'none' && Number(t) > Number(timeout)) faults.push(`${at} has timeout-minutes: ${t}, over pipeline.timeout ${timeout} (rule 3)`);
       // Rule 2: a cache only where nothing is trusted.
@@ -2197,7 +2022,7 @@ function pipeline(root: string, file: string): number {
       if (!cached.length) continue;
       if (cache === 'none') faults.push(`${at} caches (${cached.join(', ')}), and pipeline.cache is none (rule 2)`);
       else {
-        const why = trusted(job, wfPerms);
+        const why = trusted(job);
         if (why) faults.push(`${at} caches (${cached.join(', ')}), but ${why}; remove the cache from this job (rule 2)`);
       }
     }
@@ -2205,15 +2030,15 @@ function pipeline(root: string, file: string): number {
   // Rule 1 in GitHub Actions: no required check comes from a workflow with a paths filter.
   let unread = false;
   if (narrowed.length) {
-    const read = branchRules(root, 'ADR-0030', `ADR-0030: ${narrowed.map(({ f }) => f).join(', ')} filter(s) on paths`);
+    const read = branchRules(root, 'ADR-0030', `ADR-0030: ${narrowed.map(({ file }) => file).join(', ')} filter(s) on paths`);
     if (read === null) {
-      console.log(`ADR-0030: ${narrowed.map(({ f }) => f).join(', ')} filter(s) on paths, and whether one produces a required check needs the ruleset`);
+      console.log(`ADR-0030: ${narrowed.map(({ file }) => file).join(', ')} filter(s) on paths, and whether one produces a required check needs the ruleset`);
       unread = true;
     } else {
       const required = read.rules.filter((r) => r?.type === 'required_status_checks')
         .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
-      for (const { f, text } of narrowed) {
-        const hit = required.filter((c) => jobNames(text).includes(c));
+      for (const { file: f, jobs } of narrowed) {
+        const hit = required.filter((c) => jobs.some((j) => j.checks.includes(c)));
         if (hit.length) faults.push(`${f} has a paths filter and produces ${hit.join(', ')}, which the ruleset on ${read.branch} requires: a pull request outside the paths can never merge (rule 1)`);
         else console.log(`ADR-0030: ${f} filters on paths and produces no required check`);
       }
@@ -2333,30 +2158,6 @@ function renovateFaults(f: string, text: string): string[] {
   return out;
 }
 
-// The `types:` of a workflow's pull_request event; the default types when none is named.
-function pullRequestTypes(text: string): string[] {
-  const on = topLevel(text, ON);
-  const i = on?.block.findIndex((l) => /^["']?pull_request["']?:/.test(l.trim())) ?? -1;
-  if (!on || i === -1) return ['opened', 'synchronize', 'reopened'];
-  const level = indent(on.block[i]);
-  const below: string[] = [];
-  for (const l of on.block.slice(i + 1)) {
-    if (indent(l) <= level) break;
-    below.push(l);
-  }
-  const t = below.findIndex((l) => l.trim().startsWith('types:'));
-  if (t === -1) return ['opened', 'synchronize', 'reopened'];
-  const inline = scalar(below[t].trim().slice(6));
-  if (inline) return flow(inline) ?? [inline];
-  const items: string[] = [];
-  for (const l of below.slice(t + 1)) {
-    const m = l.trim().match(/^-\s*(.+)$/);
-    if (!m) break;
-    items.push(scalar(m[1]));
-  }
-  return items;
-}
-
 const OFF_PULL_REQUEST = /github\.event_name\s*(?:!=\s*["']pull_request["']|==\s*["'](?:merge_group|push)["'])/;
 
 function ciCostControl(root: string, file: string): number {
@@ -2391,20 +2192,17 @@ function ciCostControl(root: string, file: string): number {
     const prefix = typeof tool === 'string' ? TOOLS[0][3][tool] : undefined;
     const queue = toolRuling(root, 'ADR-0011', 'forge', 'integration').value === 'queue';
     if (!prefix && !queue) unread.push('no accepted ADR-0012 names a release tool, so rule 1 is not read');
-    for (const f of matching(files, WORKFLOWS)) {
-      const text = readFileSync(join(root, f), 'utf8');
-      if (!onEvents(text).includes('pull_request')) continue;
-      const ready = pullRequestTypes(text).includes('ready_for_review');
-      for (const job of jobsOf(text)) {
-        if (jobKey(job, 'uses')) continue;
-        const runsOn = [jobKey(job, 'runs-on')?.inline ?? '', ...(jobKey(job, 'runs-on')?.block ?? [])].join(' ');
-        if (/ubuntu-slim|self-hosted/.test(runsOn)) continue;
+    const { workflows, unreadable } = workflowsOf(root);
+    faults.push(...unreadable);
+    for (const { file: f, on, jobs } of workflows) {
+      const pr = on.get('pull_request');
+      if (!pr) continue;
+      const ready = pr.types?.includes('ready_for_review') ?? false;
+      for (const job of jobs) {
+        if (job.reusable || /ubuntu-slim|self-hosted/.test(job.runsOn.join(' '))) continue;
         const at = `${f} job ${job.id}`;
-        const cond = (() => {
-          const c = jobKey(job, 'if');
-          return c ? [c.inline, ...c.block].join(' ') : '';
-        })();
-        if (NARROWING_FORBIDDEN.test(job.lines.join('\n'))) {
+        const cond = job.if;
+        if (job.scans.length) {
           if (/pull_request\.draft|head_ref/.test(cond)) faults.push(`${at} is a scan and skips on drafts or the release branch; scans never skip`);
           continue;
         }
@@ -2759,7 +2557,7 @@ async function main(argv: string[], root = process.cwd()): Promise<number> {
     DECIDED = await decided(root);
     return check(root, file, opts);
   } catch (e) {
-    if (e instanceof HistoryError) console.error(`${argv[0]}: ${e.message}`);
+    if (e instanceof HistoryError || e instanceof PipelineError) console.error(`${argv[0]}: ${e.message}`);
     else if (e instanceof CheckError) console.error(e.message);
     else throw e;
     return 1;

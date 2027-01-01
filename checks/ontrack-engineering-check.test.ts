@@ -94,7 +94,7 @@ test('installed, only the namespace of its alias is read', () => {
   const tsc = spawnSync(join(modules, '.bin', 'tsc'), ['--outDir', join(pkg, 'dist')], { cwd: join(here, '..'), encoding: 'utf8' });
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
-  symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
+  for (const dependency of ['yaml', 'zod']) symlinkSync(join(modules, dependency), join(dir, 'node_modules', dependency));
   const run = () => spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0006'], { cwd: dir, encoding: 'utf8' });
   const adr = '---\nadr: ADR-0006\nstatus: accepted\ntraits:\n  commits:\n    tool: none\n---\n';
   mkdirSync(join(dir, 'docs/adr/other'), { recursive: true });
@@ -2300,7 +2300,7 @@ test('installed, another ADR is named <namespace>/<number>', () => {
   const tsc = spawnSync(join(modules, '.bin', 'tsc'), ['--outDir', join(pkg, 'dist')], { cwd: join(here, '..'), encoding: 'utf8' });
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
-  symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
+  for (const dependency of ['yaml', 'zod']) symlinkSync(join(modules, dependency), join(dir, 'node_modules', dependency));
   // No ontrack is installed here: the rulings come from ONTRACK_TRAITS, as `ontrack check` passes them.
   const env = { ...process.env, ...NO_CI_BRANCH, ONTRACK_TRAITS: '{"branching":{"prefixes":["feat"]}}' };
   const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env });
@@ -2988,6 +2988,13 @@ test('ADR-0019: grype on the command line, with the variable before syft', () =>
   assert.equal(r.status, 0, r.stderr);
 });
 
+test('ADR-0019: Grype in a comment scans nothing', () => {
+  const flow = "on: [pull_request, schedule]\nenv: { SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true' }\njobs:\n  scan:\n    steps:\n      # anchore/scan-action@v1 was here\n      - run: echo grype\n";
+  const r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/scan.yml': flow } }), 'ADR-0019');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no workflow runs Grype/);
+});
+
 test('ADR-0019: no schedule, and no workflow at all', () => {
   let r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/vulnerabilities.yml': grypeFlow('  pull_request:\n') } }), 'ADR-0019');
   assert.notEqual(r.status, 0);
@@ -3267,6 +3274,43 @@ test('ADR-0030: paths filters on merge_group, on a scan, and on a required check
   const free = ci30(wired({ adrs: pipe(), files: narrow }), [requires(false, 'other')]);
   assert.equal(free.status, 0, free.stdout + free.stderr);
   assert.match(free.stdout, /docs\.yml filters on paths and produces no required check/);
+});
+
+test('ADR-0030: a fault reads the same in flow style', () => {
+  const files = {
+    '.github/workflows/pr.yml': `on: { pull_request: {} }\njobs:\n${job30('a')}`,
+    '.github/workflows/rel.yml': flow30('  push:', stepJob('pub', '      - uses: actions/setup-python@abc\n        with: { cache: pip }\n', '    permissions: { contents: write }\n')),
+    '.github/workflows/scan.yml': `on: { push: { paths: [src/**] } }\njobs:\n  s:\n    timeout-minutes: 5\n    steps:\n      - run: npm ci && ./bin/grype .\n`,
+  };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /pr\.yml runs on pull_request with no concurrency group/);
+  assert.match(r.stderr, /job pub caches \(actions\/setup-python with cache: pip\), but it holds a write permission/);
+  assert.match(r.stderr, /scan\.yml runs a scan .* scans are never narrowed/);
+});
+
+test('a workflow that cannot be read fails the check, and hides no other fault', () => {
+  const files = { '.github/workflows/a.yml': 'on: [push\n', '.github/workflows/b.yml': 'jobs: [x]\n', '.github/workflows/c.yml': prFlow(READY, heavy('test')), '.github/dependabot.yml': 'updates:\n  - package-ecosystem: npm\n' };
+  const both = /a\.yml cannot be read: [\s\S]*b\.yml cannot be read: jobs has a form the forge does not accept/;
+  const pipeline = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(pipeline.status, 1);
+  assert.match(pipeline.stderr, both);
+  assert.match(pipeline.stderr, /c\.yml job test has no timeout-minutes/);
+  const cost = run(wired({ adrs: { ...budget(), ...releaseTool }, files }), 'ADR-0032');
+  assert.equal(cost.status, 1);
+  assert.match(cost.stderr, both);
+  assert.match(cost.stderr, /the npm entry rebases its pull requests/);
+  assert.match(cost.stderr, /c\.yml job test runs on drafts/);
+  const forge = ci11(integrate('up-to-date', files), [requires(false, 'test')]);
+  assert.equal(forge.status, 1);
+  assert.match(forge.stderr, both);
+  assert.match(forge.stderr, /the required status checks on main are not strict/);
+  for (const [integration, gate] of [['none', 'blocking'], ['none', 'none'], ['queue', 'blocking']]) {
+    const r = local11(integrate(integration, { '.github/workflows/a.yml': 'on: [push\n' }, gate));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /a\.yml cannot be read/);
+    assert.doesNotMatch(r.stderr, /no committed workflow/);
+  }
 });
 
 // On GitLab: .gitlab-ci.yml, with ADR-0011 forge.vendor: gitlab.

@@ -789,9 +789,9 @@ exit `0`. The check SHALL NOT copy the schema into the repository.
 - **THEN** the location step does not fail and the check goes on to the format
 
 ### Requirement: Runtime dependencies
-ontrack-engineering's package SHALL declare exactly one runtime dependency, at
-an exact version: the library its own ADR-0005 rules as
-`validation.boundary`. It SHALL declare as `optionalDependencies`, each at the
+ontrack-engineering's package SHALL declare exactly two runtime dependencies,
+each at an exact version: the library its own ADR-0005 rules as
+`validation.boundary`, and `yaml`, which reads the pipeline files. It SHALL declare as `optionalDependencies`, each at the
 same exact version, the six platform packages of mdschema's binary
 (`@jackchuka/mdschema-darwin-arm64`, `-darwin-x64`, `-linux-arm64`,
 `-linux-x64`, `-windows-arm64`, `-windows-x64`), which the ADR-0001 check
@@ -805,7 +805,7 @@ openspec, as the other requirements say).
 
 #### Scenario: Dependencies of the package
 - **WHEN** ontrack-engineering's `package.json` is read after this change
-- **THEN** `dependencies` holds exactly `zod`, without a range, and `optionalDependencies` holds exactly the six mdschema platform packages, at one version without a range
+- **THEN** `dependencies` holds exactly `yaml` and `zod`, without a range, and `optionalDependencies` holds exactly the six mdschema platform packages, at one version without a range
 
 #### Scenario: Installs without install scripts
 - **WHEN** ontrack-engineering is installed with `npm install --ignore-scripts`
