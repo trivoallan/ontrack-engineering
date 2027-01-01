@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { HistoryError, baseOf, branchTouches, commitsAfter, currentBranch, defaultBranch, rangeTouches, versionRange } from './branch-history.ts';
 import { codeSpanRule, referenceRule } from './reading-load.ts';
 import { frontSummary, parseGlossary, readingRule, renderFiles, sentenceRule, styleName, words } from './glossary.ts';
 
@@ -190,15 +191,15 @@ function resolveFrom(root: string, id: string): string {
 const CommitsTool = z.object({ tool: z.enum(['commitlint', 'hook', 'none']) });
 const CommitsScopes = z.object({ scopes: list() });
 
-// The base of the commits a check reads, `<base>..HEAD`; null reads every commit. A repository with no
-// `origin` yet (a new project, no remote, no remote-tracking ref) has no default base: every commit is new.
-function baseOf(root: string, name: string, from: string): string | null {
-  if (gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${from}^{commit}`)) return from;
-  if (from === 'origin/HEAD' && !gitOut(root, 'remote', 'get-url', 'origin') && !gitOut(root, 'for-each-ref', '--count=1', 'refs/remotes/origin/')) {
-    console.log(`${name.split(':')[0]}: no origin remote yet, so every commit is read`);
-    return null;
+// The base of the commits a check reads (baseOf), said in the words of its ruling, `name`.
+function rulingBase(root: string, name: string, from: string): string | null {
+  try {
+    const found = baseOf(root, from);
+    if (found === null) console.log(`${name.split(':')[0]}: no origin remote yet, so every commit is read`);
+    return found;
+  } catch (e) {
+    throw e instanceof HistoryError ? new CheckError(`${name}, but ${e.message}`) : e;
   }
-  throw new CheckError(`${name}, but ${from} is not a commit here, so no commit was scanned; fetch it (git remote set-head origin --auto sets origin/HEAD), or pass the base with --from <ref>`);
 }
 
 function commits(root: string, file: string, { from }: Options): number {
@@ -208,7 +209,7 @@ function commits(root: string, file: string, { from }: Options): number {
     return 0;
   }
   const { scopes } = traitsOf(CommitsScopes, 'ADR-0006', 'commits', file);
-  const base = baseOf(root, `ADR-0006: commits.tool is ${tool}`, from);
+  const since = rulingBase(root, `ADR-0006: commits.tool is ${tool}`, from);
 
   const conventional = resolveFrom(root, '@commitlint/config-conventional');
   const cli = join(dirname(resolveFrom(root, '@commitlint/cli/package.json')), 'cli.js');
@@ -221,7 +222,7 @@ function commits(root: string, file: string, { from }: Options): number {
     const config = join(tmp, 'commitlint.config.mjs');
     writeFileSync(config, `export default ${JSON.stringify({ extends: [conventional], rules })};\n`);
     // Without --from, commitlint reads every commit up to --to.
-    const range = base === null ? [] : ['--from', base];
+    const range = since === null ? [] : ['--from', since];
     const run = spawnSync(process.execPath, [cli, '--config', config, ...range, '--to', 'HEAD'], {
       cwd: root,
       stdio: 'inherit',
@@ -508,11 +509,6 @@ function runTool(root: string, name: string, args: string[], trait: string): num
   return r.status ?? 1;
 }
 
-const gitOut = (root: string, ...args: string[]) => {
-  const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : '';
-};
-
 const Branching = z.object({ prefixes: list().min(1) });
 
 // Branches opened by the release and update tools (ADR-0012, ADR-0018): their names are
@@ -545,7 +541,13 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
 function branching(root: string, file: string, { branch }: Options): number {
   const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file);
   // Both parts run, so one run shows every problem.
-  const named = branchName(root, prefixes, branch);
+  let named = 1;
+  try {
+    named = branchName(root, prefixes, branch);
+  } catch (e) {
+    if (!(e instanceof HistoryError)) throw e;
+    console.error(`ADR-0009: ${e.message}`);
+  }
   const set = mergeSettings(root, file);
   return named || set;
 }
@@ -644,18 +646,12 @@ function gitlabMergeSettings(root: string, file: string): number {
 }
 
 function branchName(root: string, prefixes: string[], branch?: string): number {
-  // GitHub Actions (pull request) and GitLab CI check out a detached HEAD; the branch is in the
-  // environment. A tag pipeline sets none of these: nothing to check.
-  const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
-  const name = branch || GITHUB_HEAD_REF || CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || CI_COMMIT_BRANCH || gitOut(root, 'branch', '--show-current');
+  const { name, isDefault, guessed } = currentBranch(root, branch);
   if (!name) {
     console.log('ADR-0009: no branch name (detached checkout), nothing to check');
     return 0;
   }
-  const head = gitOut(root, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
-  // ponytail: main/master guess when origin/HEAD is unset; `git remote set-head origin -a` sets it.
-  const defaults = head ? [head.slice(head.indexOf('/') + 1)] : ['main', 'master'];
-  if (defaults.includes(name)) {
+  if (isDefault) {
     console.log(`ADR-0009: ${name} is the default branch, nothing to check`);
     return 0;
   }
@@ -681,6 +677,8 @@ function branchName(root: string, prefixes: string[], branch?: string): number {
     console.log(`ADR-0009: branch ${name} matches branching.prefixes`);
     return 0;
   }
+  // Without origin/HEAD, a default branch under another name than main lands here.
+  if (guessed && !name.includes('/')) hint += `; origin/HEAD is not set, so main is taken for the default branch: if it is ${name}, run git remote set-head origin --auto`;
   console.error(`ADR-0009: branch ${name} is not <prefix>/<kebab-case-description> with a prefix in branching.prefixes: ${prefixes.join(', ')}${hint}`);
   return 1;
 }
@@ -697,8 +695,8 @@ function secrets(root: string, file: string, { from }: Options): number {
   }
   const name = `ADR-0015: secrets.guard is ${guard}`;
   // gitleaks exits 0 on a range git cannot read, having scanned nothing: the base is checked first.
-  const base = baseOf(root, name, from);
-  return runTool(root, guard, ['git', `--log-opts=${base === null ? 'HEAD' : `${base}..HEAD`}`, '--redact', '--verbose', '--no-banner'], name);
+  const since = rulingBase(root, name, from);
+  return runTool(root, guard, ['git', `--log-opts=${since === null ? 'HEAD' : `${since}..HEAD`}`, '--redact', '--verbose', '--no-banner'], name);
 }
 
 // Open values; `schema` is read only when the framework is openspec.
@@ -1478,12 +1476,6 @@ const covers = (t: Push, channel: string, branch: string) => {
   if (!t.branches && !t.tags) return true;
   return channel === 'release' ? !!t.tags?.length : !!t.branches?.includes(branch);
 };
-
-// The branch origin/HEAD points to, as ADR-0006's default --from; `main` without it.
-function defaultBranch(root: string): string {
-  const r = spawnSync('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: root, encoding: 'utf8' });
-  return r.status === 0 && r.stdout.trim() ? r.stdout.trim().replace(/^origin\//, '') : 'main';
-}
 
 // ADR-0027: its rows, then rule 1, which holds whatever the keys say: no tracked state file.
 // ponytail: Terraform and OpenTofu state names only; add another tool's when a repository uses one.
@@ -2471,19 +2463,18 @@ function reviewEntries(file: string): Review[] {
 }
 
 // The `covers:` commit of a report and whether it ends with a `## Findings` section.
-function reportFaults(root: string, report: string, paths: string[], end: string): string[] {
+// `reports` holds the reports due together: committing one makes none of them stale,
+// even when the paths hold them, as `.` does.
+function reportFaults(root: string, report: string, paths: string[], end: string, reports: string[]): string[] {
   if (!existsSync(join(root, report))) return [`${report} is missing`];
   const text = readFileSync(join(root, report), 'utf8');
   const faults: string[] = [];
   if (!/^## Findings\s*$/m.test(text)) faults.push(`${report} has no ## Findings section`);
   const covers = frontKey(text, 'covers');
   if (typeof covers !== 'string' || !covers) return [...faults, `${report} names no covers: commit`];
-  const sha = gitOut(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${covers}^{commit}`);
-  if (!sha || spawnSync('git', ['merge-base', '--is-ancestor', sha, end], { cwd: root }).status !== 0) {
-    return [...faults, `${report} covers ${covers}, which is not a commit of this branch`];
-  }
-  const later = gitOut(root, 'rev-list', `${sha}..${end}`, '--', ...paths).split('\n').filter(Boolean);
-  if (later.length) faults.push(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later commit(s) touch its paths: review again`);
+  const later = commitsAfter(root, covers, end, [...paths, ...reports.map((r) => `:(exclude,literal)${r}`)]);
+  if ('refused' in later) return [...faults, `${report} covers ${covers}, ${later.refused}`];
+  if (later.commits.length) faults.push(`${report} covers ${covers.slice(0, 12)}, but ${later.commits.length} later commit(s) touch its paths: review again`);
   return faults;
 }
 
@@ -2503,13 +2494,7 @@ function manifestVersion(root: string): string | null {
 // ADR-0012: the wiring rows, then, with `delivery.release_notes: highlights`, the version's
 // highlights.md: committed, with a `covers:` commit no later changelog commit outdates.
 // A changelog commit is one release-please lists: feat, fix, perf, revert, or a breaking change.
-const CHANGELOG = /^(?:feat|fix|perf|revert)(?:\([^)]*\))?!?:|^\w+(?:\([^)]*\))?!:/;
-
-// `git log` in a range: null when git fails, so a failed read never passes as an empty range.
-function logOf(root: string, ...args: string[]): string[] | null {
-  const r = spawnSync('git', ['log', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null;
-}
+const CHANGELOG = /^(?:feat|fix|perf|revert)(?:\([^)]*\))?:/;
 
 function delivery(root: string, file: string, opts: Options): number {
   const rows = wiring('ADR-0012', WIRING['ADR-0012'])(root, file, opts);
@@ -2519,34 +2504,19 @@ function delivery(root: string, file: string, opts: Options): number {
     console.log('ADR-0012: delivery.release_notes is highlights, but no version in package.json or pyproject.toml, so the highlights are not read');
     return rows || UNCHECKED;
   }
-  // The range ADR-0033 reads for a release report: up to the version's tag once it exists.
-  const tag = gitOut(root, 'tag', '--list', `v${version}`, `*-v${version}`).split('\n').filter(Boolean)[0];
-  const end = tag || 'HEAD';
+  const { end } = versionRange(root, version);
   const report = `docs/releases/v${version}/highlights.md`;
   const fail = (msg: string) => { console.error(`ADR-0012: ${msg}`); return 1; };
   if (!tracked(root).includes(report) || !existsSync(join(root, report))) return fail(`delivery.release_notes is highlights, but ${report} is not committed`);
   const covers = frontKey(readFileSync(join(root, report), 'utf8'), 'covers');
   if (typeof covers !== 'string' || !covers) return fail(`${report} names no covers: commit, the last one its author read`);
-  // A commit id, never a ref such as HEAD: a ref moves while the text stays.
-  if (!/^[0-9a-f]{7,64}$/i.test(covers)) return fail(`${report} covers ${covers}, which is not a commit id: write the commit's SHA`);
-  // The objects the id abbreviates, never a ref: a branch named `deadbee` would move.
-  const commits = gitOut(root, 'rev-parse', `--disambiguate=${covers}`).split('\n').filter((o) => o && gitOut(root, 'cat-file', '-t', o) === 'commit');
-  const sha = commits.length === 1 ? commits[0] : '';
-  if (!sha || spawnSync('git', ['merge-base', '--is-ancestor', sha, end], { cwd: root }).status !== 0) {
-    return fail(`${report} covers ${covers}, which is not a commit of this branch`);
-  }
-  // Subjects, then the commits with a breaking-change footer, without reading whole bodies.
-  const subjects = logOf(root, '--format=%h %s', `${sha}..${end}`);
-  const breaking = logOf(root, '--format=%h', '-E', '--grep=^BREAKING[ -]CHANGE:', `${sha}..${end}`);
-  if (subjects === null || breaking === null) return fail(`git log ${sha.slice(0, 12)}..${end} failed, so the highlights are not read`);
-  const later = subjects.filter((l) => {
-    const [h, ...rest] = l.split(' ');
-    return CHANGELOG.test(rest.join(' ')) || breaking.includes(h);
-  });
+  const after = commitsAfter(root, covers, end);
+  if ('refused' in after) return fail(`${report} covers ${covers}, ${after.refused}`);
+  const later = after.commits.filter((c) => c.breaking || CHANGELOG.test(c.subject));
   if (later.length) {
-    return fail(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later changelog commit(s) are not in it; read them, then move covers:\n${later.map((l) => `  ${l}`).join('\n')}`);
+    return fail(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later changelog commit(s) are not in it; read them, then move covers:\n${later.map((c) => `  ${c.id} ${c.subject}`).join('\n')}`);
   }
-  console.log(`ADR-0012: ${report} covers every changelog commit up to ${tag || 'HEAD'}`);
+  console.log(`ADR-0012: ${report} covers every changelog commit up to ${end}`);
   return rows;
 }
 
@@ -2585,32 +2555,24 @@ function reviews(root: string, file: string, opts: Options): number {
       }
     }
   } else unread.push(`no accepted ${ref('ADR-0017')} holds claude-code in agent.hosts, so plugins are not read`);
+  // The reports due, gathered before any is read: each leaves the others out of its freshness.
+  const reports: { report: string; paths: string[]; end: string; of: string }[] = [];
   // `pr` kinds: the branch's diff against its base.
   const pr = due.filter((e) => e.at === 'pr');
   if (pr.length) {
-    const { GITHUB_HEAD_REF, CI_MERGE_REQUEST_SOURCE_BRANCH_NAME, CI_COMMIT_BRANCH } = process.env;
-    const name = opts.branch || GITHUB_HEAD_REF || CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || CI_COMMIT_BRANCH || gitOut(root, 'branch', '--show-current');
-    const head = gitOut(root, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
-    const defaults = head ? [head.slice(head.indexOf('/') + 1)] : ['main', 'master'];
+    const { name, isDefault } = currentBranch(root, opts.branch);
     const toolBranch = TOOLS.some(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
-    if (!name || defaults.includes(name)) console.log(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
+    if (!name || isDefault) console.log(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
     else if (isDraft(opts)) console.log(`ADR-0033: ${name} is a draft, no pr report is due until it is ready (rule 7)`);
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
-      const base = baseOf(root, `ADR-0033: reviews on ${name}`, opts.from);
+      const since = rulingBase(root, `ADR-0033: reviews on ${name}`, opts.from);
       for (const { kind: k, paths } of pr) {
-        // Without a base, every commit is new (baseOf).
-        const touched = base === null
-          ? gitOut(root, 'log', '--format=%H', 'HEAD', '--', ...paths)
-          : gitOut(root, 'diff', '--name-only', `${base}...HEAD`, '--', ...paths);
-        if (!touched) {
+        if (!branchTouches(root, since, paths)) {
           console.log(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);
           continue;
         }
-        const report = `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`;
-        const found = reportFaults(root, report, paths, 'HEAD');
-        faults.push(...found);
-        if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of ${name}`);
+        reports.push({ report: `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`, paths, end: 'HEAD', of: `the ${k} review of ${name}` });
       }
     }
   }
@@ -2621,21 +2583,20 @@ function reviews(root: string, file: string, opts: Options): number {
     noVersion = !version;
     if (!version) unread.push('no version in package.json or pyproject.toml, so release reviews are not read');
     else {
-      const tag = gitOut(root, 'tag', '--list', `v${version}`, `*-v${version}`).split('\n').filter(Boolean)[0];
-      const end = tag || 'HEAD';
-      const previous = gitOut(root, 'describe', '--tags', '--abbrev=0', `${end}${tag ? '^' : ''}`);
+      const { previous, end } = versionRange(root, version);
       for (const { kind: k, paths } of release) {
-        const touched = gitOut(root, 'log', '--format=%H', previous ? `${previous}..${end}` : end, '--', ...paths);
-        if (!touched) {
+        if (!rangeTouches(root, previous, end, paths)) {
           console.log(`ADR-0033: nothing under the paths of the ${k} review changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
           continue;
         }
-        const report = `docs/releases/v${version}/${k}.md`;
-        const found = reportFaults(root, report, paths, end);
-        faults.push(...found);
-        if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of v${version}`);
+        reports.push({ report: `docs/releases/v${version}/${k}.md`, paths, end, of: `the ${k} review of v${version}` });
       }
     }
+  }
+  for (const { report, paths, end, of } of reports) {
+    const found = reportFaults(root, report, paths, end, reports.map((r) => r.report));
+    faults.push(...found);
+    if (!found.length) console.log(`ADR-0033: ${report} covers ${of}`);
   }
   for (const f of faults) console.error(`ADR-0033: ${f}`);
   for (const u of unread) console.log(`ADR-0033: ${u}`);
@@ -2798,8 +2759,9 @@ async function main(argv: string[], root = process.cwd()): Promise<number> {
     DECIDED = await decided(root);
     return check(root, file, opts);
   } catch (e) {
-    if (!(e instanceof CheckError)) throw e;
-    console.error(e.message);
+    if (e instanceof HistoryError) console.error(`${argv[0]}: ${e.message}`);
+    else if (e instanceof CheckError) console.error(e.message);
+    else throw e;
     return 1;
   }
 }

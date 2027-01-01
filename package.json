@@ -28,6 +28,7 @@
   "files": [
     "adr/",
     "dist/ontrack-engineering-check.js",
+    "dist/branch-history.js",
     "dist/ontrack-engineering-glossary.js",
     "dist/glossary.js",
     "dist/reading-load.js"

@@ -80,7 +80,8 @@ Scanned the diff of feat/login against main with claude-security.
 None.
 ```
 
-`covers:` is the last commit the review read. Commit the report after it.
+`covers:` is the SHA of the last commit the review read, never a branch, a
+tag or `HEAD`. Commit the report after it.
 A finding is fixed in a pull request, moved to an issue, or none. A
 security finding that is not public goes to the private channel, never
 into the report ([ADR-0019, vulnerabilities](../../adr/ADR-0019-vulnerabilities.md)).
