@@ -2463,14 +2463,16 @@ function reviewEntries(file: string): Review[] {
 }
 
 // The `covers:` commit of a report and whether it ends with a `## Findings` section.
-function reportFaults(root: string, report: string, paths: string[], end: string): string[] {
+// `reports` holds the reports due together: committing one makes none of them stale,
+// even when the paths hold them, as `.` does.
+function reportFaults(root: string, report: string, paths: string[], end: string, reports: string[]): string[] {
   if (!existsSync(join(root, report))) return [`${report} is missing`];
   const text = readFileSync(join(root, report), 'utf8');
   const faults: string[] = [];
   if (!/^## Findings\s*$/m.test(text)) faults.push(`${report} has no ## Findings section`);
   const covers = frontKey(text, 'covers');
   if (typeof covers !== 'string' || !covers) return [...faults, `${report} names no covers: commit`];
-  const later = commitsAfter(root, covers, end, paths);
+  const later = commitsAfter(root, covers, end, [...paths, ...reports.map((r) => `:(exclude,literal)${r}`)]);
   if ('refused' in later) return [...faults, `${report} covers ${covers}, ${later.refused}`];
   if (later.commits.length) faults.push(`${report} covers ${covers.slice(0, 12)}, but ${later.commits.length} later commit(s) touch its paths: review again`);
   return faults;
@@ -2563,13 +2565,15 @@ function reviews(root: string, file: string, opts: Options): number {
     else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
       const since = rulingBase(root, `ADR-0033: reviews on ${name}`, opts.from);
+      const reportOf = (k: string) => `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`;
+      const reports = pr.map((e) => reportOf(e.kind));
       for (const { kind: k, paths } of pr) {
         if (!branchTouches(root, since, paths)) {
           console.log(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);
           continue;
         }
-        const report = `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`;
-        const found = reportFaults(root, report, paths, 'HEAD');
+        const report = reportOf(k);
+        const found = reportFaults(root, report, paths, 'HEAD', reports);
         faults.push(...found);
         if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of ${name}`);
       }
@@ -2583,13 +2587,15 @@ function reviews(root: string, file: string, opts: Options): number {
     if (!version) unread.push('no version in package.json or pyproject.toml, so release reviews are not read');
     else {
       const { previous, end } = versionRange(root, version);
+      const reportOf = (k: string) => `docs/releases/v${version}/${k}.md`;
+      const reports = release.map((e) => reportOf(e.kind));
       for (const { kind: k, paths } of release) {
         if (!rangeTouches(root, previous, end, paths)) {
           console.log(`ADR-0033: nothing under the paths of the ${k} review changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
           continue;
         }
-        const report = `docs/releases/v${version}/${k}.md`;
-        const found = reportFaults(root, report, paths, end);
+        const report = reportOf(k);
+        const found = reportFaults(root, report, paths, end, reports);
         faults.push(...found);
         if (!found.length) console.log(`ADR-0033: ${report} covers the ${k} review of v${version}`);
       }

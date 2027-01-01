@@ -130,6 +130,15 @@ test('covers: a commit git cannot read on the way is a failure, not a no', () =>
   assert.throws(() => commitsAfter(dir, first, 'HEAD'), /^Error: git merge-base failed: /);
 });
 
+test('a HEAD git cannot read is a failure, not an empty history', () => {
+  const { dir, commit } = empty();
+  assert.equal(rangeTouches(dir, null, 'HEAD', ['.']), false);
+  const lost = commit('chore: init');
+  rmSync(join(dir, '.git', 'objects', lost.slice(0, 2), lost.slice(2)));
+  assert.throws(() => rangeTouches(dir, null, 'HEAD', ['.']), HistoryError);
+  assert.throws(() => versionRange(dir, '1.0.0'), HistoryError);
+});
+
 test('a git read that fails throws', () => {
   const dir = mkdtempSync(join(tmpdir(), 'no-git-'));
   assert.throws(() => currentBranch(dir), (e) => e instanceof HistoryError && /^git branch failed: .*not a git repository/.test(e.message));

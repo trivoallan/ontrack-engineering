@@ -3645,6 +3645,21 @@ test('ADR-0033: a pull request touching the paths needs a fresh report', () => {
   assert.match(stale.stderr, /but 1 later commit\(s\) touch its paths: review again/);
 });
 
+test('ADR-0033: committing the reports makes none of them stale', () => {
+  const everywhere = (at: string) => ['security', 'devex'].map((k) => `    - { kind: ${k}, at: ${at}, paths: [.], skill: none, plugin: none }`).join('\n');
+  const pr = branched({ adrs: reviewsAdr(everywhere('pr')), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  const release = branched({ adrs: reviewsAdr(everywhere('release')), files: { 'package.json': '{"version": "0.1.0"}' } });
+  for (const [dir, at] of [[pr, 'docs/reviews/feat-x'], [release, 'docs/releases/v0.1.0']]) {
+    const read = head(dir);
+    commitFiles(dir, { [`${at}/security.md`]: report(read) });
+    commitFiles(dir, { [`${at}/devex.md`]: report(read) });
+    const ok = runWith(dir, ['ADR-0033']);
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    commitFiles(dir, { [`${at}/security.md`]: `${report(read)}\nMore.\n`, 'src/b.ts': 'y' });
+    assert.match(runWith(dir, ['ADR-0033']).stderr, /but 1 later commit\(s\) touch its paths: review again/);
+  }
+});
+
 test('ADR-0033: a draft owes no pr report until it is ready', () => {
   const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
   for (const [args, env] of [[['--draft'], {}], [[], { CI_MERGE_REQUEST_DRAFT: 'true' }]] as const) {

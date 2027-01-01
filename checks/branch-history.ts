@@ -30,6 +30,10 @@ const lines = (text: string) => text.split('\n').filter(Boolean);
 const isCommit = (root: string, rev: string) =>
   git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`], [1]) !== '';
 
+// Whether `rev` names an object, readable or not: HEAD does not before the
+// first commit. A commit it names but git cannot read then fails where it is read.
+const names = (root: string, rev: string) => git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', rev], [1]) !== '';
+
 // Whether `end` holds `commit`. git also exits 1 when it cannot read a commit on
 // the way, as in a damaged clone: only what it prints tells that from a no.
 function holds(root: string, end: string, commit: string): boolean {
@@ -81,7 +85,7 @@ export function branchTouches(root: string, base: string | null, paths: string[]
 /** Whether a commit after `start`, up to `end`, touches `paths`; every commit up to `end` when `start` is null. */
 export const rangeTouches = (root: string, start: string | null, end: string, paths: string[]): boolean =>
   // A repository before its first commit has no HEAD to read, and nothing touched.
-  (start !== null || isCommit(root, end)) && git(root, ['log', '-1', '--no-show-signature', '--format=%H', start === null ? end : `${start}..${end}`, '--', ...paths]) !== '';
+  (start !== null || names(root, end)) && git(root, ['log', '-1', '--no-show-signature', '--format=%H', start === null ? end : `${start}..${end}`, '--', ...paths]) !== '';
 
 /**
  * The commits of a version: after `previous`, the tag before it (null for a
@@ -90,7 +94,7 @@ export const rangeTouches = (root: string, start: string | null, end: string, pa
 export function versionRange(root: string, version: string): { previous: string | null; end: string } {
   const [tag] = lines(git(root, ['tag', '--list', `v${version}`, `*-v${version}`]));
   const last = tag ? `${tag}^` : 'HEAD';
-  const tagged = isCommit(root, last) && git(root, ['tag', '--merged', last]) !== '';
+  const tagged = names(root, last) && git(root, ['tag', '--merged', last]) !== '';
   return { previous: tagged ? git(root, ['describe', '--tags', '--abbrev=0', last]) : null, end: tag ?? 'HEAD' };
 }
 
