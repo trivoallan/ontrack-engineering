@@ -94,7 +94,7 @@ test('installed, only the namespace of its alias is read', () => {
   const tsc = spawnSync(join(modules, '.bin', 'tsc'), ['--outDir', join(pkg, 'dist')], { cwd: join(here, '..'), encoding: 'utf8' });
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
-  symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
+  for (const dependency of ['yaml', 'zod']) symlinkSync(join(modules, dependency), join(dir, 'node_modules', dependency));
   const run = () => spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0006'], { cwd: dir, encoding: 'utf8' });
   const adr = '---\nadr: ADR-0006\nstatus: accepted\ntraits:\n  commits:\n    tool: none\n---\n';
   mkdirSync(join(dir, 'docs/adr/other'), { recursive: true });
@@ -738,6 +738,22 @@ test('ADR-0009: bad branch name and drift both reported', () => {
   assert.match(r.stderr, /rebase is allowed/);
 });
 
+test('ADR-0009: a git read that fails does not hide the merge settings', () => {
+  const dir = wired({ adrs: branchingAdr('[feat]') });
+  rmSync(join(dir, '.git'), { recursive: true });
+  const r = runWith(dir, ['ADR-0009']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^ADR-0009: git branch failed: .*not a git repository/m);
+  assert.match(r.stdout, /merge settings not read outside GitHub Actions/);
+});
+
+test('ADR-0009: prefixes not ruled do not hide the merge settings', () => {
+  const r = ci09(branched({ adrs: branchingAdr('') }), { ...squashOnly, rebaseMergeAllowed: true });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /branching\.prefixes is not set/);
+  assert.match(r.stderr, /rebase is allowed/);
+});
+
 test('ADR-0009: default branch', () => {
   const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009']);
   assert.equal(r.status, 0, r.stderr);
@@ -746,10 +762,12 @@ test('ADR-0009: default branch', () => {
 
 test('ADR-0009: default branch without origin/HEAD', () => {
   const dir = wired({ adrs: branchingAdr('[feat]') });
+  git(dir, 'branch', '-M', 'main');
+  assert.match(runWith(dir, ['ADR-0009']).stdout, /main is the default branch/);
   git(dir, 'branch', '-m', 'master');
   const r = runWith(dir, ['ADR-0009']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /master is the default branch/);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /branch master is not .*; origin\/HEAD is not set, so main is taken for the default branch: if it is master, run git remote set-head origin --auto/);
 });
 
 const releaseAdr = (tool: string) => ({ 'ADR-0012-delivery.md': `  delivery:\n    release_tool: ${tool}` });
@@ -1022,6 +1040,16 @@ test('ADR-0016: complete change not archived', () => {
   const r = withChanges({ 'openspec/changes/add-x/tasks.md': '# Tasks\n\n- [x] 1.1 Do it\n- [ X ] 1.2 Then this\n' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /^ADR-0016: change add-x has every task checked; archive it in this pull request \(openspec archive add-x\)$/m);
+});
+
+test('ADR-0016: a schema not ruled does not hide a complete change', () => {
+  const dir = branched({ adrs: changesAdr('openspec', ''), files: { ...openspecFiles('spec-driven'), 'openspec/changes/add-x/tasks.md': '- [x] 1.1 Do it\n' } });
+  const log = stub(dir, 'openspec');
+  const r = runWith(dir, ['ADR-0016']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changes\.schema is not set/);
+  assert.match(r.stderr, /change add-x has every task checked/);
+  assert.equal(log(), 'validate --all --no-interactive\n');
 });
 
 test('ADR-0016: change with an open task', () => {
@@ -1847,6 +1875,14 @@ test('ADR-0011: the rules are read once for the gate and the integration', () =>
   assert.equal(r.stdout.match(/ruleset not read outside GitHub Actions/g)?.length, 1);
 });
 
+test('ADR-0011: rules that cannot be read hide no other fault', () => {
+  const dir = integrate('nope', { '.github/workflows/ci.yml': pinned });
+  const r = runWith(dir, ['ADR-0011'], { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: '' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /GITHUB_REPOSITORY/);
+  assert.match(r.stderr, /forge\.integration has an unknown value: nope/);
+});
+
 // Against the real zizmor, when it is on the PATH.
 const real = { skip: !onPath('zizmor') && 'zizmor is not on the PATH' };
 
@@ -2289,7 +2325,7 @@ test('installed, another ADR is named <namespace>/<number>', () => {
   const tsc = spawnSync(join(modules, '.bin', 'tsc'), ['--outDir', join(pkg, 'dist')], { cwd: join(here, '..'), encoding: 'utf8' });
   assert.equal(tsc.status, 0, tsc.stdout);
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
-  symlinkSync(join(modules, 'zod'), join(dir, 'node_modules', 'zod'));
+  for (const dependency of ['yaml', 'zod']) symlinkSync(join(modules, dependency), join(dir, 'node_modules', dependency));
   // No ontrack is installed here: the rulings come from ONTRACK_TRAITS, as `ontrack check` passes them.
   const env = { ...process.env, ...NO_CI_BRANCH, ONTRACK_TRAITS: '{"branching":{"prefixes":["feat"]}}' };
   const r = spawnSync(process.execPath, [join(pkg, 'dist', 'ontrack-engineering-check.js'), 'ADR-0009', '--branch', 'dependabot/x'], { cwd: dir, encoding: 'utf8', env });
@@ -2977,6 +3013,13 @@ test('ADR-0019: grype on the command line, with the variable before syft', () =>
   assert.equal(r.status, 0, r.stderr);
 });
 
+test('ADR-0019: Grype in a comment scans nothing', () => {
+  const flow = "on: [pull_request, schedule]\nenv: { SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true' }\njobs:\n  scan:\n    steps:\n      # anchore/scan-action@v1 was here\n      - run: echo grype\n";
+  const r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/scan.yml': flow } }), 'ADR-0019');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no workflow runs Grype/);
+});
+
 test('ADR-0019: no schedule, and no workflow at all', () => {
   let r = run(wired({ adrs: vulnAdr(), files: { '.github/workflows/vulnerabilities.yml': grypeFlow('  pull_request:\n') } }), 'ADR-0019');
   assert.notEqual(r.status, 0);
@@ -3256,6 +3299,51 @@ test('ADR-0030: paths filters on merge_group, on a scan, and on a required check
   const free = ci30(wired({ adrs: pipe(), files: narrow }), [requires(false, 'other')]);
   assert.equal(free.status, 0, free.stdout + free.stderr);
   assert.match(free.stdout, /docs\.yml filters on paths and produces no required check/);
+});
+
+test('ADR-0030: rules that cannot be read hide no fault already found', () => {
+  const files = { '.github/workflows/docs.yml': flow30('  pull_request:\n    paths: [src/**]', job30('lint', '', '')) };
+  const r = runWith(wired({ adrs: pipe(), files }), ['ADR-0030'], { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: '' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /job lint has no timeout-minutes/);
+  assert.match(r.stderr, /GITHUB_REPOSITORY/);
+});
+
+test('ADR-0030: a fault reads the same in flow style', () => {
+  const files = {
+    '.github/workflows/pr.yml': `on: { pull_request: {} }\njobs:\n${job30('a')}`,
+    '.github/workflows/rel.yml': flow30('  push:', stepJob('pub', '      - uses: actions/setup-python@abc\n        with: { cache: pip }\n', '    permissions: { contents: write }\n')),
+    '.github/workflows/scan.yml': `on: { push: { paths: [src/**] } }\njobs:\n  s:\n    timeout-minutes: 5\n    steps:\n      - run: npm ci && ./bin/grype .\n`,
+  };
+  const r = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /pr\.yml runs on pull_request with no concurrency group/);
+  assert.match(r.stderr, /job pub caches \(actions\/setup-python with cache: pip\), but it holds a write permission/);
+  assert.match(r.stderr, /scan\.yml runs a scan .* scans are never narrowed/);
+});
+
+test('a workflow that cannot be read fails the check, and hides no other fault', () => {
+  const files = { '.github/workflows/a.yml': 'on: [push\n', '.github/workflows/b.yml': 'jobs: [x]\n', '.github/workflows/c.yml': prFlow(READY, heavy('test')), '.github/dependabot.yml': 'updates:\n  - package-ecosystem: npm\n' };
+  const both = /a\.yml cannot be read: [\s\S]*b\.yml cannot be read: jobs has a form the forge does not accept/;
+  const pipeline = run(wired({ adrs: pipe(), files }), 'ADR-0030');
+  assert.equal(pipeline.status, 1);
+  assert.match(pipeline.stderr, both);
+  assert.match(pipeline.stderr, /c\.yml job test has no timeout-minutes/);
+  const cost = run(wired({ adrs: { ...budget(), ...releaseTool }, files }), 'ADR-0032');
+  assert.equal(cost.status, 1);
+  assert.match(cost.stderr, both);
+  assert.match(cost.stderr, /the npm entry rebases its pull requests/);
+  assert.match(cost.stderr, /c\.yml job test runs on drafts/);
+  const forge = ci11(integrate('up-to-date', files), [requires(false, 'test')]);
+  assert.equal(forge.status, 1);
+  assert.match(forge.stderr, both);
+  assert.match(forge.stderr, /the required status checks on main are not strict/);
+  for (const [integration, gate] of [['none', 'blocking'], ['none', 'none'], ['queue', 'blocking']]) {
+    const r = local11(integrate(integration, { '.github/workflows/a.yml': 'on: [push\n' }, gate));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /a\.yml cannot be read/);
+    assert.doesNotMatch(r.stderr, /no committed workflow/);
+  }
 });
 
 // On GitLab: .gitlab-ci.yml, with ADR-0011 forge.vendor: gitlab.
@@ -3634,6 +3722,21 @@ test('ADR-0033: a pull request touching the paths needs a fresh report', () => {
   assert.match(stale.stderr, /but 1 later commit\(s\) touch its paths: review again/);
 });
 
+test('ADR-0033: committing the reports due makes none of them stale', () => {
+  const entry = (kind: string, at: string, paths: string) => `    - { kind: ${kind}, at: ${at}, paths: [${paths}], skill: none, plugin: none }`;
+  const entries = [entry('security', 'pr', '.'), entry('devex', 'pr', '.'), entry('perf', 'pr', 'lib/'), entry('ux', 'release', '.')].join('\n');
+  const dir = branched({ adrs: reviewsAdr(entries), branch: 'feat/x', files: { 'package.json': '{"version": "0.1.0"}' }, commits: [{ 'src/a.ts': 'x' }] });
+  const read = head(dir);
+  const due = ['docs/reviews/feat-x/security.md', 'docs/reviews/feat-x/devex.md', 'docs/releases/v0.1.0/ux.md'];
+  for (const path of due) commitFiles(dir, { [path]: report(read) });
+  const ok = runWith(dir, ['ADR-0033']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  // No perf report is due, so this one is a change like any other.
+  commitFiles(dir, { 'docs/reviews/feat-x/perf.md': report(read) });
+  const stale = runWith(dir, ['ADR-0033']);
+  for (const path of due) assert.match(stale.stderr, new RegExp(`${path} covers \\w+, but 1 later commit\\(s\\) touch its paths: review again`));
+});
+
 test('ADR-0033: a draft owes no pr report until it is ready', () => {
   const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
   for (const [args, env] of [[['--draft'], {}], [[], { CI_MERGE_REQUEST_DRAFT: 'true' }]] as const) {
@@ -3655,8 +3758,22 @@ test('ADR-0033: a report needs a covers commit of the branch and a findings sect
   assert.equal(r.status, 1);
   assert.match(r.stderr, /has no ## Findings section/);
   assert.match(r.stderr, /which is not a commit of this branch/);
+  // A ref moves with the branch: the report would never go stale.
+  commitFiles(dir, { 'docs/reviews/feat-x/security.md': report('HEAD') });
+  assert.match(runWith(dir, ['ADR-0033']).stderr, /covers HEAD, which is not a commit id: write the commit's SHA/);
   commitFiles(dir, { 'docs/reviews/feat-x/security.md': '# no frontmatter\n\n## Findings\n' });
   assert.match(runWith(dir, ['ADR-0033']).stderr, /names no covers: commit/);
+});
+
+test('ADR-0033: a git read that fails is never an untouched path', () => {
+  const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  // No commit in common with the base, as in a clone too shallow to hold it.
+  git(dir, 'switch', '-q', '--orphan', 'feat/y');
+  git(dir, 'checkout', '-q', 'feat/x', '--', '.');
+  git(dir, 'commit', '-q', '-m', 'chore: new root');
+  const r = runWith(dir, ['ADR-0033']);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^ADR-0033: git diff failed: .*no merge base/m);
 });
 
 test('ADR-0033: with Claude Code, each entry\'s plugin is enabled', () => {

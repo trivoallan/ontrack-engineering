@@ -311,7 +311,7 @@ the value of `--branch <name>` when given, else the first that is set and not
 empty of `GITHUB_HEAD_REF`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` and
 `CI_COMMIT_BRANCH`, else the repository's current branch. When there is no
 name, or the name is the default branch (the branch `origin/HEAD` points to,
-or `main` or `master` when `origin/HEAD` is not set), the check SHALL print
+or `main` when `origin/HEAD` is not set), the check SHALL print
 that there is nothing to check and exit `0`. When the name starts with the prefix of a tool the repository's ADRs
 rule, the check SHALL print that it is a tool branch with nothing to check and exit `0`.
 A tool is ruled when ADR-0012 `delivery.release_tool` or ADR-0018
@@ -323,7 +323,9 @@ failure SHALL say why the branch is not exempt. Otherwise the
 name SHALL be `<prefix>/<description>`, where `<prefix>` is one of
 `branching.prefixes` and `<description>` is lower-case words of letters and
 digits joined by single hyphens; the check SHALL exit `0` when it is, and
-non-zero otherwise, naming the allowed prefixes and the form. When
+non-zero otherwise, naming the allowed prefixes and the form. When it refuses
+a name without `/` while `origin/HEAD` is not set, it SHALL also say that `main`
+is taken for the default branch, and give `git remote set-head origin --auto`. When
 `branching.prefixes` is absent, empty, or not a list, the check SHALL exit
 non-zero and say it is not set.
 
@@ -373,6 +375,10 @@ SHALL fail and say the merge settings cannot be read.
 #### Scenario: Default branch
 - **WHEN** `origin/HEAD` points to `origin/main` and the current branch is `main`
 - **THEN** the check prints `ADR-0009: main is the default branch, nothing to check` and exits `0` outside GitHub Actions
+
+#### Scenario: Default branch under another name, without origin/HEAD
+- **WHEN** `origin/HEAD` is not set and the current branch is `master`
+- **THEN** the check exits non-zero and says to run `git remote set-head origin --auto` if `master` is the default branch
 
 #### Scenario: Tool branch exempt when its tool is ruled
 - **WHEN** ADR-0012 is accepted with `delivery.release_tool: release-please` and the branch is `release-please--branches--main`
@@ -1040,10 +1046,25 @@ exit `0`. The check SHALL NOT copy the schema into the repository.
 - **WHEN** the repository's own ADRs are in `docs/adr/local/` and `docs/adr/README.md` exists
 - **THEN** the location step does not fail and the check goes on to the format
 
+### Requirement: Pipeline files read as YAML
+The ADR-0008, ADR-0011, ADR-0019, ADR-0030 and ADR-0032 checks SHALL read the committed GitHub Actions workflows, and ADR-0030 the root `.gitlab-ci.yml`, as YAML, so that a fault reads the same in every form YAML allows, aliases included. A file that is not valid YAML, or whose shape the forge would refuse, SHALL make the check fail, naming the file and the place, and SHALL NOT hide the faults that ADR-0011, ADR-0030 and ADR-0032 find elsewhere. A scan SHALL be a step that uses `anchore/scan-action`, `zizmorcore/zizmor-action`, `github/codeql-action/analyze` or `github/codeql-action/upload-sarif`, or a command that runs `grype`, `trivy`, `semgrep`, `codeql`, `zizmor`, `gitleaks` or `betterleaks`, by name, by path, through a package runner or as the image or the command of a `docker run`. Quoted text, comments, arithmetic and here-documents run nothing, save in a command substitution. In `.gitlab-ci.yml`, a job SHALL be read with what `extends:`, `default:`, `inherit:`, the global `cache:` and `!reference` give it; an `include:` SHALL NOT be read.
+
+#### Scenario: A workflow that cannot be read
+- **WHEN** a committed workflow holds `on: [push` and the ADR-0030 check runs
+- **THEN** the check exits non-zero and names the workflow and the line
+
+#### Scenario: A scan after another command
+- **WHEN** a step runs `npm ci && ./bin/grype .` in a workflow with a `paths:` filter
+- **THEN** the ADR-0030 check exits non-zero and says that scans are never narrowed
+
+#### Scenario: A GitLab reference
+- **WHEN** a job's `script:` is `!reference [.scan, script]` and `.scan` runs `grype`
+- **THEN** the job is a scan
+
 ### Requirement: Runtime dependencies
-ontrack-engineering's package SHALL declare exactly one runtime dependency, at
-an exact version: the library its own ADR-0005 rules as
-`validation.boundary`. It SHALL declare as `optionalDependencies`, each at the
+ontrack-engineering's package SHALL declare exactly two runtime dependencies,
+each at an exact version: the library its own ADR-0005 rules as
+`validation.boundary`, and `yaml`, which reads the pipeline files. It SHALL declare as `optionalDependencies`, each at the
 same exact version, the six platform packages of mdschema's binary
 (`@jackchuka/mdschema-darwin-arm64`, `-darwin-x64`, `-linux-arm64`,
 `-linux-x64`, `-windows-arm64`, `-windows-x64`), which the ADR-0001 check
@@ -1057,7 +1078,7 @@ openspec, as the other requirements say).
 
 #### Scenario: Dependencies of the package
 - **WHEN** ontrack-engineering's `package.json` is read after this change
-- **THEN** `dependencies` holds exactly `zod`, without a range, and `optionalDependencies` holds exactly the six mdschema platform packages, at one version without a range
+- **THEN** `dependencies` holds exactly `yaml` and `zod`, without a range, and `optionalDependencies` holds exactly the six mdschema platform packages, at one version without a range
 
 #### Scenario: Installs without install scripts
 - **WHEN** ontrack-engineering is installed with `npm install --ignore-scripts`
@@ -1647,8 +1668,8 @@ and SHALL fail when it is not set. With a value other than `grype`, it SHALL
 say there is nothing to check and pass. With ADR-0011 `forge.vendor:
 gitlab`, it SHALL say the pipeline is not read on GitLab and pass. With
 `grype`, it SHALL read the tracked workflows and SHALL fail:
-- when no workflow runs Grype: none uses `anchore/scan-action` and none
-  runs `grype` on a command line;
+- when no workflow runs Grype: no step uses
+  `anchore/scan-action` or runs `grype`, and a comment is no scan;
 - when no workflow that runs Grype has `pull_request` among its `on:`
   events, and likewise for `schedule`, naming the missing event;
 - when a workflow that runs Grype does not set
@@ -1678,6 +1699,10 @@ scans, `--only-fixed`, or ADR-0011's `forge.gate`.
 #### Scenario: Another scanner
 - **WHEN** ADR-0019 rules `scanner: trivy`
 - **THEN** the check says there is nothing to check and exits `0`
+
+#### Scenario: Grype in a comment
+- **WHEN** `vulnerabilities.scanner` is `grype` and the only mention of Grype in a workflow is a comment
+- **THEN** the check exits non-zero and says that no workflow runs Grype
 
 ### Requirement: ADR-0028 sentence-length check
 `ontrack-engineering-check ADR-0028` SHALL read every `writing.sentence_length.<language>` key. When none is present, as in an ADR imported before revision 5, it SHALL say there is nothing to check until the repository rules it, and not fail. For each key:
@@ -1757,6 +1782,10 @@ When an ADR-0028 ruling holds no `writing.reading_time` key, its check SHALL say
 - **WHEN** ADR-0011 rules `forge.vendor: gitlab` and `.gitlab-ci.yml` holds `changes:` under `workflow: rules`
 - **THEN** the check exits non-zero and says to narrow the jobs instead
 
+#### Scenario: Flow style
+- **WHEN** a workflow writes `on: { pull_request: {} }` and has no `concurrency`
+- **THEN** the check exits non-zero, as it does for the same workflow in block style
+
 ### Requirement: ADR-0031 task runner check
 `ontrack-engineering-check ADR-0031` SHALL list the repository's tasks from the runner `tasks.runner` names, and fail when one of `setup`, `test`, `lint`, `build` and `check` is missing. With `mise` it SHALL read `mise tasks ls --json`, leave out global tasks, fail when a task of the five has no description, and fail when mise is not installed or cannot list the tasks. With `just` it SHALL read `just --summary`, and exit 78 when just is not installed. With `make` it SHALL read the targets of the committed `GNUmakefile`, `makefile` or `Makefile`, and fail when none is committed. With `scripts` it SHALL read the `scripts` of the committed `package.json`, and exit 78 when none is committed. With `none` it SHALL pass.
 
@@ -1819,7 +1848,7 @@ The check MUST NOT create, modify or delete any file.
 - **THEN** the check exits non-zero and names the entry
 
 ### Requirement: ADR-0033 reviews check
-`ontrack-engineering-check ADR-0033` SHALL pass when `reviews` is `[]`, and fail when an entry lacks a key, holds an unknown `at`, an empty `paths`, a `kind` that is not kebab-case or appears twice. When an accepted ADR-0017 holds `claude-code` in `agent.hosts`, it SHALL fail when `.claude/settings.json` does not enable an entry's `plugin` that is not `none`. For each `pr` entry, on a branch that is neither the default branch nor a release or dependency tool branch, it SHALL read the diff against the base, and when it touches the entry's `paths`, require `docs/reviews/<branch, / written ->/<kind>.md`. For each `release` entry, it SHALL read the version from `package.json`, else `pyproject.toml`, and the commits since the tag before `v<version>`, up to that tag or `HEAD`; when one touches the `paths`, it SHALL require `docs/releases/v<version>/<kind>.md`. A required report SHALL fail when it is missing, has no `## Findings` section, names no `covers:` commit or one that is not an ancestor, or when a later commit touches the `paths`. It SHALL exit 78 when nothing failed but no version could be read.
+`ontrack-engineering-check ADR-0033` SHALL pass when `reviews` is `[]`, and fail when an entry lacks a key, holds an unknown `at`, an empty `paths`, a `kind` that is not kebab-case or appears twice. When an accepted ADR-0017 holds `claude-code` in `agent.hosts`, it SHALL fail when `.claude/settings.json` does not enable an entry's `plugin` that is not `none`. For each `pr` entry, on a branch that is neither the default branch nor a release or dependency tool branch, it SHALL read the diff against the base, and when it touches the entry's `paths`, require `docs/reviews/<branch, / written ->/<kind>.md`. For each `release` entry, it SHALL read the version from `package.json`, else `pyproject.toml`, and the commits since the tag before `v<version>`, up to that tag or `HEAD`; when one touches the `paths`, it SHALL require `docs/releases/v<version>/<kind>.md`. A required report SHALL fail when it is missing, has no `## Findings` section, names no `covers:` commit, names it by anything but its SHA, full or abbreviated to seven characters or more, or names one that is not an ancestor, or when a later commit touches the `paths`, the reports due with it aside. It SHALL exit 78 when nothing failed but no version could be read.
 
 #### Scenario: Nothing imposed
 - **WHEN** `reviews` is `[]`
@@ -1836,6 +1865,14 @@ The check MUST NOT create, modify or delete any file.
 #### Scenario: Tool branch
 - **WHEN** the branch is `dependabot/npm/x`
 - **THEN** no `pr` report is due
+
+#### Scenario: The report lies under its own paths
+- **WHEN** an entry's `paths` is `.` and the only commits after `covers:` add the reports that are due
+- **THEN** no report is stale
+
+#### Scenario: A ref in covers
+- **WHEN** the report's `covers:` is `HEAD`, a tag or a branch name
+- **THEN** the check exits non-zero and says to write the commit's SHA
 
 ### Requirement: The rulings come from ONTRACK_TRAITS
 A check SHALL read every trait it acts on, its own ADR's and another ADR's,
@@ -1873,3 +1910,29 @@ with ontrack's message.
 #### Scenario: Run by hand, two ADRs decide one key
 - **WHEN** `ONTRACK_TRAITS` is not set and two accepted ADRs, neither superseding the other, decide `dependencies.updater`
 - **THEN** the check exits `1` with ontrack's message naming the trait
+
+### Requirement: A failed read of the history fails the check
+A check that reads the branch's history with git (its branch, its base, the
+tags, the commits after a report) SHALL exit non-zero when a git command
+fails, and SHALL name that command and print what git said. It MUST NOT take
+the failure for an empty answer. A ref that does not exist, a detached
+checkout and a repository without tags SHALL stay ordinary answers.
+
+#### Scenario: No commit in common with the base
+- **WHEN** ADR-0033 rules a `pr` review and the clone is too shallow to hold a commit the branch shares with its base
+- **THEN** the check exits non-zero and says `git diff` failed, instead of saying that the branch touches no paths
+
+#### Scenario: No tag yet
+- **WHEN** ADR-0033 rules a `release` review and the repository has no tag
+- **THEN** the check reads every commit up to `HEAD`
+
+### Requirement: One verdict per check
+A check SHALL report every point it read, every point it could not read, and every fault, and one place SHALL turn them into the exit code: `1` when a point is at fault, else `78` when a point it needs was not read, else `0`. Faults SHALL go to standard error, and the rest to standard output. In the ADR-0009, ADR-0011, ADR-0016 and ADR-0030 checks, a part that cannot go on SHALL be a fault and SHALL NOT hide those of the other parts. When the only faults are those a tool printed, the check SHALL exit with that tool's code, save `78`, which becomes `1`.
+
+#### Scenario: The branch rules cannot be read
+- **WHEN** `GITHUB_ACTIONS` is `true`, `GITHUB_REPOSITORY` is not set, a workflow has a `paths:` filter and one of its jobs has no `timeout-minutes`
+- **THEN** the ADR-0030 check exits `1`, and standard error holds both the missing timeout and why the rules were not read
+
+#### Scenario: A fault and a point not read
+- **WHEN** a check finds a fault and a point it needs but cannot read
+- **THEN** it exits `1`, not `78`

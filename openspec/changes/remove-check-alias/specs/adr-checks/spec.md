@@ -157,7 +157,7 @@ the value of `--branch <name>` when given, else the first that is set and not
 empty of `GITHUB_HEAD_REF`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` and
 `CI_COMMIT_BRANCH`, else the repository's current branch. When there is no
 name, or the name is the default branch (the branch `origin/HEAD` points to,
-or `main` or `master` when `origin/HEAD` is not set), the check SHALL print
+or `main` when `origin/HEAD` is not set), the check SHALL print
 that there is nothing to check and exit `0`. When the name starts with the prefix of a tool the repository's ADRs
 rule, the check SHALL print that it is a tool branch with nothing to check and exit `0`.
 A tool is ruled when ADR-0012 `delivery.release_tool` or ADR-0018
@@ -169,7 +169,9 @@ failure SHALL say why the branch is not exempt. Otherwise the
 name SHALL be `<prefix>/<description>`, where `<prefix>` is one of
 `branching.prefixes` and `<description>` is lower-case words of letters and
 digits joined by single hyphens; the check SHALL exit `0` when it is, and
-non-zero otherwise, naming the allowed prefixes and the form. When
+non-zero otherwise, naming the allowed prefixes and the form. When it refuses
+a name without `/` while `origin/HEAD` is not set, it SHALL also say that `main`
+is taken for the default branch, and give `git remote set-head origin --auto`. When
 `branching.prefixes` is absent, empty, or not a list, the check SHALL exit
 non-zero and say it is not set.
 
@@ -219,6 +221,10 @@ SHALL fail and say the merge settings cannot be read.
 #### Scenario: Default branch
 - **WHEN** `origin/HEAD` points to `origin/main` and the current branch is `main`
 - **THEN** the check prints `ADR-0009: main is the default branch, nothing to check` and exits `0` outside GitHub Actions
+
+#### Scenario: Default branch under another name, without origin/HEAD
+- **WHEN** `origin/HEAD` is not set and the current branch is `master`
+- **THEN** the check exits non-zero and says to run `git remote set-head origin --auto` if `master` is the default branch
 
 #### Scenario: Tool branch exempt when its tool is ruled
 - **WHEN** ADR-0012 is accepted with `delivery.release_tool: release-please` and the branch is `release-please--branches--main`
@@ -783,9 +789,9 @@ exit `0`. The check SHALL NOT copy the schema into the repository.
 - **THEN** the location step does not fail and the check goes on to the format
 
 ### Requirement: Runtime dependencies
-ontrack-engineering's package SHALL declare exactly one runtime dependency, at
-an exact version: the library its own ADR-0005 rules as
-`validation.boundary`. It SHALL declare as `optionalDependencies`, each at the
+ontrack-engineering's package SHALL declare exactly two runtime dependencies,
+each at an exact version: the library its own ADR-0005 rules as
+`validation.boundary`, and `yaml`, which reads the pipeline files. It SHALL declare as `optionalDependencies`, each at the
 same exact version, the six platform packages of mdschema's binary
 (`@jackchuka/mdschema-darwin-arm64`, `-darwin-x64`, `-linux-arm64`,
 `-linux-x64`, `-windows-arm64`, `-windows-x64`), which the ADR-0001 check
@@ -799,7 +805,7 @@ openspec, as the other requirements say).
 
 #### Scenario: Dependencies of the package
 - **WHEN** ontrack-engineering's `package.json` is read after this change
-- **THEN** `dependencies` holds exactly `zod`, without a range, and `optionalDependencies` holds exactly the six mdschema platform packages, at one version without a range
+- **THEN** `dependencies` holds exactly `yaml` and `zod`, without a range, and `optionalDependencies` holds exactly the six mdschema platform packages, at one version without a range
 
 #### Scenario: Installs without install scripts
 - **WHEN** ontrack-engineering is installed with `npm install --ignore-scripts`
