@@ -314,3 +314,17 @@ git branch -m fix/dead-glossary-link
 
 Branches opened by release and update tools (`release-please--…`,
 `releaser-pleaser--…`, `dependabot/…`, `renovate/…`) keep their names.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in the GitHub issues of `trivoallan/ontrack-engineering`, and a write needs a person's explicit request. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles, each label named after its role. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: the glossary is `docs/glossary.md`, not a `CONTEXT.md`, and ADRs live under `docs/adr/`. See `docs/agents/domain.md`.
