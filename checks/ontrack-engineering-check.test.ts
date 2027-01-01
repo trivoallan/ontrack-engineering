@@ -3305,8 +3305,8 @@ test('a workflow that cannot be read fails the check, and hides no other fault',
   assert.equal(forge.status, 1);
   assert.match(forge.stderr, both);
   assert.match(forge.stderr, /the required status checks on main are not strict/);
-  for (const integration of ['none', 'queue']) {
-    const r = local11(integrate(integration, { '.github/workflows/a.yml': 'on: [push\n' }));
+  for (const [integration, gate] of [['none', 'blocking'], ['none', 'none'], ['queue', 'blocking']]) {
+    const r = local11(integrate(integration, { '.github/workflows/a.yml': 'on: [push\n' }, gate));
     assert.equal(r.status, 1);
     assert.match(r.stderr, /a\.yml cannot be read/);
     assert.doesNotMatch(r.stderr, /no committed workflow/);

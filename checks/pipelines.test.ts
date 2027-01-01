@@ -69,10 +69,10 @@ test('a scan is a command or an action, never a mention', () => {
   }
   assert.deepEqual(scans('npx -y semgrep ci; uvx zizmor .'), ['semgrep', 'zizmor']);
   for (const run of ['echo grype', 'mise install grype', 'cat grype.json', '|\n          # grype .\n          npm test\n']) assert.deepEqual(scans(run), [], run);
-  for (const run of ['|\n          # example; grype .\n', 'echo "example; grype ."', "echo 'a && grype'", 'docker run --name grype alpine echo hi', 'docker run -it -v grype:/x -w/src alpine', 'echo ${{ inputs.x || \'grype\' }}', '|\n          cat <<EOF > x\n          grype .\n          EOF\n', '|\n          case $t in\n            grype) echo x ;;\n          esac\n', 'npm run grype', 'docker ps']) {
+  for (const run of ['|\n          # example; grype .\n', 'echo "example; grype ."', "echo 'a && grype'", 'docker run --name grype alpine echo hi', 'docker run -it -v grype:/x -w/src alpine', 'echo ${{ inputs.x || \'grype\' }}', '|\n          cat <<EOF > x\n          grype .\n          EOF\n', '|\n          case $t in\n            grype) echo x ;;\n          esac\n', 'npm run grype', 'docker ps', 'grype=1; echo $((grype))', '((grype > 1)) && echo x', 'echo "$((grype + 1))"', '|\n          cat <<\'EOF\'\n          $(grype .)\n          EOF\n', '|\n          cat<<\\EOF\n          $(grype .)\n          EOF\n', '|\n          cat <<EOF\n          \\$(grype .)\n          EOF\n']) {
     assert.deepEqual(scans(run), [], run);
   }
-  for (const run of ['echo "found $(grype .)"', 'x=`grype .`', '(cd x && grype .)', '"./bin/grype" .', 'docker run --rm -it -v "$PWD:/src" --name scan reg.io:5000/anchore/grype:v1 dir:/src', 'docker run tools grype .', '|\n          cat <<\'EOF\'\n          x\n          EOF\n          grype .\n', 'echo a\\;b; grype .', 'npm exec -- grype .']) {
+  for (const run of ['echo "found $(grype .)"', 'x=`grype .`', '(cd x && grype .)', '"./bin/grype" .', 'docker run --rm -it -v "$PWD:/src" --name scan reg.io:5000/anchore/grype:v1 dir:/src', 'docker run tools grype .', '|\n          cat <<\'EOF\'\n          x\n          EOF\n          grype .\n', 'echo a\\;b; grype .', 'npm exec -- grype .', '|\n          cat <<EOF\n          it\'s $(grype .)\n          EOF\n', 'echo $(($(grype .) + 1))', '((cd x); (grype .))', 'cat <<< x; grype .', 'echo $((1 << n)); grype .']) {
     assert.deepEqual(scans(run), ['grype'], run);
   }
   const uses = (action: string) => workflow(`jobs:\n  a:\n    steps:\n      # anchore/scan-action@v1\n      - uses: ${action}@abc\n`).jobs[0].scans;
@@ -137,6 +137,7 @@ b: { script: !reference [.gone, script], id_tokens: { T: { aud: x } }, secrets: 
   // `extends:` applies before a reference is followed.
   const child = gitlab('.base: { script: [grype .] }\n.child: { extends: .base }\na: { script: !reference [.child, script] }\n');
   assert.deepEqual(child.jobs[0].scans, ['grype']);
+  assert.throws(() => gitlab('.unused: { script: !reference [.unused, script] }\na: { script: x }'), /more than ten deep/);
   assert.throws(() => gitlab('a: { script: !reference [a, script] }'), /!reference \[a, script\] goes more than ten deep/);
   assert.throws(() => gitlab('a: [x]'), /job a is not a mapping/);
 });
@@ -147,4 +148,11 @@ test('GitLab: the workflow rules', () => {
   // The cancellation of another entry says nothing of the default branch.
   assert.deepEqual(rules('    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n    - if: $CI_COMMIT_TAG\n      auto_cancel: { on_new_commit: none }\n'), [false, false]);
   assert.deepEqual(rules('    - { changes: [src/**] }\n'), [true, false]);
+});
+
+test('secrets: found wherever a job names one', () => {
+  const secrets = (job: string) => readWorkflow('w.yml', `on: push\njobs:\n  a: ${job}\n`).jobs[0].secrets;
+  assert.deepEqual(secrets("{ steps: [{ name: '${{ secrets.LABEL }}', run: x }] }"), ['LABEL']);
+  assert.deepEqual(secrets("{ env: '${{ fromJSON(1) }}', container: { image: x, credentials: { password: '${{ secrets.P }}' } } }"), ['P']);
+  assert.deepEqual(secrets("{ env: '${{ secrets.ENV }}' }"), ['ENV']);
 });

@@ -70,31 +70,47 @@ const SCAN_ACTIONS: Record<string, Scan> = {
   'github/codeql-action/upload-sarif': 'upload-sarif',
   'zizmorcore/zizmor-action': 'zizmor',
 };
-// The commands of a shell script, each as its words, unquoted. Quotes, comments
-// and here-documents hold no command; `$( )`, backticks and `( )` do.
+// The commands of a shell script, each as its words, unquoted. Quotes, comments,
+// arithmetic and here-documents hold no command, save in a `$( )` or backticks.
+// `literal` reads a text that only such a substitution can run from.
 // ponytail: a lexer, not a shell: it expands nothing.
-function commands(script: string): string[][] {
+function commands(script: string, literal = false): string[][] {
   // An expression may hold quotes and `||`, which are not the shell's.
   const s = script.replace(/\$\{\{.*?\}\}/gs, '_').replace(/\r\n/g, '\n');
   const out: string[][] = [];
   let i = 0;
-  const read = (until: string) => {
+  // Where the arithmetic that opens at `at` with `((` ends, or -1 for nested subshells.
+  const arithmeticEnd = (at: number) => {
+    if (!s.startsWith('((', at)) return -1;
+    let depth = 0;
+    for (let j = at; j < s.length; j++) {
+      if (s[j] === '(') depth++;
+      else if (s[j] === ')' && --depth === 1) return s[j + 1] === ')' ? j + 1 : -1;
+    }
+    return -1;
+  };
+  const read = (until: string, text = false) => {
     let words: string[] = [];
     let word = '';
     let inWord = false;
-    let quote = '';
-    const hereDocs: string[] = [];
+    let quote = text ? 'text' : '';
+    const hereDocs: { end: string; quoted: boolean }[] = [];
     const add = (c: string) => { word += c; inWord = true; };
     const endWord = () => { if (inWord) words.push(word); word = ''; inWord = false; };
     const endCommand = () => { endWord(); if (words.length) out.push(words); words = []; };
     for (; i < s.length; i++) {
       const c = s[i];
-      const here = !quote && !inWord && /^<<-?[ \t]*(["']?)(\w+)\1/.exec(s.slice(i, i + 80));
+      const here = !quote && s[i - 1] !== '<' && /^<<-?[ \t]*(["'\\]?)([A-Za-z_]\w*)["']?/.exec(s.slice(i, i + 80));
+      const arithmetic = c === '$' ? arithmeticEnd(i + 1) : c === '(' && !quote ? arithmeticEnd(i) : -1;
       if (quote === "'") {
         if (c === "'") quote = '';
         else add(c);
       } else if (c === '\\') {
         if (s[++i] !== '\n') add(s[i] ?? '');
+      } else if (arithmetic !== -1) {
+        out.push(...commands(s.slice(i, arithmetic).replace(/^\$?\(\(/, ''), true));
+        i = arithmetic;
+        add('_');
       } else if ((c === '$' && s[i + 1] === '(') || (c === '`' && until !== '`')) {
         i += c === '$' ? 2 : 1;
         read(c === '$' ? ')' : '`');
@@ -111,7 +127,8 @@ function commands(script: string): string[][] {
       } else if (c === '#' && !inWord) {
         while (i + 1 < s.length && s[i + 1] !== '\n') i++;
       } else if (here) {
-        hereDocs.push(here[2]);
+        endWord();
+        hereDocs.push({ end: here[2], quoted: here[1] !== '' });
         i += here[0].length - 1;
       } else if (c === '(') {
         endCommand();
@@ -123,21 +140,24 @@ function commands(script: string): string[][] {
         words = [];
       } else if (c === '\n') {
         endCommand();
-        for (const end of hereDocs.splice(0)) {
+        for (const { end, quoted } of hereDocs.splice(0)) {
+          const body: string[] = [];
           while (i < s.length) {
             const next = s.indexOf('\n', i + 1);
             const line = s.slice(i + 1, next === -1 ? s.length : next);
             i = next === -1 ? s.length : next;
             if (line.trim() === end) break;
+            body.push(line);
           }
+          if (!quoted) out.push(...commands(body.join('\n'), true));
         }
       } else if (/[;&|]/.test(c)) endCommand();
       else if (/\s/.test(c)) endWord();
       else add(c);
     }
-    endCommand();
+    if (!text) endCommand();
   };
-  read('');
+  read('', literal);
   return out;
 }
 
@@ -212,7 +232,9 @@ const Values = z.union([Text.transform((): Record<string, string> => ({})), z.re
 const Filters = z.object({ branches: List.optional(), tags: List.optional(), types: List.optional(), paths: List.optional(), 'paths-ignore': List.optional() });
 const Permissions = z.union([Text.transform((v) => (v === 'write-all' ? [v] : [])), z.record(Text, Text).transform((m) => Object.keys(m).filter((k) => m[k] === 'write'))]);
 const RawStep = z.object({ uses: Text.default(''), run: Text.default(''), with: Values.default({}), env: Values.default({}) });
-const RawJob = z.looseObject({
+// `source` keeps the whole job, as written, for the secrets it names anywhere.
+const RawJob = z.preprocess((v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? { ...v, source: JSON.stringify(v) } : v), z.object({
+  source: z.string(),
   name: Text.optional(),
   uses: Text.optional(),
   if: Text.default(''),
@@ -222,7 +244,7 @@ const RawJob = z.looseObject({
   environment: z.unknown().optional(),
   env: Values.default({}),
   steps: z.preprocess((v) => (v === '' ? [] : v), z.array(RawStep)).default([]),
-});
+}));
 const RawWorkflow = z.object({
   on: z.union([List.transform((l) => Object.fromEntries(l.map((e) => [e, ''] as [string, unknown]))), z.record(Text, z.unknown())]).default({}),
   permissions: Permissions.optional(),
@@ -255,7 +277,7 @@ export function readWorkflow(file: string, text: string): Workflow {
       runsOn: job['runs-on'],
       timeout: job['timeout-minutes'] || null,
       writes: job.permissions ?? raw.permissions ?? null,
-      secrets: [...JSON.stringify(job).matchAll(/\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)([\w-]+)/g)].map((m) => m[1]),
+      secrets: [...job.source.matchAll(/\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)([\w-]+)/g)].map((m) => m[1]),
       environment: !!job.environment,
       steps,
       scans: steps.flatMap((s) => s.scans),
@@ -300,6 +322,8 @@ export function readGitlabPipeline(file: string, text: string): GitlabPipeline {
     if (Array.isArray(v)) return v.map((i) => resolved(i, depth));
     return isBlock(v) ? Object.fromEntries(Object.entries(v).map(([k, i]) => [k, resolved(i, depth)])) : v;
   };
+  // GitLab resolves every entry, a template no job uses included.
+  for (const v of Object.values(raw)) resolved(v);
   const [cache, byDefault, workflow] = ['cache', 'default', 'workflow'].map((k) => resolved(raw[k]));
   const defaults: Block = { ...(isSet(cache) ? { cache } : {}), ...(isBlock(byDefault) ? byDefault : {}) };
   const jobs = Object.keys(raw).filter((id) => !KEYWORDS.has(id) && !id.startsWith('.')).map((id): GitlabJob => {

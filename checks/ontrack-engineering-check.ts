@@ -1250,8 +1250,8 @@ function forgeIntegration(root: string, integration: string, gitlab: boolean, br
   for (const why of unreadable) fail(why);
   if (integration === 'none') {
     if (gateValue === 'none') {
-      console.log(`${name}, and forge.gate is none: no pipeline, nothing to check`);
-      return true;
+      if (!unreadable.length) console.log(`${name}, and forge.gate is none: no pipeline, nothing to check`);
+      return !unreadable.length;
     }
     const branch = defaultBranch(root);
     const hit = workflows.find(({ on }) => covers(on.get('push'), 'push', branch));
