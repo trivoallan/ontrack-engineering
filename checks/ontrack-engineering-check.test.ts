@@ -3290,15 +3290,27 @@ test('ADR-0030: a fault reads the same in flow style', () => {
 });
 
 test('a workflow that cannot be read fails the check, and hides no other fault', () => {
-  const files = { '.github/workflows/a.yml': 'on: [push\n', '.github/workflows/b.yml': 'jobs: [x]\n', '.github/dependabot.yml': 'updates:\n  - package-ecosystem: npm\n' };
+  const files = { '.github/workflows/a.yml': 'on: [push\n', '.github/workflows/b.yml': 'jobs: [x]\n', '.github/workflows/c.yml': prFlow(READY, heavy('test')), '.github/dependabot.yml': 'updates:\n  - package-ecosystem: npm\n' };
   const both = /a\.yml cannot be read: [\s\S]*b\.yml cannot be read: jobs has a form the forge does not accept/;
   const pipeline = run(wired({ adrs: pipe(), files }), 'ADR-0030');
   assert.equal(pipeline.status, 1);
   assert.match(pipeline.stderr, both);
+  assert.match(pipeline.stderr, /c\.yml job test has no timeout-minutes/);
   const cost = run(wired({ adrs: { ...budget(), ...releaseTool }, files }), 'ADR-0032');
   assert.equal(cost.status, 1);
   assert.match(cost.stderr, both);
   assert.match(cost.stderr, /the npm entry rebases its pull requests/);
+  assert.match(cost.stderr, /c\.yml job test runs on drafts/);
+  const forge = ci11(integrate('up-to-date', files), [requires(false, 'test')]);
+  assert.equal(forge.status, 1);
+  assert.match(forge.stderr, both);
+  assert.match(forge.stderr, /the required status checks on main are not strict/);
+  for (const integration of ['none', 'queue']) {
+    const r = local11(integrate(integration, { '.github/workflows/a.yml': 'on: [push\n' }));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /a\.yml cannot be read/);
+    assert.doesNotMatch(r.stderr, /no committed workflow/);
+  }
 });
 
 // On GitLab: .gitlab-ci.yml, with ADR-0011 forge.vendor: gitlab.

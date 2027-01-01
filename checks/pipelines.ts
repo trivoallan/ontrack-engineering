@@ -70,20 +70,105 @@ const SCAN_ACTIONS: Record<string, Scan> = {
   'github/codeql-action/upload-sarif': 'upload-sarif',
   'zizmorcore/zizmor-action': 'zizmor',
 };
-// What may stand before the command that runs: shell keywords, variables, flags and package runners.
-const BEFORE = /^(?:(?:if|then|do|else|elif|while|until|!|\(|\{|time|exec|sudo|command|env|npx|uvx|bunx)\s+|(?:npm|pnpm|yarn|pipx)\s+(?:exec|dlx|run)\s+|mise\s+(?:exec|x)\s(?:.*?\s)?--\s+|-\S*\s+|\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)/;
-const program = (word: string) => word.replace(/^["']|["']$/g, '').replace(/^.*\//, '').replace(/[:@].*$/, '');
-
-// The scanners a shell script runs: the program of each command, or the image of a `docker run`.
-function scannersRun(script: string): Scan[] {
-  return script.replace(/\\\r?\n/g, ' ').split(/\r?\n|&&|\|\|?|;|\$\(|`/).flatMap((part) => {
-    let command = part.trim();
-    for (let m = command.match(BEFORE); m; m = command.match(BEFORE)) command = command.slice(m[0].length);
-    const words = command.split(/\s+/).map(program);
-    const ran = /^(?:docker|podman)$/.test(words[0]) && words.includes('run') ? words : words.slice(0, 1);
-    return ran.filter((w) => SCANNERS.has(w));
-  });
+// The commands of a shell script, each as its words, unquoted. Quotes, comments
+// and here-documents hold no command; `$( )`, backticks and `( )` do.
+// ponytail: a lexer, not a shell: it expands nothing.
+function commands(script: string): string[][] {
+  // An expression may hold quotes and `||`, which are not the shell's.
+  const s = script.replace(/\$\{\{.*?\}\}/gs, '_').replace(/\r\n/g, '\n');
+  const out: string[][] = [];
+  let i = 0;
+  const read = (until: string) => {
+    let words: string[] = [];
+    let word = '';
+    let inWord = false;
+    let quote = '';
+    const hereDocs: string[] = [];
+    const add = (c: string) => { word += c; inWord = true; };
+    const endWord = () => { if (inWord) words.push(word); word = ''; inWord = false; };
+    const endCommand = () => { endWord(); if (words.length) out.push(words); words = []; };
+    for (; i < s.length; i++) {
+      const c = s[i];
+      const here = !quote && !inWord && /^<<-?[ \t]*(["']?)(\w+)\1/.exec(s.slice(i, i + 80));
+      if (quote === "'") {
+        if (c === "'") quote = '';
+        else add(c);
+      } else if (c === '\\') {
+        if (s[++i] !== '\n') add(s[i] ?? '');
+      } else if ((c === '$' && s[i + 1] === '(') || (c === '`' && until !== '`')) {
+        i += c === '$' ? 2 : 1;
+        read(c === '$' ? ')' : '`');
+        add('_');
+      } else if (quote) {
+        if (c === quote) quote = '';
+        else add(c);
+      } else if (c === until) {
+        endCommand();
+        return;
+      } else if (c === '"' || c === "'") {
+        quote = c;
+        add('');
+      } else if (c === '#' && !inWord) {
+        while (i + 1 < s.length && s[i + 1] !== '\n') i++;
+      } else if (here) {
+        hereDocs.push(here[2]);
+        i += here[0].length - 1;
+      } else if (c === '(') {
+        endCommand();
+        i++;
+        read(')');
+      } else if (c === ')') {
+        // The pattern of a `case`, not a command.
+        endWord();
+        words = [];
+      } else if (c === '\n') {
+        endCommand();
+        for (const end of hereDocs.splice(0)) {
+          while (i < s.length) {
+            const next = s.indexOf('\n', i + 1);
+            const line = s.slice(i + 1, next === -1 ? s.length : next);
+            i = next === -1 ? s.length : next;
+            if (line.trim() === end) break;
+          }
+        }
+      } else if (/[;&|]/.test(c)) endCommand();
+      else if (/\s/.test(c)) endWord();
+      else add(c);
+    }
+    endCommand();
+  };
+  read('');
+  return out;
 }
+
+// What may stand before the program a command runs, besides variables and flags.
+const PREFIXES = new Set(['if', 'then', 'do', 'else', 'elif', 'while', 'until', '!', '{', 'time', 'exec', 'sudo', 'command', 'env', 'npx', 'uvx', 'bunx']);
+const RUNNERS = /^(?:npm (?:exec|x)|pnpm (?:exec|dlx)|yarn (?:exec|dlx)|pipx run)$/;
+// The flags of `docker run` that take no value.
+const DOCKER_FLAGS = /^--(?:rm|init|interactive|tty|detach|privileged|read-only|publish-all|no-healthcheck|oom-kill-disable|sig-proxy|quiet|disable-content-trust|.+=.*)$/;
+const program = (word = '') => word.replace(/^.*\//, '').replace(/[:@].*$/, '');
+
+// The program a command runs; for a container, its image and the program given to it.
+function programs(command: string[]): string[] {
+  let words = command;
+  for (;;) {
+    if (PREFIXES.has(words[0]) || /^(?:\w+=|-)/.test(words[0] ?? '')) words = words.slice(1);
+    else if (RUNNERS.test(words.slice(0, 2).join(' '))) words = words.slice(2);
+    else if (words[0] === 'mise' && /^(?:exec|x)$/.test(words[1]) && words.includes('--')) words = words.slice(words.indexOf('--') + 1);
+    else break;
+  }
+  const run = words.indexOf('run');
+  if (!/^(?:docker|podman)$/.test(words[0]) || run === -1) return [program(words[0])];
+  let at = run + 1;
+  while (words[at]?.startsWith('-')) {
+    // `-it` sets two flags, `-v x` takes a value, `-vx` holds it.
+    const short = /^-[^-]/.test(words[at]) ? words[at].slice(1).replace(/^[itdPq]+/, '') : null;
+    at += short === null ? (DOCKER_FLAGS.test(words[at]) ? 1 : 2) : short.length === 1 ? 2 : 1;
+  }
+  return [program(words[at]), program(words[at + 1])];
+}
+
+const scannersRun = (script: string): Scan[] => commands(script).flatMap(programs).filter((p) => SCANNERS.has(p));
 
 // --- YAML. The failsafe schema keeps every scalar as written: `on`, `1.10` and
 // `true` are text, and an empty value is ''.
@@ -93,10 +178,12 @@ const REFERENCE: CollectionTag = { tag: '!reference', collection: 'seq', resolve
 
 function load<T>(file: string, text: string, schema: z.ZodType<T>, customTags: CollectionTag[] = []): T {
   const fail = (why: string) => new PipelineError(`${file} cannot be read: ${why}`);
-  const docs = parseAllDocuments(text, { schema: 'failsafe', merge: customTags.length > 0, customTags });
-  // GitLab's `spec:` header is a document of its own, before the pipeline.
+  // Only GitLab takes two documents: a `spec:` header, then the pipeline.
+  const gitlab = customTags.length > 0;
+  const docs = parseAllDocuments(text, { schema: 'failsafe', merge: gitlab, customTags });
   const doc = Array.isArray(docs) ? docs.at(-1) : undefined;
   if (!doc) throw fail('it is empty');
+  if (docs.length > 1 && !gitlab) throw fail('it holds more than one YAML document');
   for (const d of docs) {
     const [problem] = [...d.errors, ...d.warnings];
     if (problem) throw fail(problem.message.split('\n')[0].replace(/:$/, ''));
@@ -148,8 +235,9 @@ const RawWorkflow = z.object({
 export function readWorkflow(file: string, text: string): Workflow {
   const raw = load(file, text, RawWorkflow);
   const on = new Map(Object.entries(raw.on).map(([event, value]): [string, Trigger] => {
-    // `schedule` holds a list, and an event alone holds nothing.
-    const filters = Filters.safeParse(typeof value === 'object' && !Array.isArray(value) ? value : {});
+    // An event holds filters or nothing; `schedule` holds a list.
+    const nothing = value === '' || value === 'null' || value === '~' || (event === 'schedule' && Array.isArray(value));
+    const filters = Filters.safeParse(nothing ? {} : value);
     if (!filters.success) throw new PipelineError(`${file} cannot be read: on.${event} has a form the forge does not accept`);
     const { paths, 'paths-ignore': ignored, ...rest } = filters.data;
     return [event, { ...rest, paths: !!(paths ?? ignored) }];
@@ -181,7 +269,7 @@ export function readWorkflow(file: string, text: string): Workflow {
 
 type Block = Record<string, unknown>;
 const KEYWORDS = new Set(['default', 'workflow', 'stages', 'types', 'variables', 'include', 'image', 'services', 'cache', 'before_script', 'after_script', 'spec']);
-const isBlock = (v: unknown): v is Block => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isBlock = (v: unknown): v is Block => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Reference);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v.flat(Infinity) : v ? [v] : []);
 // What GitLab reads as set: not an empty value, `[]` or `{}`.
 const isSet = (v: unknown) => (typeof v === 'object' && v !== null ? Object.keys(v).length > 0 : !!v);
@@ -196,26 +284,27 @@ function merged(under: Block, over: Block): Block {
 /** The root `.gitlab-ci.yml`, resolved as GitLab runs it. Throws PipelineError when it cannot be read. */
 export function readGitlabPipeline(file: string, text: string): GitlabPipeline {
   const raw = load(file, text, z.record(Text, z.unknown()), [REFERENCE]);
-  // GitLab follows a `!reference` up to ten deep; a longer one is a loop.
-  const resolved = (v: unknown, depth = 0): unknown => {
-    if (v instanceof Reference) {
-      if (depth >= 10) throw new PipelineError(`${file} cannot be read: !reference [${v.path.join(', ')}] goes more than ten deep`);
-      return resolved(v.path.reduce((at: unknown, k) => (isBlock(at) ? at[k] : undefined), raw), depth + 1);
-    }
-    if (Array.isArray(v)) return v.map((i) => resolved(i, depth));
-    return isBlock(v) ? Object.fromEntries(Object.entries(v).map(([k, i]) => [k, resolved(i, depth)])) : v;
-  };
-  const blocks = resolved(raw) as Block;
+  // `extends:` first, then `!reference`, which GitLab follows up to ten deep; a longer one is a loop.
   const extended = (id: string, seen: string[] = []): Block => {
-    const own = blocks[id];
+    const own = raw[id];
     if (!isBlock(own) || seen.includes(id)) return {};
     const parents = list(own.extends).map((p) => extended(String(p), [...seen, id]));
     return merged(parents.reduce<Block>(merged, {}), own);
   };
-  const defaults: Block = { ...(isSet(blocks.cache) ? { cache: blocks.cache } : {}), ...(isBlock(blocks.default) ? blocks.default : {}) };
-  const jobs = Object.keys(blocks).filter((id) => !KEYWORDS.has(id) && !id.startsWith('.')).map((id): GitlabJob => {
-    if (!isBlock(blocks[id])) throw new PipelineError(`${file} cannot be read: job ${id} is not a mapping`);
-    const own = extended(id);
+  const resolved = (v: unknown, depth = 0): unknown => {
+    if (v instanceof Reference) {
+      if (depth >= 10) throw new PipelineError(`${file} cannot be read: !reference [${v.path.join(', ')}] goes more than ten deep`);
+      const [id, ...keys] = v.path;
+      return resolved(keys.reduce((at: unknown, k) => (isBlock(at) ? at[k] : undefined), extended(id)), depth + 1);
+    }
+    if (Array.isArray(v)) return v.map((i) => resolved(i, depth));
+    return isBlock(v) ? Object.fromEntries(Object.entries(v).map(([k, i]) => [k, resolved(i, depth)])) : v;
+  };
+  const [cache, byDefault, workflow] = ['cache', 'default', 'workflow'].map((k) => resolved(raw[k]));
+  const defaults: Block = { ...(isSet(cache) ? { cache } : {}), ...(isBlock(byDefault) ? byDefault : {}) };
+  const jobs = Object.keys(raw).filter((id) => !KEYWORDS.has(id) && !id.startsWith('.')).map((id): GitlabJob => {
+    if (!isBlock(raw[id])) throw new PipelineError(`${file} cannot be read: job ${id} is not a mapping`);
+    const own = resolved(extended(id)) as Block;
     const inherit = isBlock(own.inherit) ? own.inherit.default : undefined;
     const given = Object.entries(defaults).filter(([k]) => inherit !== 'false' && (!Array.isArray(inherit) || inherit.includes(k)));
     const job: Block = { ...Object.fromEntries(given), ...own };
@@ -233,7 +322,7 @@ export function readGitlabPipeline(file: string, text: string): GitlabPipeline {
       scans: scannersRun(['before_script', 'script', 'after_script'].flatMap((k) => list(job[k])).join('\n')),
     };
   });
-  const rules = list(isBlock(blocks.workflow) ? blocks.workflow.rules : []).filter(isBlock);
+  const rules = list(isBlock(workflow) ? workflow.rules : []).filter(isBlock);
   return {
     changes: rules.some((r) => 'changes' in r),
     keepsDefaultBranch: rules.some((r) => /CI_DEFAULT_BRANCH/.test(String(r.if)) && isBlock(r.auto_cancel) && r.auto_cancel.on_new_commit === 'none'),

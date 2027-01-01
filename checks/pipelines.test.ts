@@ -63,12 +63,18 @@ test('env: a step holds the workflow\'s and the job\'s too', () => {
 });
 
 test('a scan is a command or an action, never a mention', () => {
-  const scans = (run: string) => workflow(step(run)).jobs[0].scans;
+  const scans = (run: string) => workflow(step(run.startsWith('|') ? run : `|\n          ${run}`)).jobs[0].scans;
   for (const run of ['grype .', './bin/grype .', 'npm ci && grype .', 'mise exec -- grype .', 'mise exec grype@1 -- grype .', 'FOO="a b" sudo grype .', 'docker run --rm anchore/grype:latest .', 'if true; then grype .; fi', '|\n          set -e\n          syft . \\\n            | grype\n']) {
     assert.deepEqual(scans(run), ['grype'], run);
   }
   assert.deepEqual(scans('npx -y semgrep ci; uvx zizmor .'), ['semgrep', 'zizmor']);
   for (const run of ['echo grype', 'mise install grype', 'cat grype.json', '|\n          # grype .\n          npm test\n']) assert.deepEqual(scans(run), [], run);
+  for (const run of ['|\n          # example; grype .\n', 'echo "example; grype ."', "echo 'a && grype'", 'docker run --name grype alpine echo hi', 'docker run -it -v grype:/x -w/src alpine', 'echo ${{ inputs.x || \'grype\' }}', '|\n          cat <<EOF > x\n          grype .\n          EOF\n', '|\n          case $t in\n            grype) echo x ;;\n          esac\n', 'npm run grype', 'docker ps']) {
+    assert.deepEqual(scans(run), [], run);
+  }
+  for (const run of ['echo "found $(grype .)"', 'x=`grype .`', '(cd x && grype .)', '"./bin/grype" .', 'docker run --rm -it -v "$PWD:/src" --name scan reg.io:5000/anchore/grype:v1 dir:/src', 'docker run tools grype .', '|\n          cat <<\'EOF\'\n          x\n          EOF\n          grype .\n', 'echo a\\;b; grype .', 'npm exec -- grype .']) {
+    assert.deepEqual(scans(run), ['grype'], run);
+  }
   const uses = (action: string) => workflow(`jobs:\n  a:\n    steps:\n      # anchore/scan-action@v1\n      - uses: ${action}@abc\n`).jobs[0].scans;
   assert.deepEqual(['anchore/scan-action', 'github/codeql-action/upload-sarif', 'actions/checkout'].map(uses), [['grype'], ['upload-sarif'], []]);
 });
@@ -84,6 +90,9 @@ test('a file the forge would refuse throws, naming where', () => {
     ['jobs:\n  a:\n    steps: [x]', /jobs\.a\.steps\.0 has a form/],
     ['on:\n  push:\n    branches: { a: b }', /on\.push has a form/],
     ['jobs: *none', /cannot be read/],
+    ['on: push\n---\non: push', /more than one YAML document/],
+    ['on: { push: [main] }', /on\.push has a form/],
+    ['on: { push: main }', /on\.push has a form/],
   ];
   for (const [text, why] of refused) assert.throws(() => workflow(text), (e) => e instanceof PipelineError && why.test(e.message), text);
 });
@@ -125,6 +134,9 @@ b: { script: !reference [.gone, script], id_tokens: { T: { aud: x } }, secrets: 
 `);
   assert.deepEqual([jobs[0].scans, jobs[0].changes, jobs[0].environment], [['grype'], true, true]);
   assert.deepEqual([jobs[1].scans, jobs[1].idTokens, jobs[1].secrets, jobs[1].release, jobs[1].environment], [[], true, true, true, false]);
+  // `extends:` applies before a reference is followed.
+  const child = gitlab('.base: { script: [grype .] }\n.child: { extends: .base }\na: { script: !reference [.child, script] }\n');
+  assert.deepEqual(child.jobs[0].scans, ['grype']);
   assert.throws(() => gitlab('a: { script: !reference [a, script] }'), /!reference \[a, script\] goes more than ten deep/);
   assert.throws(() => gitlab('a: [x]'), /job a is not a mapping/);
 });

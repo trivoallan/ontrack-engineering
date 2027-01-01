@@ -1113,11 +1113,11 @@ function license(root: string, file: string): number {
   return failed ? 1 : 0;
 }
 
-// The committed workflows, read; a PipelineError names every one that cannot be.
+// The committed workflows, and why the others cannot be read.
 // A tracked file the working tree no longer holds is left out.
-function workflowsOf(root: string): Workflow[] {
+function workflowsOf(root: string): { workflows: Workflow[]; unreadable: string[] } {
   const unreadable: string[] = [];
-  const read = matching(tracked(root), WORKFLOWS).filter((f) => existsSync(join(root, f))).flatMap((f) => {
+  const workflows = matching(tracked(root), WORKFLOWS).filter((f) => existsSync(join(root, f))).flatMap((f) => {
     try {
       return [readWorkflow(f, readFileSync(join(root, f), 'utf8'))];
     } catch (e) {
@@ -1126,8 +1126,14 @@ function workflowsOf(root: string): Workflow[] {
       return [];
     }
   });
+  return { workflows, unreadable };
+}
+
+// Every committed workflow, for a check that looks for one: without them all, it can say nothing.
+function allWorkflows(root: string): Workflow[] {
+  const { workflows, unreadable } = workflowsOf(root);
   if (unreadable.length) throw new PipelineError(unreadable.join('\n'));
-  return read;
+  return workflows;
 }
 
 // ADR-0011: forge.gate is wiring; forge.audit runs zizmor on what the workflows say.
@@ -1240,7 +1246,8 @@ function forgeIntegration(root: string, integration: string, gitlab: boolean, br
     console.log(`${name}, merge settings and triggers are not read on GitLab`);
     return true;
   }
-  const workflows = workflowsOf(root);
+  const { workflows, unreadable } = workflowsOf(root);
+  for (const why of unreadable) fail(why);
   if (integration === 'none') {
     if (gateValue === 'none') {
       console.log(`${name}, and forge.gate is none: no pipeline, nothing to check`);
@@ -1248,14 +1255,16 @@ function forgeIntegration(root: string, integration: string, gitlab: boolean, br
     }
     const branch = defaultBranch(root);
     const hit = workflows.find(({ on }) => covers(on.get('push'), 'push', branch));
+    // What an unreadable workflow runs on is unknown: only its own fault is said.
+    if (!hit && unreadable.length) return false;
     if (!hit) return fail(`no committed workflow runs on a push to ${branch}, so a broken ${branch} would go unseen`);
     console.log(`${name}, ${hit.file} runs on a push to ${branch}`);
-    return true;
+    return !unreadable.length;
   }
-  let ok = true;
+  let ok = !unreadable.length;
   if (integration === 'queue') {
     const queued = workflows.filter(({ on }) => on.has('merge_group'));
-    if (!queued.length) ok = fail('no committed workflow runs on merge_group, so the queue would wait for checks that never run');
+    if (!queued.length && !unreadable.length) ok = fail('no committed workflow runs on merge_group, so the queue would wait for checks that never run');
     for (const { file, on, jobs } of workflows) {
       const uploads = jobs.some((j) => j.steps.some((s) => s.uses === 'github/codeql-action/analyze' || s.uses === 'github/codeql-action/upload-sarif'));
       if (uploads && !on.has('merge_group')) ok = fail(`${file} uploads code scanning results and does not run on merge_group`);
@@ -1801,7 +1810,7 @@ function channels(root: string, file: string): boolean {
   const twice = listed.find((c, i) => listed.indexOf(c) !== i);
   if (twice) return fail(`holds ${twice} twice`);
   const name = `ADR-0008: docs.channels is ${listed.join(', ')}`;
-  const deploys = workflowsOf(root).filter(({ jobs }) => jobs.some((j) => j.steps.some((s) => s.uses === DEPLOY)));
+  const deploys = allWorkflows(root).filter(({ jobs }) => jobs.some((j) => j.steps.some((s) => s.uses === DEPLOY)));
   if (!deploys.length) {
     console.log(`${name}, but no workflow holds ${DEPLOY}, so the triggers are not checked`);
     return true;
@@ -1840,7 +1849,7 @@ function vulnerabilities(root: string, file: string): number {
     return 0;
   }
   const files = tracked(root);
-  const scans = workflowsOf(root).filter(({ jobs }) => jobs.some((j) => j.scans.includes('grype')));
+  const scans = allWorkflows(root).filter(({ jobs }) => jobs.some((j) => j.scans.includes('grype')));
   if (!scans.length) {
     console.error(`${name}, but no workflow runs Grype: use anchore/scan-action, or run \`grype\``);
     return 1;
@@ -1977,12 +1986,12 @@ function pipeline(root: string, file: string): number {
     if (!faults.length) console.log('ADR-0030: .gitlab-ci.yml follows the rules');
     return faults.length ? 1 : 0;
   }
-  const workflows = workflowsOf(root);
-  if (!workflows.length) {
+  const { workflows, unreadable } = workflowsOf(root);
+  if (!workflows.length && !unreadable.length) {
     console.log('ADR-0030: no workflow is committed, nothing to check');
     return 0;
   }
-  const faults: string[] = [];
+  const faults = [...unreadable];
   const narrowed: Workflow[] = [];
   for (const workflow of workflows) {
     const { file: f, on, concurrency: c, jobs } = workflow;
@@ -2183,14 +2192,8 @@ function ciCostControl(root: string, file: string): number {
     const prefix = typeof tool === 'string' ? TOOLS[0][3][tool] : undefined;
     const queue = toolRuling(root, 'ADR-0011', 'forge', 'integration').value === 'queue';
     if (!prefix && !queue) unread.push('no accepted ADR-0012 names a release tool, so rule 1 is not read');
-    let workflows: Workflow[] = [];
-    try {
-      workflows = workflowsOf(root);
-    } catch (e) {
-      // Reported with the bots' faults, which it must not hide.
-      if (!(e instanceof PipelineError)) throw e;
-      faults.push(e.message);
-    }
+    const { workflows, unreadable } = workflowsOf(root);
+    faults.push(...unreadable);
     for (const { file: f, on, jobs } of workflows) {
       const pr = on.get('pull_request');
       if (!pr) continue;
