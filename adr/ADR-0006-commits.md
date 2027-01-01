@@ -7,7 +7,7 @@ summary: >-
   Recommended: commitlint checks them, when versions come from commit
   messages.
 status: proposed
-revision: 2
+revision: 3
 date:
 authors: []
 supersedes: []
@@ -80,7 +80,10 @@ runs it from your repository's root, and it reads the keys you ruled:
   check fails and names the missing one. In a new repository with no
   `origin` remote yet, it reads every commit. If your CI checkout has no
   `origin/HEAD`, append the base you compare to, as in
-  `check: npx --no-install ontrack-engineering-check ADR-0006 --from origin/main`;
+  `check: npx --no-install ontrack-engineering-check ADR-0006 --from origin/main`.
+  On a `dependabot/` branch, when ADR-0018 (dependencies) rules Dependabot,
+  the case and length rules are off. You set the type and scope of its
+  messages, not their wording;
 - with `hook` or `none`, it prints that there is nothing to check, and
   passes.
 
@@ -155,3 +158,4 @@ whoever needs it links here. See ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: in a new repository with no `origin` remote, the check reads every commit instead of failing on a missing `origin/HEAD`. The keys are unchanged: nothing to rule on again.
+- Revision 3: on a branch Dependabot opens, the check lints the type and the scope, not the case nor the length. The keys are unchanged: nothing to rule on again.

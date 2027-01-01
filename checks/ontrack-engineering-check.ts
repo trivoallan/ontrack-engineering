@@ -202,6 +202,10 @@ function rulingBase(verdict: Verdict, root: string, name: string, from: string):
   }
 }
 
+// A repository sets the type and the scope of Dependabot's messages (`commit-message`), not their
+// wording: a capital after the prefix, a long title, long lines in the body.
+const DEPENDABOT_RULES = { 'subject-case': [0], 'header-max-length': [0], 'body-max-line-length': [0], 'footer-max-line-length': [0] };
+
 function commits(verdict: Verdict, root: string, file: string, { from }: Options): void {
   const { tool } = traitsOf(CommitsTool, 'ADR-0006', 'commits', file);
   if (tool === 'hook' || tool === 'none') {
@@ -213,9 +217,13 @@ function commits(verdict: Verdict, root: string, file: string, { from }: Options
 
   const conventional = resolveFrom(root, '@commitlint/config-conventional');
   const cli = join(dirname(resolveFrom(root, '@commitlint/cli/package.json')), 'cli.js');
-  const rules = scopes.length
-    ? { 'scope-enum': [2, 'always', scopes] }
-    : { 'scope-empty': [2, 'always'] };
+  const { name } = currentBranch(root);
+  const byDependabot = name.startsWith('dependabot/') && toolBranch(root, name).ruled?.tool === 'dependabot';
+  if (byDependabot) verdict.fact(`ADR-0006: ${name} is a Dependabot branch (${ref('ADR-0018')} dependencies.updater: dependabot), so the case and length rules are off`);
+  const rules = {
+    ...(scopes.length ? { 'scope-enum': [2, 'always', scopes] } : { 'scope-empty': [2, 'always'] }),
+    ...(byDependabot ? DEPENDABOT_RULES : {}),
+  };
   // Outside the repository, removed afterwards: the check writes nothing in it.
   const tmp = mkdtempSync(join(tmpdir(), 'ontrack-engineering-check-'));
   try {
@@ -524,6 +532,22 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
   return { found: true, why: `no ADR in force rules ${group}.${key}` };
 }
 
+// The tool that opened the branch `name`, when an ADR in force rules it; else `hint` says why
+// the name is not exempt, empty when no known tool opens such a name.
+function toolBranch(root: string, name: string): { ruled?: { tool: string; ruling: string }; hint: string } {
+  // Only a name opened by a known tool reads ADR-0012 and ADR-0018.
+  const row = TOOLS.find(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
+  if (!row) return { hint: '' };
+  const [adr, group, key, toolPrefixes] = row;
+  const [tool, prefix] = Object.entries(toolPrefixes).find(([, p]) => name.startsWith(p)) ?? [];
+  const { found, value, why } = toolRuling(root, adr, group, key);
+  if (typeof value === 'string' && Object.hasOwn(toolPrefixes, value) && toolPrefixes[value] === prefix) {
+    return { ruled: { tool: value, ruling: `${ref(adr)} ${group}.${key}: ${value}` }, hint: '' };
+  }
+  if (why) return { hint: ` (not exempt: ${why})` };
+  return { hint: found ? ` (not exempt: ${ref(adr)} ${group}.${key} is not ${tool})` : ` (not exempt: no ${ref(adr)} in docs/adr/*/ rules ${group}.${key})` };
+}
+
 function branching(verdict: Verdict, root: string, file: string, { branch }: Options): void {
   // Both parts run, so one run shows every problem.
   verdict.attempt(() => branchName(verdict, root, traitsOf(Branching, 'ADR-0009', 'branching', file).prefixes, branch));
@@ -631,23 +655,12 @@ function branchName(verdict: Verdict, root: string, prefixes: string[], branch?:
     verdict.fact(`ADR-0009: ${name} is the default branch, nothing to check`);
     return;
   }
-  // Only a name opened by a known tool reads ADR-0012 and ADR-0018.
-  const row = TOOLS.find(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
-  let hint = '';
-  if (row) {
-    const [adr, group, key, toolPrefixes] = row;
-    const [tool, prefix] = Object.entries(toolPrefixes).find(([, p]) => name.startsWith(p)) ?? [];
-    const { found, value, why } = toolRuling(root, adr, group, key);
-    if (typeof value === 'string' && Object.hasOwn(toolPrefixes, value) && toolPrefixes[value] === prefix) {
-      verdict.fact(`ADR-0009: ${name} is a tool branch (${ref(adr)} ${group}.${key}: ${value}), nothing to check`);
-      return;
-    }
-    hint = why
-      ? ` (not exempt: ${why})`
-      : found
-        ? ` (not exempt: ${ref(adr)} ${group}.${key} is not ${tool})`
-        : ` (not exempt: no ${ref(adr)} in docs/adr/*/ rules ${group}.${key})`;
+  const { ruled, hint: notExempt } = toolBranch(root, name);
+  if (ruled) {
+    verdict.fact(`ADR-0009: ${name} is a tool branch (${ruled.ruling}), nothing to check`);
+    return;
   }
+  let hint = notExempt;
   const form = new RegExp(`^(?:${prefixes.map(esc).join('|')})/[a-z0-9]+(?:-[a-z0-9]+)*$`);
   if (form.test(name)) {
     verdict.fact(`ADR-0009: branch ${name} matches branching.prefixes`);
