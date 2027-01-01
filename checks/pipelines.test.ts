@@ -90,6 +90,7 @@ test('a file the forge would refuse throws, naming where', () => {
     ['jobs:\n  a:\n    steps: [x]', /jobs\.a\.steps\.0 has a form/],
     ['on:\n  push:\n    branches: { a: b }', /on\.push has a form/],
     ['jobs: *none', /cannot be read/],
+    ['on: push\njobs:\n  a:\n    steps: &s [*s]', /jobs\.a\.steps\.0 is an alias of what holds it/],
     ['on: push\n---\non: push', /more than one YAML document/],
     ['on: { push: [main] }', /on\.push has a form/],
     ['on: { push: main }', /on\.push has a form/],
@@ -137,6 +138,9 @@ b: { script: !reference [.gone, script], id_tokens: { T: { aud: x } }, secrets: 
   // `extends:` applies before a reference is followed.
   const child = gitlab('.base: { script: [grype .] }\n.child: { extends: .base }\na: { script: !reference [.child, script] }\n');
   assert.deepEqual(child.jobs[0].scans, ['grype']);
+  assert.throws(() => gitlab('.unused: &u { x: *u }\na: { script: x }'), /\.unused\.x is an alias of what holds it/);
+  const keeps = (condition: string) => gitlab(`workflow: { rules: [{ if: '${condition}', auto_cancel: { on_new_commit: none } }, { when: always }] }\na: { script: x }`).keepsDefaultBranch;
+  assert.deepEqual(['$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH', '$CI_DEFAULT_BRANCH == $CI_COMMIT_REF_NAME', '$CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH', '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH'].map(keeps), [true, true, false, false]);
   assert.throws(() => gitlab('.unused: { script: !reference [.unused, script] }\na: { script: x }'), /more than ten deep/);
   assert.throws(() => gitlab('a: { script: !reference [a, script] }'), /!reference \[a, script\] goes more than ten deep/);
   assert.throws(() => gitlab('a: [x]'), /job a is not a mapping/);

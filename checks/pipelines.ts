@@ -196,6 +196,18 @@ const scannersRun = (script: string): Scan[] => commands(script).flatMap(program
 class Reference { path: string[]; constructor(path: string[]) { this.path = path; } }
 const REFERENCE: CollectionTag = { tag: '!reference', collection: 'seq', resolve: (seq) => new Reference(seq.toJSON() as string[]) as never };
 
+// Where an alias stands for something that holds it, or null.
+function loop(v: unknown, path: string[] = [], above: unknown[] = [], done = new Set<unknown>()): string[] | null {
+  if (typeof v !== 'object' || v === null || done.has(v)) return null;
+  if (above.includes(v)) return path;
+  for (const [k, item] of Object.entries(v)) {
+    const at = loop(item, [...path, k], [...above, v], done);
+    if (at) return at;
+  }
+  done.add(v);
+  return null;
+}
+
 function load<T>(file: string, text: string, schema: z.ZodType<T>, customTags: CollectionTag[] = []): T {
   const fail = (why: string) => new PipelineError(`${file} cannot be read: ${why}`);
   // Only GitLab takes two documents: a `spec:` header, then the pipeline.
@@ -214,6 +226,8 @@ function load<T>(file: string, text: string, schema: z.ZodType<T>, customTags: C
   } catch (e) {
     throw fail((e as Error).message);
   }
+  const at = loop(value);
+  if (at) throw fail(`${at.join('.')} is an alias of what holds it`);
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
   const [issue] = parsed.error.issues;
@@ -296,6 +310,9 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v.flat(Infinity) : v
 // What GitLab reads as set: not an empty value, `[]` or `{}`.
 const isSet = (v: unknown) => (typeof v === 'object' && v !== null ? Object.keys(v).length > 0 : !!v);
 
+// The condition that selects the default branch, either way round.
+const IS_DEFAULT = /\$CI_COMMIT_(?:BRANCH|REF_NAME)\s*==\s*\$CI_DEFAULT_BRANCH\b|\$CI_DEFAULT_BRANCH\s*==\s*\$CI_COMMIT_(?:BRANCH|REF_NAME)\b/;
+
 // `over` on top of `under`: maps merge key by key, anything else replaces.
 function merged(under: Block, over: Block): Block {
   const out = { ...under };
@@ -349,7 +366,7 @@ export function readGitlabPipeline(file: string, text: string): GitlabPipeline {
   const rules = list(isBlock(workflow) ? workflow.rules : []).filter(isBlock);
   return {
     changes: rules.some((r) => 'changes' in r),
-    keepsDefaultBranch: rules.some((r) => /CI_DEFAULT_BRANCH/.test(String(r.if)) && isBlock(r.auto_cancel) && r.auto_cancel.on_new_commit === 'none'),
+    keepsDefaultBranch: rules.some((r) => IS_DEFAULT.test(String(r.if)) && isBlock(r.auto_cancel) && r.auto_cancel.on_new_commit === 'none'),
     jobs,
   };
 }
