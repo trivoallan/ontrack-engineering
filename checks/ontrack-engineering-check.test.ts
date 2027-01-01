@@ -746,10 +746,12 @@ test('ADR-0009: default branch', () => {
 
 test('ADR-0009: default branch without origin/HEAD', () => {
   const dir = wired({ adrs: branchingAdr('[feat]') });
+  git(dir, 'branch', '-M', 'main');
+  assert.match(runWith(dir, ['ADR-0009']).stdout, /main is the default branch/);
   git(dir, 'branch', '-m', 'master');
   const r = runWith(dir, ['ADR-0009']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /master is the default branch/);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /branch master is not .*; origin\/HEAD is not set, so main is taken for the default branch: if it is master, run git remote set-head origin --auto/);
 });
 
 const releaseAdr = (tool: string) => ({ 'ADR-0012-delivery.md': `  delivery:\n    release_tool: ${tool}` });
@@ -3655,8 +3657,22 @@ test('ADR-0033: a report needs a covers commit of the branch and a findings sect
   assert.equal(r.status, 1);
   assert.match(r.stderr, /has no ## Findings section/);
   assert.match(r.stderr, /which is not a commit of this branch/);
+  // A ref moves with the branch: the report would never go stale.
+  commitFiles(dir, { 'docs/reviews/feat-x/security.md': report('HEAD') });
+  assert.match(runWith(dir, ['ADR-0033']).stderr, /covers HEAD, which is not a commit id: write the commit's SHA/);
   commitFiles(dir, { 'docs/reviews/feat-x/security.md': '# no frontmatter\n\n## Findings\n' });
   assert.match(runWith(dir, ['ADR-0033']).stderr, /names no covers: commit/);
+});
+
+test('ADR-0033: a git read that fails is never an untouched path', () => {
+  const dir = branched({ adrs: reviewsAdr(), branch: 'feat/x', commits: [{ 'src/a.ts': 'x' }] });
+  // No commit in common with the base, as in a clone too shallow to hold it.
+  git(dir, 'switch', '-q', '--orphan', 'feat/y');
+  git(dir, 'checkout', '-q', 'feat/x', '--', '.');
+  git(dir, 'commit', '-q', '-m', 'chore: new root');
+  const r = runWith(dir, ['ADR-0033']);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^ADR-0033: git diff failed: .*no merge base/m);
 });
 
 test('ADR-0033: with Claude Code, each entry\'s plugin is enabled', () => {

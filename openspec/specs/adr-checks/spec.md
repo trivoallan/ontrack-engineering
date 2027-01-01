@@ -311,7 +311,7 @@ the value of `--branch <name>` when given, else the first that is set and not
 empty of `GITHUB_HEAD_REF`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` and
 `CI_COMMIT_BRANCH`, else the repository's current branch. When there is no
 name, or the name is the default branch (the branch `origin/HEAD` points to,
-or `main` or `master` when `origin/HEAD` is not set), the check SHALL print
+or `main` when `origin/HEAD` is not set), the check SHALL print
 that there is nothing to check and exit `0`. When the name starts with the prefix of a tool the repository's ADRs
 rule, the check SHALL print that it is a tool branch with nothing to check and exit `0`.
 A tool is ruled when ADR-0012 `delivery.release_tool` or ADR-0018
@@ -323,7 +323,9 @@ failure SHALL say why the branch is not exempt. Otherwise the
 name SHALL be `<prefix>/<description>`, where `<prefix>` is one of
 `branching.prefixes` and `<description>` is lower-case words of letters and
 digits joined by single hyphens; the check SHALL exit `0` when it is, and
-non-zero otherwise, naming the allowed prefixes and the form. When
+non-zero otherwise, naming the allowed prefixes and the form. When it refuses
+a name without `/` while `origin/HEAD` is not set, it SHALL also say that `main`
+is taken for the default branch, and give `git remote set-head origin --auto`. When
 `branching.prefixes` is absent, empty, or not a list, the check SHALL exit
 non-zero and say it is not set.
 
@@ -373,6 +375,10 @@ SHALL fail and say the merge settings cannot be read.
 #### Scenario: Default branch
 - **WHEN** `origin/HEAD` points to `origin/main` and the current branch is `main`
 - **THEN** the check prints `ADR-0009: main is the default branch, nothing to check` and exits `0` outside GitHub Actions
+
+#### Scenario: Default branch under another name, without origin/HEAD
+- **WHEN** `origin/HEAD` is not set and the current branch is `master`
+- **THEN** the check exits non-zero and says to run `git remote set-head origin --auto` if `master` is the default branch
 
 #### Scenario: Tool branch exempt when its tool is ruled
 - **WHEN** ADR-0012 is accepted with `delivery.release_tool: release-please` and the branch is `release-please--branches--main`
@@ -1819,7 +1825,7 @@ The check MUST NOT create, modify or delete any file.
 - **THEN** the check exits non-zero and names the entry
 
 ### Requirement: ADR-0033 reviews check
-`ontrack-engineering-check ADR-0033` SHALL pass when `reviews` is `[]`, and fail when an entry lacks a key, holds an unknown `at`, an empty `paths`, a `kind` that is not kebab-case or appears twice. When an accepted ADR-0017 holds `claude-code` in `agent.hosts`, it SHALL fail when `.claude/settings.json` does not enable an entry's `plugin` that is not `none`. For each `pr` entry, on a branch that is neither the default branch nor a release or dependency tool branch, it SHALL read the diff against the base, and when it touches the entry's `paths`, require `docs/reviews/<branch, / written ->/<kind>.md`. For each `release` entry, it SHALL read the version from `package.json`, else `pyproject.toml`, and the commits since the tag before `v<version>`, up to that tag or `HEAD`; when one touches the `paths`, it SHALL require `docs/releases/v<version>/<kind>.md`. A required report SHALL fail when it is missing, has no `## Findings` section, names no `covers:` commit or one that is not an ancestor, or when a later commit touches the `paths`. It SHALL exit 78 when nothing failed but no version could be read.
+`ontrack-engineering-check ADR-0033` SHALL pass when `reviews` is `[]`, and fail when an entry lacks a key, holds an unknown `at`, an empty `paths`, a `kind` that is not kebab-case or appears twice. When an accepted ADR-0017 holds `claude-code` in `agent.hosts`, it SHALL fail when `.claude/settings.json` does not enable an entry's `plugin` that is not `none`. For each `pr` entry, on a branch that is neither the default branch nor a release or dependency tool branch, it SHALL read the diff against the base, and when it touches the entry's `paths`, require `docs/reviews/<branch, / written ->/<kind>.md`. For each `release` entry, it SHALL read the version from `package.json`, else `pyproject.toml`, and the commits since the tag before `v<version>`, up to that tag or `HEAD`; when one touches the `paths`, it SHALL require `docs/releases/v<version>/<kind>.md`. A required report SHALL fail when it is missing, has no `## Findings` section, names no `covers:` commit, names it by anything but its SHA, full or abbreviated to seven characters or more, or names one that is not an ancestor, or when a later commit touches the `paths`. It SHALL exit 78 when nothing failed but no version could be read.
 
 #### Scenario: Nothing imposed
 - **WHEN** `reviews` is `[]`
@@ -1836,6 +1842,10 @@ The check MUST NOT create, modify or delete any file.
 #### Scenario: Tool branch
 - **WHEN** the branch is `dependabot/npm/x`
 - **THEN** no `pr` report is due
+
+#### Scenario: A ref in covers
+- **WHEN** the report's `covers:` is `HEAD`, a tag or a branch name
+- **THEN** the check exits non-zero and says to write the commit's SHA
 
 ### Requirement: The rulings come from ONTRACK_TRAITS
 A check SHALL read every trait it acts on, its own ADR's and another ADR's,
@@ -1873,3 +1883,18 @@ with ontrack's message.
 #### Scenario: Run by hand, two ADRs decide one key
 - **WHEN** `ONTRACK_TRAITS` is not set and two accepted ADRs, neither superseding the other, decide `dependencies.updater`
 - **THEN** the check exits `1` with ontrack's message naming the trait
+
+### Requirement: A failed read of the history fails the check
+A check that reads the branch's history with git (its branch, its base, the
+tags, the commits after a report) SHALL exit non-zero when a git command
+fails, and SHALL name that command and print what git said. It MUST NOT take
+the failure for an empty answer. A ref that does not exist, a detached
+checkout and a repository without tags SHALL stay ordinary answers.
+
+#### Scenario: No commit in common with the base
+- **WHEN** ADR-0033 rules a `pr` review and the clone is too shallow to hold a commit the branch shares with its base
+- **THEN** the check exits non-zero and says `git diff` failed, instead of saying that the branch touches no paths
+
+#### Scenario: No tag yet
+- **WHEN** ADR-0033 rules a `release` review and the repository has no tag
+- **THEN** the check reads every commit up to `HEAD`

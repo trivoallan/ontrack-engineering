@@ -13,7 +13,7 @@ authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0033
 instructions:
-  - "When a ready pull request touches the `paths` of a `reviews` entry, commit its report where ADR-0033 says, with a `covers:` commit. After a later commit on those paths, review only the commits since `covers:`, add that pass to the report and move `covers:`. While the pull request is a draft, run its check with `--draft`."
+  - "When a ready pull request touches the `paths` of a `reviews` entry, commit its report where ADR-0033 says, with the SHA of the last commit read in `covers:`. After a later commit on those paths, review only the commits since `covers:`, add that pass to the report and move `covers:`. While the pull request is a draft, run its check with `--draft`."
   - "Run each review from a fresh subagent that did not write the change, with the entry's `skill`. End the report with a `## Findings` section, which a person fills in unless `review.by` is `agent`."
   - "A security report never describes a vulnerability that is not public. It says there is none, or that one went to the forge's private channel."
 traits:
@@ -40,9 +40,9 @@ shares its blind spots.
 **What ontrack-engineering fixes**, for each entry of `reviews`:
 
 1. **A change to the entry's `paths` calls for a committed report.**
-2. **The report names the commit it covers**, in a `covers:` key. A later
-   commit on the paths makes it stale: the next pass reads only the
-   commits since.
+2. **The report names the commit it covers**, by SHA, in `covers:`. A
+   later commit on the paths makes it stale: the next pass reads only
+   the commits since.
 3. **A fresh subagent runs the review**, with the entry's `skill`.
 4. **The report ends with a findings section**, which a person fills in,
    unless [ADR-0022, review and merge](ADR-0022-review-and-merge.md) lets
