@@ -747,6 +747,13 @@ test('ADR-0009: a git read that fails does not hide the merge settings', () => {
   assert.match(r.stdout, /merge settings not read outside GitHub Actions/);
 });
 
+test('ADR-0009: prefixes not ruled do not hide the merge settings', () => {
+  const r = ci09(branched({ adrs: branchingAdr('') }), { ...squashOnly, rebaseMergeAllowed: true });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /branching\.prefixes is not set/);
+  assert.match(r.stderr, /rebase is allowed/);
+});
+
 test('ADR-0009: default branch', () => {
   const r = runWith(branched({ adrs: branchingAdr('[feat]') }), ['ADR-0009']);
   assert.equal(r.status, 0, r.stderr);
@@ -1033,6 +1040,16 @@ test('ADR-0016: complete change not archived', () => {
   const r = withChanges({ 'openspec/changes/add-x/tasks.md': '# Tasks\n\n- [x] 1.1 Do it\n- [ X ] 1.2 Then this\n' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /^ADR-0016: change add-x has every task checked; archive it in this pull request \(openspec archive add-x\)$/m);
+});
+
+test('ADR-0016: a schema not ruled does not hide a complete change', () => {
+  const dir = branched({ adrs: changesAdr('openspec', ''), files: { ...openspecFiles('spec-driven'), 'openspec/changes/add-x/tasks.md': '- [x] 1.1 Do it\n' } });
+  const log = stub(dir, 'openspec');
+  const r = runWith(dir, ['ADR-0016']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changes\.schema is not set/);
+  assert.match(r.stderr, /change add-x has every task checked/);
+  assert.equal(log(), 'validate --all --no-interactive\n');
 });
 
 test('ADR-0016: change with an open task', () => {

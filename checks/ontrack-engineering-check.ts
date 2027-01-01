@@ -525,9 +525,8 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
 }
 
 function branching(verdict: Verdict, root: string, file: string, { branch }: Options): void {
-  const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file);
   // Both parts run, so one run shows every problem.
-  verdict.attempt(() => branchName(verdict, root, prefixes, branch));
+  verdict.attempt(() => branchName(verdict, root, traitsOf(Branching, 'ADR-0009', 'branching', file).prefixes, branch));
   verdict.attempt(() => mergeSettings(verdict, root, file));
 }
 
@@ -685,9 +684,28 @@ function changes(verdict: Verdict, root: string, file: string): void {
     verdict.fact(`ADR-0016: changes.framework is ${framework}, nothing to check`);
     return;
   }
-  const { schema } = traitsOf(ChangesSchema, 'ADR-0016', 'changes', file);
-  if (schema === 'none') throw new CheckError('ADR-0016: changes.schema is none, which goes with changes.framework: none, not openspec');
+  // Every part runs, whatever the others say, so one run shows every problem.
+  const schema = verdict.attempt(() => {
+    const ruled = traitsOf(ChangesSchema, 'ADR-0016', 'changes', file).schema;
+    if (ruled === 'none') throw new CheckError('ADR-0016: changes.schema is none, which goes with changes.framework: none, not openspec');
+    return ruled;
+  });
+  if (schema) configSchema(verdict, root, schema);
+  const trait = 'ADR-0016: changes.framework is openspec';
+  verdict.attempt(() => {
+    if (schema && !verdict.tool(runTool(root, 'openspec', ['schema', 'validate', schema], trait))) {
+      // openspec ships spec-driven only: any other schema is a copy the repository commits.
+      if (!existsSync(join(root, 'openspec', 'schemas', schema))) {
+        verdict.fault(`ADR-0016: changes.schema is ${schema}, which openspec does not ship: copy it into openspec/schemas/${schema}/ as ADR-0016 says, or rule spec-driven`);
+      }
+    }
+    verdict.tool(runTool(root, 'openspec', ['validate', '--all', '--no-interactive'], trait));
+  });
+  unarchived(verdict, root);
+}
 
+// The schema openspec/config.yaml names is the ruled one.
+function configSchema(verdict: Verdict, root: string, schema: string): void {
   const config = ['openspec/config.yaml', 'openspec/config.yml'].find((p) => existsSync(join(root, p)));
   const line = config && readFileSync(join(root, config), 'utf8').split(/\r?\n/).map((l) => l.match(/^schema:(.*)$/)).find(Boolean);
   const used = line ? scalar(line[1]) : '';
@@ -698,18 +716,6 @@ function changes(verdict: Verdict, root: string, file: string): void {
       ? `ADR-0016: changes.schema is ${schema}, but ${config} has schema: ${used || '(none)'}`
       : `ADR-0016: changes.schema is ${schema}, but there is no openspec/config.yaml`);
   }
-  // The commands run whatever the config says, so one run shows every problem.
-  const trait = 'ADR-0016: changes.framework is openspec';
-  verdict.attempt(() => {
-    if (!verdict.tool(runTool(root, 'openspec', ['schema', 'validate', schema], trait))) {
-      // openspec ships spec-driven only: any other schema is a copy the repository commits.
-      if (!existsSync(join(root, 'openspec', 'schemas', schema))) {
-        verdict.fault(`ADR-0016: changes.schema is ${schema}, which openspec does not ship: copy it into openspec/schemas/${schema}/ as ADR-0016 says, or rule spec-driven`);
-      }
-    }
-    verdict.tool(runTool(root, 'openspec', ['validate', '--all', '--no-interactive'], trait));
-  });
-  unarchived(verdict, root);
 }
 
 // ponytail: openspec's checkbox rule copied (`- [..]`, done when the box holds only x);
