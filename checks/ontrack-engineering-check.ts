@@ -13,14 +13,13 @@ import { z } from 'zod';
 import { HistoryError, baseOf, branchTouches, commitsAfter, currentBranch, defaultBranch, rangeTouches, versionRange } from './branch-history.ts';
 import { PipelineError, readGitlabPipeline, readWorkflow, type Job, type Step, type Trigger, type Workflow } from './pipelines.ts';
 import { codeSpanRule, referenceRule } from './reading-load.ts';
+import { CheckError, Verdict } from './verdict.ts';
 import { frontSummary, parseGlossary, readingRule, renderFiles, sentenceRule, styleName, words } from './glossary.ts';
-
-class CheckError extends Error {}
 
 // A trait value as groupOf returns it, before a schema has looked at it.
 type Trait = string | string[];
 type Traits = Record<string, Trait>;
-type Check = (root: string, file: string, opts: Options) => number;
+type Check = (verdict: Verdict, root: string, file: string, opts: Options) => void;
 
 // The directory under docs/adr/ that holds the repository's copies of this
 // package's ADRs: the alias the package is installed under, read from this
@@ -193,24 +192,24 @@ const CommitsTool = z.object({ tool: z.enum(['commitlint', 'hook', 'none']) });
 const CommitsScopes = z.object({ scopes: list() });
 
 // The base of the commits a check reads (baseOf), said in the words of its ruling, `name`.
-function rulingBase(root: string, name: string, from: string): string | null {
+function rulingBase(verdict: Verdict, root: string, name: string, from: string): string | null {
   try {
     const found = baseOf(root, from);
-    if (found === null) console.log(`${name.split(':')[0]}: no origin remote yet, so every commit is read`);
+    if (found === null) verdict.fact(`${name.split(':')[0]}: no origin remote yet, so every commit is read`);
     return found;
   } catch (e) {
     throw e instanceof HistoryError ? new CheckError(`${name}, but ${e.message}`) : e;
   }
 }
 
-function commits(root: string, file: string, { from }: Options): number {
+function commits(verdict: Verdict, root: string, file: string, { from }: Options): void {
   const { tool } = traitsOf(CommitsTool, 'ADR-0006', 'commits', file);
   if (tool === 'hook' || tool === 'none') {
-    console.log(`ADR-0006: commits.tool is ${tool}, nothing to check`);
-    return 0;
+    verdict.fact(`ADR-0006: commits.tool is ${tool}, nothing to check`);
+    return;
   }
   const { scopes } = traitsOf(CommitsScopes, 'ADR-0006', 'commits', file);
-  const since = rulingBase(root, `ADR-0006: commits.tool is ${tool}`, from);
+  const since = rulingBase(verdict, root, `ADR-0006: commits.tool is ${tool}`, from);
 
   const conventional = resolveFrom(root, '@commitlint/config-conventional');
   const cli = join(dirname(resolveFrom(root, '@commitlint/cli/package.json')), 'cli.js');
@@ -228,7 +227,7 @@ function commits(root: string, file: string, { from }: Options): number {
       cwd: root,
       stdio: 'inherit',
     });
-    return run.status ?? 1;
+    verdict.tool(run.status ?? 1);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -386,53 +385,40 @@ const WIRING: Record<string, Entry[]> = {
 };
 
 function wiring(number: string, entries: Entry[]): Check {
-  return (root, file) => {
+  return (verdict, root, file) => {
     const gitlab = onGitLab(root);
     const traits: Record<string, Record<string, string>> = {};
     let files: string[] | undefined;
-    let failed = false;
     for (const { group, key, row } of entries) {
       const name = `${number}: ${group}.${key}`;
       // Every entry is validated, so one run reports every key at fault.
-      let value: string;
-      try {
-        value = traitsOf(z.object({ [key]: one() }), number, group, file)[key];
-      } catch (e) {
-        if (!(e instanceof CheckError)) throw e;
-        console.error(e.message);
-        failed = true;
-        continue;
-      }
+      const value = verdict.attempt(() => traitsOf(z.object({ [key]: one() }), number, group, file)[key]);
+      if (value === null) continue;
       (traits[group] ??= {})[key] = value;
       const r = row(value, { root, traits });
       if (!r) {
-        console.log(`${name} is ${value}, nothing to check`);
+        verdict.fact(`${name} is ${value}, nothing to check`);
         continue;
       }
       if (gitlab && githubOnly(r)) {
-        console.log(`${name} is ${value}, not measured on GitLab, not checked`);
+        verdict.gap(`${name} is ${value}, not measured on GitLab, not checked`);
         continue;
       }
       files ??= tracked(root);
       const result = evaluate(r, files, root);
-      if (result.fail) {
-        console.error(`${name} is ${value}, but ${result.fail}`);
-        failed = true;
-      } else {
-        console.log(`${name} is ${value}, found ${result.found}${r.note ? `; ${r.note}` : ''}`);
-      }
+      if (result.fail) verdict.fault(`${name} is ${value}, but ${result.fail}`);
+      else verdict.fact(`${name} is ${value}, found ${result.found}${r.note ? `; ${r.note}` : ''}`);
     }
-    return failed ? 1 : 0;
   };
 }
 
 // ADR-0018: the wiring rows, then, in GitHub Actions, "Allow auto-merge", which `gh pr merge --auto` needs.
 // ponytail: dependabot only; Renovate can merge without GitHub's auto-merge (platformAutomerge: false).
-function dependencies(root: string, file: string, opts: Options): number {
-  const rows = wiring('ADR-0018', WIRING['ADR-0018'])(root, file, opts);
+function dependencies(verdict: Verdict, root: string, file: string, opts: Options): void {
+  wiring('ADR-0018', WIRING['ADR-0018'])(verdict, root, file, opts);
   const traits = groupOf('dependencies');
-  if (traits?.updater !== 'dependabot' || !['patch', 'minor'].includes(String(traits?.automerge)) || onGitLab(root)) return rows;
-  return autoMergeSetting(root, String(traits.automerge)) || rows;
+  if (traits?.updater !== 'dependabot' || !['patch', 'minor'].includes(String(traits?.automerge)) || onGitLab(root)) return;
+  autoMergeSetting(verdict, root, String(traits.automerge));
 }
 
 // A GH_TOKEN that cannot see the repository: GraphQL answers "Could not resolve to a
@@ -442,11 +428,11 @@ function blindToken(number: string, repo: string, stderr: string, rest = false):
   return new CheckError(`${number}: GH_TOKEN cannot read ${repo}. Give this step GH_TOKEN: \${{ github.token }}; a GitHub App token needs this repository in its installation.`);
 }
 
-function autoMergeSetting(root: string, automerge: string): number {
+function autoMergeSetting(verdict: Verdict, root: string, automerge: string): void {
   const name = `ADR-0018: dependencies.automerge is ${automerge}`;
   if (process.env.GITHUB_ACTIONS !== 'true') {
-    console.log('ADR-0018: "Allow auto-merge" not read outside GitHub Actions');
-    return 0;
+    verdict.gap('ADR-0018: "Allow auto-merge" not read outside GitHub Actions');
+    return;
   }
   const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
   if (!owner || !repo) throw new CheckError(`${name}, but GITHUB_REPOSITORY is not set, so "Allow auto-merge" cannot be read`);
@@ -457,12 +443,11 @@ function autoMergeSetting(root: string, automerge: string): number {
   if (r.status !== 0) throw blindToken('ADR-0018', `${owner}/${repo}`, r.stderr) ?? new CheckError(`${name}, but gh api graphql failed, so "Allow auto-merge" cannot be read: ${r.stderr.trim()}`);
   const allowed = r.stdout.trim();
   if (allowed === 'true') {
-    console.log(`${name}, "Allow auto-merge" is on`);
-    return 0;
+    verdict.fact(`${name}, "Allow auto-merge" is on`);
+    return;
   }
   if (allowed !== 'false') throw new CheckError(`${name}, but gh api graphql did not return autoMergeAllowed`);
-  console.error(`${name}, but "Allow auto-merge" is off in the repository settings, so gh pr merge --auto fails`);
-  return 1;
+  verdict.fault(`${name}, but "Allow auto-merge" is off in the repository settings, so gh pr merge --auto fails`);
 }
 
 // --- Checks that run a tool on the branch, as ADR-0006 runs commitlint.
@@ -539,18 +524,11 @@ function toolRuling(root: string, adr: string, group: string, key: string): { fo
   return { found: true, why: `no ADR in force rules ${group}.${key}` };
 }
 
-function branching(root: string, file: string, { branch }: Options): number {
+function branching(verdict: Verdict, root: string, file: string, { branch }: Options): void {
   const { prefixes } = traitsOf(Branching, 'ADR-0009', 'branching', file);
   // Both parts run, so one run shows every problem.
-  let named = 1;
-  try {
-    named = branchName(root, prefixes, branch);
-  } catch (e) {
-    if (!(e instanceof HistoryError)) throw e;
-    console.error(`ADR-0009: ${e.message}`);
-  }
-  const set = mergeSettings(root, file);
-  return named || set;
+  verdict.attempt(() => branchName(verdict, root, prefixes, branch));
+  verdict.attempt(() => mergeSettings(verdict, root, file));
 }
 
 // The merge methods each value of branching.merge leaves on; the other two are off.
@@ -560,11 +538,11 @@ const Merging = z.object({ model: z.enum(['github-flow', 'trunk-based', 'gitflow
 // Revision 2: the forge's merge settings match branching.merge (and, with github-flow, a merged
 // branch is deleted). Read in GitHub Actions only, as ADR-0022's ruleset: locally, whether gh is
 // signed in would decide the result. GraphQL, as the token of a read-only job sees these fields there.
-function mergeSettings(root: string, file: string): number {
-  if (onGitLab(root)) return gitlabMergeSettings(root, file);
+function mergeSettings(verdict: Verdict, root: string, file: string): void {
+  if (onGitLab(root)) return gitlabMergeSettings(verdict, root, file);
   if (process.env.GITHUB_ACTIONS !== 'true') {
-    console.log('ADR-0009: merge settings not read outside GitHub Actions');
-    return 0;
+    verdict.gap('ADR-0009: merge settings not read outside GitHub Actions');
+    return;
   }
   const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file);
   const [owner, name] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
@@ -585,11 +563,10 @@ function mergeSettings(root: string, file: string): number {
     .map(([method, field]) => `${method} is ${repo?.[field] === true ? 'allowed' : 'not allowed'}`);
   if (model === 'github-flow' && repo?.deleteBranchOnMerge !== true) wrong.push('merged branches are not deleted');
   if (!wrong.length) {
-    console.log(`ADR-0009: the repository allows only ${merge} merges${model === 'github-flow' ? ' and deletes merged branches' : ''}, as branching rules`);
-    return 0;
+    verdict.fact(`ADR-0009: the repository allows only ${merge} merges${model === 'github-flow' ? ' and deletes merged branches' : ''}, as branching rules`);
+    return;
   }
-  console.error(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the repository settings ${wrong.join(', ')}`);
-  return 1;
+  verdict.fault(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the repository settings ${wrong.join(', ')}`);
 }
 
 // On GitLab, read in GitLab CI only, with a GITLAB_TOKEN the project provides (a project access
@@ -602,14 +579,14 @@ const GITLAB_MERGE: Record<string, { squash: string; method?: string[] }> = {
 };
 
 // The project's settings, through the GitLab API: null (and why, on stdout) outside GitLab CI or without GITLAB_TOKEN.
-function gitlabProject(root: string, number: string, what: string, keys: string[]): Record<string, unknown> | null {
+function gitlabProject(verdict: Verdict, root: string, number: string, what: string, keys: string[]): Record<string, unknown> | null {
   const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL, CI_PROJECT_ID } = process.env;
   if (GITLAB_CI !== 'true') {
-    console.log(`${number}: ${what} not read outside GitLab CI`);
+    verdict.gap(`${number}: ${what} not read outside GitLab CI`);
     return null;
   }
   if (!GITLAB_TOKEN) {
-    console.log(`${number}: ${what} not read, GITLAB_TOKEN is not set`);
+    verdict.gap(`${number}: ${what} not read, GITLAB_TOKEN is not set`);
     return null;
   }
   if (!CI_API_V4_URL || !CI_PROJECT_ID) throw new CheckError(`${number}: CI_API_V4_URL or CI_PROJECT_ID is not set, so the ${what} cannot be read`);
@@ -629,9 +606,9 @@ function gitlabProject(root: string, number: string, what: string, keys: string[
   return project;
 }
 
-function gitlabMergeSettings(root: string, file: string): number {
-  const project = gitlabProject(root, 'ADR-0009', 'merge settings', ['merge_method', 'squash_option', 'remove_source_branch_after_merge']);
-  if (project === null) return 0;
+function gitlabMergeSettings(verdict: Verdict, root: string, file: string): void {
+  const project = gitlabProject(verdict, root, 'ADR-0009', 'merge settings', ['merge_method', 'squash_option', 'remove_source_branch_after_merge']);
+  if (project === null) return;
   const { model, merge } = traitsOf(Merging, 'ADR-0009', 'branching', file);
   const want = GITLAB_MERGE[merge];
   const wrong: string[] = [];
@@ -639,22 +616,21 @@ function gitlabMergeSettings(root: string, file: string): number {
   if (want.method && !want.method.includes(String(project.merge_method))) wrong.push(`merge_method is ${project.merge_method}, not ${want.method.join(' or ')}`);
   if (model === 'github-flow' && project.remove_source_branch_after_merge !== true) wrong.push('merged branches are not deleted');
   if (!wrong.length) {
-    console.log(`ADR-0009: the project's merge settings follow branching.merge: ${merge}${model === 'github-flow' ? ' and delete merged branches' : ''}`);
-    return 0;
+    verdict.fact(`ADR-0009: the project's merge settings follow branching.merge: ${merge}${model === 'github-flow' ? ' and delete merged branches' : ''}`);
+    return;
   }
-  console.error(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the project settings ${wrong.join(', ')}`);
-  return 1;
+  verdict.fault(`ADR-0009: branching.merge is ${merge} and branching.model ${model}, but in the project settings ${wrong.join(', ')}`);
 }
 
-function branchName(root: string, prefixes: string[], branch?: string): number {
+function branchName(verdict: Verdict, root: string, prefixes: string[], branch?: string): void {
   const { name, isDefault, guessed } = currentBranch(root, branch);
   if (!name) {
-    console.log('ADR-0009: no branch name (detached checkout), nothing to check');
-    return 0;
+    verdict.fact('ADR-0009: no branch name (detached checkout), nothing to check');
+    return;
   }
   if (isDefault) {
-    console.log(`ADR-0009: ${name} is the default branch, nothing to check`);
-    return 0;
+    verdict.fact(`ADR-0009: ${name} is the default branch, nothing to check`);
+    return;
   }
   // Only a name opened by a known tool reads ADR-0012 and ADR-0018.
   const row = TOOLS.find(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
@@ -664,8 +640,8 @@ function branchName(root: string, prefixes: string[], branch?: string): number {
     const [tool, prefix] = Object.entries(toolPrefixes).find(([, p]) => name.startsWith(p)) ?? [];
     const { found, value, why } = toolRuling(root, adr, group, key);
     if (typeof value === 'string' && Object.hasOwn(toolPrefixes, value) && toolPrefixes[value] === prefix) {
-      console.log(`ADR-0009: ${name} is a tool branch (${ref(adr)} ${group}.${key}: ${value}), nothing to check`);
-      return 0;
+      verdict.fact(`ADR-0009: ${name} is a tool branch (${ref(adr)} ${group}.${key}: ${value}), nothing to check`);
+      return;
     }
     hint = why
       ? ` (not exempt: ${why})`
@@ -675,68 +651,65 @@ function branchName(root: string, prefixes: string[], branch?: string): number {
   }
   const form = new RegExp(`^(?:${prefixes.map(esc).join('|')})/[a-z0-9]+(?:-[a-z0-9]+)*$`);
   if (form.test(name)) {
-    console.log(`ADR-0009: branch ${name} matches branching.prefixes`);
-    return 0;
+    verdict.fact(`ADR-0009: branch ${name} matches branching.prefixes`);
+    return;
   }
   // Without origin/HEAD, a default branch under another name than main lands here.
   if (guessed && !name.includes('/')) hint += `; origin/HEAD is not set, so main is taken for the default branch: if it is ${name}, run git remote set-head origin --auto`;
-  console.error(`ADR-0009: branch ${name} is not <prefix>/<kebab-case-description> with a prefix in branching.prefixes: ${prefixes.join(', ')}${hint}`);
-  return 1;
+  verdict.fault(`ADR-0009: branch ${name} is not <prefix>/<kebab-case-description> with a prefix in branching.prefixes: ${prefixes.join(', ')}${hint}`);
 }
 
 // An open value: an unforeseen guard has nothing to check.
 const Secrets = z.object({ guard: one() });
 
-function secrets(root: string, file: string, { from }: Options): number {
+function secrets(verdict: Verdict, root: string, file: string, { from }: Options): void {
   const { guard } = traitsOf(Secrets, 'ADR-0015', 'secrets', file);
   // betterleaks, gitleaks' successor by its author, takes the same arguments.
   if (guard !== 'gitleaks' && guard !== 'betterleaks') {
-    console.log(`ADR-0015: secrets.guard is ${guard}, nothing to check`);
-    return 0;
+    verdict.fact(`ADR-0015: secrets.guard is ${guard}, nothing to check`);
+    return;
   }
   const name = `ADR-0015: secrets.guard is ${guard}`;
   // gitleaks exits 0 on a range git cannot read, having scanned nothing: the base is checked first.
-  const since = rulingBase(root, name, from);
-  return runTool(root, guard, ['git', `--log-opts=${since === null ? 'HEAD' : `${since}..HEAD`}`, '--redact', '--verbose', '--no-banner'], name);
+  const since = rulingBase(verdict, root, name, from);
+  verdict.tool(runTool(root, guard, ['git', `--log-opts=${since === null ? 'HEAD' : `${since}..HEAD`}`, '--redact', '--verbose', '--no-banner'], name));
 }
 
 // Open values; `schema` is read only when the framework is openspec.
 const ChangesFramework = z.object({ framework: one() });
 const ChangesSchema = z.object({ schema: one() });
 
-function changes(root: string, file: string): number {
+function changes(verdict: Verdict, root: string, file: string): void {
   const { framework } = traitsOf(ChangesFramework, 'ADR-0016', 'changes', file);
   if (framework !== 'openspec') {
-    console.log(`ADR-0016: changes.framework is ${framework}, nothing to check`);
-    return 0;
+    verdict.fact(`ADR-0016: changes.framework is ${framework}, nothing to check`);
+    return;
   }
   const { schema } = traitsOf(ChangesSchema, 'ADR-0016', 'changes', file);
   if (schema === 'none') throw new CheckError('ADR-0016: changes.schema is none, which goes with changes.framework: none, not openspec');
 
-  let failed = false;
   const config = ['openspec/config.yaml', 'openspec/config.yml'].find((p) => existsSync(join(root, p)));
   const line = config && readFileSync(join(root, config), 'utf8').split(/\r?\n/).map((l) => l.match(/^schema:(.*)$/)).find(Boolean);
   const used = line ? scalar(line[1]) : '';
   if (used === schema) {
-    console.log(`ADR-0016: ${config} uses schema ${schema}`);
+    verdict.fact(`ADR-0016: ${config} uses schema ${schema}`);
   } else {
-    console.error(config
+    verdict.fault(config
       ? `ADR-0016: changes.schema is ${schema}, but ${config} has schema: ${used || '(none)'}`
       : `ADR-0016: changes.schema is ${schema}, but there is no openspec/config.yaml`);
-    failed = true;
   }
-  // Both commands run whatever the config says, so one run shows every problem.
+  // The commands run whatever the config says, so one run shows every problem.
   const trait = 'ADR-0016: changes.framework is openspec';
-  if (runTool(root, 'openspec', ['schema', 'validate', schema], trait) !== 0) {
-    failed = true;
-    // openspec ships spec-driven only: any other schema is a copy the repository commits.
-    if (!existsSync(join(root, 'openspec', 'schemas', schema))) {
-      console.error(`ADR-0016: changes.schema is ${schema}, which openspec does not ship: copy it into openspec/schemas/${schema}/ as ADR-0016 says, or rule spec-driven`);
+  verdict.attempt(() => {
+    if (!verdict.tool(runTool(root, 'openspec', ['schema', 'validate', schema], trait))) {
+      // openspec ships spec-driven only: any other schema is a copy the repository commits.
+      if (!existsSync(join(root, 'openspec', 'schemas', schema))) {
+        verdict.fault(`ADR-0016: changes.schema is ${schema}, which openspec does not ship: copy it into openspec/schemas/${schema}/ as ADR-0016 says, or rule spec-driven`);
+      }
     }
-  }
-  if (runTool(root, 'openspec', ['validate', '--all', '--no-interactive'], trait) !== 0) failed = true;
-  if (unarchived(root)) failed = true;
-  return failed ? 1 : 0;
+    verdict.tool(runTool(root, 'openspec', ['validate', '--all', '--no-interactive'], trait));
+  });
+  unarchived(verdict, root);
 }
 
 // ponytail: openspec's checkbox rule copied (`- [..]`, done when the box holds only x);
@@ -744,24 +717,22 @@ function changes(root: string, file: string): number {
 const TASK = /^\s*- \[([^\]]*)\]/gm;
 
 // ADR-0016 revision 3: a change is archived in the pull request that checks its last task.
-function unarchived(root: string): boolean {
+function unarchived(verdict: Verdict, root: string): void {
   const dir = join(root, 'openspec', 'changes');
   const names = existsSync(dir)
     ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'archive').map((d) => d.name).sort()
     : [];
-  let failed = false;
+  const before = verdict.faults;
   for (const name of names) {
     const file = join(dir, name, 'tasks.md');
     const boxes = existsSync(file) ? [...readFileSync(file, 'utf8').matchAll(TASK)].map((m) => m[1].trim().toLowerCase()) : [];
     if (boxes.length === 0) {
-      console.log(`ADR-0016: change ${name} has no task, archive not checked`);
+      verdict.gap(`ADR-0016: change ${name} has no task, archive not checked`);
     } else if (boxes.every((b) => b === 'x')) {
-      console.error(`ADR-0016: change ${name} has every task checked; archive it in this pull request (openspec archive ${name})`);
-      failed = true;
+      verdict.fault(`ADR-0016: change ${name} has every task checked; archive it in this pull request (openspec archive ${name})`);
     }
   }
-  if (!failed) console.log('ADR-0016: no complete change left in openspec/changes/');
-  return failed;
+  if (verdict.faults === before) verdict.fact('ADR-0016: no complete change left in openspec/changes/');
 }
 
 
@@ -879,25 +850,22 @@ function renamed(value: unknown): string {
   return `agent.host became agent.hosts (a list) in ADR-0017 revision 2; write agent.hosts: [${v === 'none' ? '' : v}]`;
 }
 
-function agentTooling(root: string, file: string): number {
+function agentTooling(verdict: Verdict, root: string, file: string): void {
   const old = groupOf('agent')?.host;
   if (old !== undefined) throw new CheckError(`ADR-0017: ${renamed(old)}`);
   const { hosts } = traitsOf(Agent, 'ADR-0017', 'agent', file);
   if (!hosts.length) {
-    console.log('ADR-0017: agent.hosts is empty, nothing to check');
-    return 0;
+    verdict.fact('ADR-0017: agent.hosts is empty, nothing to check');
+    return;
   }
   const files = tracked(root);
-  let failed = false;
   for (const host of hosts) {
     const hit = HOSTS[host].files.find((f) => files.includes(f));
-    if (hit) console.log(`ADR-0017: agent.hosts holds ${host}, found ${hit}`);
+    if (hit) verdict.fact(`ADR-0017: agent.hosts holds ${host}, found ${hit}`);
     else {
-      console.error(`ADR-0017: agent.hosts holds ${host}, but no tracked file matching ${HOSTS[host].files.join(' or ')}`);
-      failed = true;
+      verdict.fault(`ADR-0017: agent.hosts holds ${host}, but no tracked file matching ${HOSTS[host].files.join(' or ')}`);
     }
   }
-  return failed ? 1 : 0;
 }
 
 // ADR-0022 reads ADR-0017: the denies it looks for belong to each agent host.
@@ -907,7 +875,7 @@ const Review = z.object({
   approvals: one().regex(/^\d+$/, 'a whole number').transform(Number),
 });
 
-function review(root: string, file: string): number {
+function review(verdict: Verdict, root: string, file: string): void {
   if (groupOf('review')?.merge_by !== undefined) {
     throw new CheckError(`ADR-0022: review.merge_by was replaced by review.by and review.approvals in revision 2; rule on them and remove review.merge_by from ${file}`);
   }
@@ -916,24 +884,23 @@ function review(root: string, file: string): number {
   if (by === 'peer' && approvals < 1) throw new CheckError(`${name}, so review.approvals must be 1 or more, not ${approvals}`);
   if (by !== 'peer' && approvals !== 0) throw new CheckError(`${name}, so review.approvals must be 0, not ${approvals}`);
   if (by === 'agent') {
-    console.log(`${name}, nothing to check`);
-    return 0;
+    verdict.fact(`${name}, nothing to check`);
+    return;
   }
   const gitlab = onGitLab(root);
   // `glab mr accept` is an alias of `glab mr merge`.
   const [approve, ...merge] = gitlab ? ['glab mr approve', 'glab mr merge', 'glab mr accept'] : ['gh pr review', 'gh pr merge'];
   // Both parts run, so one run shows every problem.
-  const denied = denies(root, name, by === 'maintainer' ? [approve, ...merge] : [approve]);
-  if (gitlab) console.log('ADR-0022: protected branches are not read on GitLab');
-  const ruled = gitlab || ruleset(root, name, by, approvals);
-  return denied && ruled ? 0 : 1;
+  denies(verdict, root, name, by === 'maintainer' ? [approve, ...merge] : [approve]);
+  if (gitlab) verdict.gap('ADR-0022: protected branches are not read on GitLab');
+  else ruleset(verdict, root, name, by, approvals);
 }
 
-function denies(root: string, name: string, commands: string[]): boolean {
+function denies(verdict: Verdict, root: string, name: string, commands: string[]): void {
   const old = toolRuling(root, 'ADR-0017', 'agent', 'host');
   if (old.value !== undefined) {
-    console.error(`${name}, but ${renamed(old.value)}`);
-    return false;
+    verdict.fault(`${name}, but ${renamed(old.value)}`);
+    return;
   }
   const ruling = toolRuling(root, 'ADR-0017', 'agent', 'hosts');
   const v = ruling.value;
@@ -942,25 +909,20 @@ function denies(root: string, name: string, commands: string[]): boolean {
   if (!hosts.length) {
     const adr17 = ref('ADR-0017');
     const why = ruling.why ?? (ruling.found ? `${adr17} agent.hosts is empty` : `${adr17} is not in this repository`);
-    console.log(`${name}, but ${why}, no deny to check`);
-    return true;
+    verdict.fact(`${name}, but ${why}, no deny to check`);
+    return;
   }
   const files = tracked(root);
-  let ok = true;
   for (const host of hosts) {
     if (!(host in HOSTS)) {
-      console.log(`${name}, ${host} is not a host ontrack-engineering knows, no deny to check`);
+      verdict.fact(`${name}, ${host} is not a host ontrack-engineering knows, no deny to check`);
       continue;
     }
     for (const outcome of HOSTS[host as Host].deny(root, files, commands)) {
-      if (outcome.ok) console.log(`${name}, ${outcome.detail}`);
-      else {
-        console.error(`${name}, but ${outcome.detail}`);
-        ok = false;
-      }
+      if (outcome.ok) verdict.fact(`${name}, ${outcome.detail}`);
+      else verdict.fault(`${name}, but ${outcome.detail}`);
     }
   }
-  return ok;
 }
 
 // The pull_request rule GitHub applies to the default branch, read in GitHub Actions only:
@@ -971,9 +933,9 @@ type PullRequestRule = { required_approving_review_count?: number; dismiss_stale
 // locally, whether gh is signed in would decide the result.
 type Rule = { type?: string; parameters?: Record<string, unknown> };
 
-function branchRules(root: string, number: string, name: string): { branch: string; rules: Rule[] } | null {
+function branchRules(verdict: Verdict, root: string, number: string, name: string): { branch: string; rules: Rule[] } | null {
   if (process.env.GITHUB_ACTIONS !== 'true') {
-    console.log(`${number}: ruleset not read outside GitHub Actions`);
+    verdict.gap(`${number}: ruleset not read outside GitHub Actions`);
     return null;
   }
   const repo = process.env.GITHUB_REPOSITORY;
@@ -1002,63 +964,54 @@ function branchRules(root: string, number: string, name: string): { branch: stri
 const SECURITY_THRESHOLD: Record<string, string> = { critical: 'critical', high: 'high_or_higher', medium: 'medium_or_higher', low: 'all' };
 type ScanningTool = { tool?: string; security_alerts_threshold?: string };
 
-function codeScanning(root: string, file: string, opts: Options): number {
-  const rows = wiring('ADR-0024', WIRING['ADR-0024'])(root, file, opts);
+function codeScanning(verdict: Verdict, root: string, file: string, opts: Options): void {
+  wiring('ADR-0024', WIRING['ADR-0024'])(verdict, root, file, opts);
   const traits = groupOf('code_scanning');
   const want = SECURITY_THRESHOLD[String(traits?.fail_on)];
-  if (traits?.tool !== 'codeql' || !want || onGitLab(root)) return rows;
+  if (traits?.tool !== 'codeql' || !want || onGitLab(root)) return;
   const name = `ADR-0024: code_scanning.fail_on is ${traits.fail_on}`;
-  const read = branchRules(root, 'ADR-0024', name);
-  if (read === null) return rows;
+  const read = branchRules(verdict, root, 'ADR-0024', name);
+  if (read === null) return;
   const codeql = read.rules.filter((r) => r?.type === 'code_scanning')
     .flatMap((r) => (r.parameters?.code_scanning_tools ?? []) as ScanningTool[])
     .filter((t) => t.tool === 'CodeQL');
   if (!codeql.length) {
-    console.error(`${name}, but no ruleset requires code scanning results from CodeQL on ${read.branch}, so an alert does not block a merge`);
-    return 1;
+    verdict.fault(`${name}, but no ruleset requires code scanning results from CodeQL on ${read.branch}, so an alert does not block a merge`);
+    return;
   }
   // Several rulesets may each add the rule: a merge must pass all, so the strictest applies.
   const order = ['none', 'critical', 'high_or_higher', 'medium_or_higher', 'all'];
   const applied = codeql.map((t) => t.security_alerts_threshold ?? 'none').sort((a, b) => order.indexOf(b) - order.indexOf(a))[0];
   if (applied !== want) {
-    console.error(`${name}, but the ruleset on ${read.branch} blocks CodeQL security alerts at ${applied}, where ${traits.fail_on} needs ${want}`);
-    return 1;
+    verdict.fault(`${name}, but the ruleset on ${read.branch} blocks CodeQL security alerts at ${applied}, where ${traits.fail_on} needs ${want}`);
+    return;
   }
-  console.log(`${name}, the ruleset on ${read.branch} blocks CodeQL security alerts at ${want}`);
-  return rows;
+  verdict.fact(`${name}, the ruleset on ${read.branch} blocks CodeQL security alerts at ${want}`);
 }
 
-function ruleset(root: string, name: string, by: string, approvals: number): boolean {
-  const fail = (msg: string) => { console.error(`${name}, but ${msg}`); return false; };
-  let read: ReturnType<typeof branchRules>;
-  try {
-    read = branchRules(root, 'ADR-0022', name);
-  } catch (e) {
-    if (!(e instanceof CheckError) || !/GITHUB_REPOSITORY|not JSON/.test(e.message)) throw e;
-    console.error(e.message);
-    return false;
-  }
-  if (read === null) return true;
+function ruleset(verdict: Verdict, root: string, name: string, by: string, approvals: number): void {
+  const before = verdict.faults;
+  const fail = (msg: string) => verdict.fault(`${name}, but ${msg}`);
+  const read = branchRules(verdict, root, 'ADR-0022', name);
+  if (read === null) return;
   const { branch, rules } = read;
-  console.log('ADR-0022: the ruleset\'s bypass list is not verified (reading it needs admin rights)');
+  verdict.gap('ADR-0022: the ruleset\'s bypass list is not verified (reading it needs admin rights)');
   // Several rulesets may each add a pull_request rule: GitHub applies the strictest of each setting.
   const prs = rules
     .filter((r) => r?.type === 'pull_request')
     .map((r) => (r.parameters ?? {}) as PullRequestRule);
   if (!prs.length) return fail(`no ruleset requires a pull request on ${branch}`);
   const count = Math.max(...prs.map((p) => p.required_approving_review_count ?? 0));
-  let ok = true;
   if (count !== approvals) {
-    ok = fail(by === 'maintainer'
+    fail(by === 'maintainer'
       ? `the ruleset on ${branch} requires ${count} approval(s), and a maintainer cannot approve their own pull request`
       : `the ruleset on ${branch} requires ${count} approval(s) where review.approvals rules ${approvals}`);
   }
   if (by === 'peer') {
-    if (!prs.some((p) => p.dismiss_stale_reviews_on_push)) ok = fail(`the ruleset on ${branch} does not dismiss stale approvals on push`);
-    if (!prs.some((p) => p.require_last_push_approval)) ok = fail(`the ruleset on ${branch} does not require approval of the most recent push`);
+    if (!prs.some((p) => p.dismiss_stale_reviews_on_push)) fail(`the ruleset on ${branch} does not dismiss stale approvals on push`);
+    if (!prs.some((p) => p.require_last_push_approval)) fail(`the ruleset on ${branch} does not require approval of the most recent push`);
   }
-  if (ok) console.log(`${name}, the ruleset on ${branch} requires a pull request with ${count} approval(s)`);
-  return ok;
+  if (verdict.faults === before) verdict.fact(`${name}, the ruleset on ${branch} requires a pull request with ${count} approval(s)`);
 }
 
 // ADR-0023: the root manifests declare the ruled licence, and a licence file sits at the root.
@@ -1081,13 +1034,12 @@ function pyprojectLicense(text: string): string | undefined {
   return undefined;
 }
 
-function license(root: string, file: string): number {
+function license(verdict: Verdict, root: string, file: string): void {
   const { spdx } = traitsOf(License, 'ADR-0023', 'license', file);
   const files = tracked(root);
-  let failed = false;
-  const fail = (msg: string) => { console.error(`ADR-0023: ${msg}`); failed = true; };
+  const fail = (msg: string) => verdict.fault(`ADR-0023: ${msg}`);
   const manifests = ['package.json', 'pyproject.toml'].filter((m) => files.includes(m));
-  if (!manifests.length) console.log('ADR-0023: no root manifest (package.json, pyproject.toml) is tracked');
+  if (!manifests.length) verdict.fact('ADR-0023: no root manifest (package.json, pyproject.toml) is tracked');
   for (const m of manifests) {
     const text = readFileSync(join(root, m), 'utf8');
     let declared: unknown;
@@ -1103,14 +1055,13 @@ function license(root: string, file: string): number {
     }
     if (typeof declared !== 'string' || !declared) fail(`${m} has no license field; license.spdx rules ${spdx}`);
     else if (declared !== spdx) fail(`${m} has license ${declared} where license.spdx rules ${spdx}`);
-    else console.log(`ADR-0023: ${m} declares ${spdx}`);
+    else verdict.fact(`ADR-0023: ${m} declares ${spdx}`);
   }
   if (spdx !== 'UNLICENSED') {
     const found = LICENSE_FILES.find((f) => files.includes(f));
-    if (found) console.log(`ADR-0023: license.spdx is ${spdx}, ${found} found`);
+    if (found) verdict.fact(`ADR-0023: license.spdx is ${spdx}, ${found} found`);
     else fail(`license.spdx is ${spdx}, but no tracked ${LICENSE_FILES.slice(0, -1).join(', ')} or ${LICENSE_FILES.at(-1)} at the root`);
   }
-  return failed ? 1 : 0;
 }
 
 // The committed workflows, and why the others cannot be read.
@@ -1144,205 +1095,180 @@ const VENDORS = ['github', 'gitlab'];
 const ForgeAudit = z.object({ audit: one() });
 const ForgeIntegration = z.object({ integration: z.enum(['queue', 'up-to-date', 'none']) });
 
-function forge(root: string, file: string, opts: Options): number {
+function forge(verdict: Verdict, root: string, file: string, opts: Options): void {
   const vendor = groupOf('forge')?.vendor; // absent: GitHub
   const gitlab = vendor === 'gitlab';
-  let failed = forgeGate(gitlab ? gitlabGate : gate)(root, file, opts) !== 0;
+  forgeGate(gitlab ? gitlabGate : gate)(verdict, root, file, opts);
   if (vendor !== undefined && !VENDORS.includes(String(vendor)) || Array.isArray(vendor)) {
-    console.error(`ADR-0011: forge.vendor is ${vendor.length ? vendor : 'empty'}, where it holds one of ${VENDORS.join(', ')}`);
-    failed = true;
+    verdict.fault(`ADR-0011: forge.vendor is ${vendor.length ? vendor : 'empty'}, where it holds one of ${VENDORS.join(', ')}`);
   }
   // Revision 4 moved the key to ADR-0022; a leftover still reads as a ruling to an agent.
-  if (groupOf('forge')?.review !== undefined) {
-    console.error('ADR-0011: forge.review moved to ADR-0022 review.by; rule on it there and remove it here');
-    failed = true;
-  }
-  // Each key reports, whatever the others did.
-  const read = <S extends z.ZodObject>(schema: S): z.infer<S> | null => {
-    try {
-      return traitsOf(schema, 'ADR-0011', 'forge', file);
-    } catch (e) {
-      if (!(e instanceof CheckError)) throw e;
-      console.error(e.message);
-      failed = true;
-      return null;
-    }
-  };
+  if (groupOf('forge')?.review !== undefined) verdict.fault('ADR-0011: forge.review moved to ADR-0022 review.by; rule on it there and remove it here');
   // The default branch's rules, read once for the gate and the integration.
   let cached: ReturnType<typeof branchRules> | undefined;
-  const rules: Rules = (name) => (cached === undefined ? (cached = branchRules(root, 'ADR-0011', name)) : cached);
-  if (groupOf('forge')?.gate === 'blocking' && !(gitlab ? gitlabGateSetting(root) : gateRules(rules))) failed = true;
-  const audit = read(ForgeAudit)?.audit;
-  if (audit !== undefined && !forgeAudit(root, audit, gitlab)) failed = true;
-  const integration = read(ForgeIntegration)?.integration;
-  if (integration !== undefined && !forgeIntegration(root, integration, gitlab, rules)) failed = true;
-  return failed ? 1 : 0;
+  const rules: Rules = (name) => (cached === undefined ? (cached = branchRules(verdict, root, 'ADR-0011', name)) : cached);
+  // Each key reports, whatever the others did.
+  if (groupOf('forge')?.gate === 'blocking') verdict.attempt(() => (gitlab ? gitlabGateSetting(verdict, root) : gateRules(verdict, rules)));
+  verdict.attempt(() => forgeAudit(verdict, root, traitsOf(ForgeAudit, 'ADR-0011', 'forge', file).audit, gitlab));
+  verdict.attempt(() => forgeIntegration(verdict, root, traitsOf(ForgeIntegration, 'ADR-0011', 'forge', file).integration, gitlab, rules));
 }
 
 type Rules = (name: string) => ReturnType<typeof branchRules>;
 
 // Revision 7: with blocking, the default branch's rules require at least one status check.
-function gateRules(rules: Rules): boolean {
+function gateRules(verdict: Verdict, rules: Rules): void {
   const name = 'ADR-0011: forge.gate is blocking';
   const read = rules(name);
-  if (read === null) return true;
+  if (read === null) return;
   const contexts = read.rules.filter((r) => r?.type === 'required_status_checks')
     .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
   if (!contexts.length) {
-    console.error(`${name}, but no ruleset requires a status check on ${read.branch}, so a red pipeline does not prevent a merge`);
-    return false;
+    verdict.fault(`${name}, but no ruleset requires a status check on ${read.branch}, so a red pipeline does not prevent a merge`);
+    return;
   }
-  console.log(`${name}, the ruleset on ${read.branch} requires ${contexts.join(', ')}`);
-  return true;
+  verdict.fact(`${name}, the ruleset on ${read.branch} requires ${contexts.join(', ')}`);
 }
 
 // On GitLab, "Pipelines must succeed", read as ADR-0009 reads the merge settings.
-function gitlabGateSetting(root: string): boolean {
+function gitlabGateSetting(verdict: Verdict, root: string): void {
   const name = 'ADR-0011: forge.gate is blocking';
-  const project = gitlabProject(root, 'ADR-0011', 'merge checks', ['only_allow_merge_if_pipeline_succeeds']);
-  if (project === null) return true;
+  const project = gitlabProject(verdict, root, 'ADR-0011', 'merge checks', ['only_allow_merge_if_pipeline_succeeds']);
+  if (project === null) return;
   if (project.only_allow_merge_if_pipeline_succeeds !== true) {
-    console.error(`${name}, but "Pipelines must succeed" is off in the project's merge checks`);
-    return false;
+    verdict.fault(`${name}, but "Pipelines must succeed" is off in the project's merge checks`);
+    return;
   }
-  console.log(`${name}, "Pipelines must succeed" is on`);
-  return true;
+  verdict.fact(`${name}, "Pipelines must succeed" is on`);
 }
 
-function forgeAudit(root: string, audit: string, gitlab: boolean): boolean {
+function forgeAudit(verdict: Verdict, root: string, audit: string, gitlab: boolean): void {
   const name = `ADR-0011: forge.audit is ${audit}`;
   if (audit !== 'zizmor') {
-    console.log(`${name}, nothing to check`);
-    return true;
+    verdict.fact(`${name}, nothing to check`);
+    return;
   }
   if (gitlab) {
-    console.error(`${name}, but zizmor reads GitHub Actions workflows only, and forge.vendor is gitlab`);
-    return false;
+    verdict.fault(`${name}, but zizmor reads GitHub Actions workflows only, and forge.vendor is gitlab`);
+    return;
   }
   const workflows = matching(tracked(root), WORKFLOWS);
   if (!workflows.length) {
-    console.log(`${name}, but no workflow is committed, nothing to audit`);
-    return true;
+    verdict.fact(`${name}, but no workflow is committed, nothing to audit`);
+    return;
   }
   runTool(root, 'zizmor', ['--version'], name);
   // --no-config: a repository's zizmor.yml cannot loosen the result; inline ignores still apply.
   if (runTool(root, 'zizmor', ['--offline', '--no-config', '--no-progress', ...workflows], name) !== 0) {
-    console.error(`${name}, and zizmor reported findings no inline ignore covers`);
-    return false;
+    verdict.fault(`${name}, and zizmor reported findings no inline ignore covers`);
+    return;
   }
-  return true;
 }
 
 // ADR-0011 forge.integration: the triggers in the repository, then, in GitHub Actions, the default branch's rules.
 const MERGE_METHOD: Record<string, string> = { squash: 'SQUASH', 'merge-commit': 'MERGE', rebase: 'REBASE' };
 
-function forgeIntegration(root: string, integration: string, gitlab: boolean, branchRulesOf: Rules): boolean {
+function forgeIntegration(verdict: Verdict, root: string, integration: string, gitlab: boolean, branchRulesOf: Rules): void {
   const name = `ADR-0011: forge.integration is ${integration}`;
-  const fail = (msg: string) => { console.error(`${name}, but ${msg}`); return false; };
+  const before = verdict.faults;
+  const fail = (msg: string) => verdict.fault(`${name}, but ${msg}`);
   const gateValue = groupOf('forge')?.gate;
   if (integration !== 'none' && gateValue !== 'blocking') return fail(`${integration} requires forge.gate: blocking, and forge.gate is ${gateValue || 'not set'}`);
   if (gitlab) {
     if (integration === 'queue') return fail('merge trains are not in Community Edition, which forge.vendor: gitlab covers');
-    console.log(`${name}, merge settings and triggers are not read on GitLab`);
-    return true;
+    verdict.gap(`${name}, merge settings and triggers are not read on GitLab`);
+    return;
   }
   const { workflows, unreadable } = workflowsOf(root);
   for (const why of unreadable) fail(why);
   if (integration === 'none') {
     if (gateValue === 'none') {
-      if (!unreadable.length) console.log(`${name}, and forge.gate is none: no pipeline, nothing to check`);
-      return !unreadable.length;
+      if (!unreadable.length) verdict.fact(`${name}, and forge.gate is none: no pipeline, nothing to check`);
+      return;
     }
     const branch = defaultBranch(root);
     const hit = workflows.find(({ on }) => covers(on.get('push'), 'push', branch));
     // What an unreadable workflow runs on is unknown: only its own fault is said.
-    if (!hit && unreadable.length) return false;
+    if (!hit && unreadable.length) return;
     if (!hit) return fail(`no committed workflow runs on a push to ${branch}, so a broken ${branch} would go unseen`);
-    console.log(`${name}, ${hit.file} runs on a push to ${branch}`);
-    return !unreadable.length;
+    verdict.fact(`${name}, ${hit.file} runs on a push to ${branch}`);
+    return;
   }
-  let ok = !unreadable.length;
   if (integration === 'queue') {
     const queued = workflows.filter(({ on }) => on.has('merge_group'));
-    if (!queued.length && !unreadable.length) ok = fail('no committed workflow runs on merge_group, so the queue would wait for checks that never run');
+    if (!queued.length && !unreadable.length) fail('no committed workflow runs on merge_group, so the queue would wait for checks that never run');
     for (const { file, on, jobs } of workflows) {
       const uploads = jobs.some((j) => j.steps.some((s) => s.uses === 'github/codeql-action/analyze' || s.uses === 'github/codeql-action/upload-sarif'));
-      if (uploads && !on.has('merge_group')) ok = fail(`${file} uploads code scanning results and does not run on merge_group`);
+      if (uploads && !on.has('merge_group')) fail(`${file} uploads code scanning results and does not run on merge_group`);
     }
-    if (ok) console.log(`${name}, ${queued.map(({ file }) => file).join(', ')} run(s) on merge_group`);
+    if (verdict.faults === before) verdict.fact(`${name}, ${queued.map(({ file }) => file).join(', ')} run(s) on merge_group`);
   }
   const rules = branchRulesOf(name);
-  if (rules === null) return ok;
+  if (rules === null) return;
   if (integration === 'up-to-date') {
     const checks = rules.rules.filter((r) => r?.type === 'required_status_checks');
     if (!checks.length) return fail(`no ruleset requires status checks on ${rules.branch}`);
     if (!checks.some((r) => r.parameters?.strict_required_status_checks_policy === true)) {
       return fail(`the required status checks on ${rules.branch} are not strict, so a branch need not be up to date to merge`);
     }
-    console.log(`${name}, the required status checks on ${rules.branch} are strict`);
-    return ok;
+    verdict.fact(`${name}, the required status checks on ${rules.branch} are strict`);
+    return;
   }
   const queue = rules.rules.find((r) => r?.type === 'merge_queue')?.parameters as { merge_method?: string; grouping_strategy?: string } | undefined;
   if (!queue) return fail(`no ruleset requires a merge queue on ${rules.branch}`);
   const merge = toolRuling(root, 'ADR-0009', 'branching', 'merge');
   const want = typeof merge.value === 'string' ? MERGE_METHOD[merge.value] : undefined;
-  if (!want) console.log(`ADR-0011: ${merge.why ?? (merge.found ? 'ADR-0009 branching.merge is not ruled' : 'no ADR-0009 in this repository')}, so the queue's merge method is not compared`);
-  else if (queue.merge_method !== want) ok = fail(`the merge queue on ${rules.branch} merges with ${queue.merge_method}, where branching.merge ${merge.value} needs ${want}`);
-  if (queue.grouping_strategy !== 'ALLGREEN') ok = fail(`the merge queue on ${rules.branch} groups with ${queue.grouping_strategy}, so a pull request whose own checks fail could land; use ALLGREEN`);
+  if (!want) verdict.gap(`ADR-0011: ${merge.why ?? (merge.found ? 'ADR-0009 branching.merge is not ruled' : 'no ADR-0009 in this repository')}, so the queue's merge method is not compared`);
+  else if (queue.merge_method !== want) fail(`the merge queue on ${rules.branch} merges with ${queue.merge_method}, where branching.merge ${merge.value} needs ${want}`);
+  if (queue.grouping_strategy !== 'ALLGREEN') fail(`the merge queue on ${rules.branch} groups with ${queue.grouping_strategy}, so a pull request whose own checks fail could land; use ALLGREEN`);
   // A required check named after a committed job must run in the queue; one from another app is skipped.
   const required = rules.rules.filter((r) => r?.type === 'required_status_checks')
     .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
   for (const context of required) {
     const from = workflows.find(({ jobs }) => jobs.some((j) => j.checks.includes(context)));
-    if (!from) console.log(`ADR-0011: required check ${context} comes from no committed job, not checked`);
-    else if (!from.on.has('merge_group')) ok = fail(`the required check ${context} comes from ${from.file}, which does not run on merge_group`);
+    if (!from) verdict.gap(`ADR-0011: required check ${context} comes from no committed job, not checked`);
+    else if (!from.on.has('merge_group')) fail(`the required check ${context} comes from ${from.file}, which does not run on merge_group`);
   }
-  if (ok) console.log(`${name}, the merge queue on ${rules.branch} uses ${queue.merge_method} and ALLGREEN`);
-  return ok;
+  if (verdict.faults === before) verdict.fact(`${name}, the merge queue on ${rules.branch} uses ${queue.merge_method} and ALLGREEN`);
 }
 
 // ADR-0025: the tools the repository's rulings name, and whether its manager pins them.
 const Tools = z.object({ manager: z.enum(['mise', 'aqua', 'script', 'none']) });
 
-function tools(root: string, file: string): number {
+function tools(verdict: Verdict, root: string, file: string): void {
   const { manager } = traitsOf(Tools, 'ADR-0025', 'tools', file);
   const name = `ADR-0025: tools.manager is ${manager}`;
-  console.log(name);
-  let failed = false;
+  verdict.fact(name);
   const named: string[] = [];
   for (const [adr, group, key, known] of PINNED) {
     const at = `${ref(adr)} ${group}.${key}`;
     const a = toolRuling(root, adr, group, key);
     if (!a.found || a.why) {
-      console.log(`  ${at}: ${a.why ?? `no ${ref(adr)} in this repository`}, names no tool here`);
+      verdict.fact(`  ${at}: ${a.why ?? `no ${ref(adr)} in this repository`}, names no tool here`);
       continue;
     }
     if (typeof a.value !== 'string' || !a.value || a.value === 'none') {
-      console.log(`  ${at} is ${typeof a.value === 'string' && a.value ? a.value : 'not set'}, names no tool`);
+      verdict.fact(`  ${at} is ${typeof a.value === 'string' && a.value ? a.value : 'not set'}, names no tool`);
       continue;
     }
     const tool = a.value;
     named.push(tool);
     if (manager !== 'mise') {
-      console.log(`  ${tool} (${at})`);
+      verdict.fact(`  ${tool} (${at})`);
       continue;
     }
     const m = miseWhich(root, tool);
     if (m.noMise) throw new CheckError(`${name}, but mise is not installed`);
-    if (m.path) console.log(`  ${tool} (${at}): ${m.path}`);
+    if (m.path) verdict.fact(`  ${tool} (${at}): ${m.path}`);
     else if (known.includes(tool)) {
-      console.error(`${name}, but mise does not find ${tool} (${at}): ${m.error}\nPin ${tool} in mise.toml and mise.lock, then ${HINT}`);
-      failed = true;
+      verdict.fault(`${name}, but mise does not find ${tool} (${at}): ${m.error}\nPin ${tool} in mise.toml and mise.lock, then ${HINT}`);
     } else {
-      console.log(`  ${tool} (${at}): note: mise does not find it; its binary may have another name, its pin is left to review`);
+      verdict.fact(`  ${tool} (${at}): note: mise does not find it; its binary may have another name, its pin is left to review`);
     }
   }
-  if ((manager === 'script' || manager === 'aqua') && named.length) console.log(`ADR-0025: with ${manager}, the pins of the tools above are not verified`);
+  if ((manager === 'script' || manager === 'aqua') && named.length) verdict.gap(`ADR-0025: with ${manager}, the pins of the tools above are not verified`);
   if (manager === 'none' && named.length) {
-    console.error(`${name}, but ${named.join(', ')} ${named.length > 1 ? 'are' : 'is'} named: none is a valid value only when no accepted ADR names such a tool`);
-    failed = true;
+    verdict.fault(`${name}, but ${named.join(', ')} ${named.length > 1 ? 'are' : 'is'} named: none is a valid value only when no accepted ADR names such a tool`);
   }
-  return failed ? 1 : 0;
 }
 
 // ADR-0001: the schema this package ships, run by the mdschema it depends on, on
@@ -1357,44 +1283,44 @@ function mdschemaBinary(platform: string = process.platform, arch: string = proc
   return `@jackchuka/mdschema-${os}-${arch}/bin/mdschema${platform === 'win32' ? '.exe' : ''}`;
 }
 
-function adrs(root: string, file: string): number {
+function adrs(verdict: Verdict, root: string, file: string): void {
   // Rule 2: the repository's own ADRs live in docs/adr/local/, whatever the format.
   const base = join(root, 'docs', 'adr');
   const flat = readdirSync(base, { withFileTypes: true })
     .filter((d) => d.isFile() && /^ADR-\d{4}-.*\.md$/.test(d.name)).map((d) => d.name);
   if (flat.length) {
-    console.log(`ADR-0001: ${flat.length} ADR(s) directly in docs/adr/; the repository's own ADRs go in docs/adr/local/:`);
-    console.log('  mkdir -p docs/adr/local'); // git mv does not create it
-    for (const f of flat) console.log(`  git mv docs/adr/${f} docs/adr/local/`);
-    return 1;
+    verdict.fault(`ADR-0001: ${flat.length} ADR(s) directly in docs/adr/; the repository's own ADRs go in docs/adr/local/:`);
+    verdict.fact('  mkdir -p docs/adr/local'); // git mv does not create it
+    for (const f of flat) verdict.fact(`  git mv docs/adr/${f} docs/adr/local/`);
+    return;
   }
   const { format } = traitsOf(Format, 'ADR-0001', 'record-architecture-decisions', file);
   const name = `ADR-0001: record-architecture-decisions.format is ${format}`;
   if (format !== 'nygard') {
-    console.log(`${name}, nothing to check`);
-    return 0;
+    verdict.fact(`${name}, nothing to check`);
+    return;
   }
   const dir = dirname(file);
   const ruled = readdirSync(dir).filter((f) => f.endsWith('.md'))
     .map((f) => join(dir, f))
     .filter((f) => frontKey(readFileSync(f, 'utf8'), 'status') !== 'proposed');
   if (!ruled.length) {
-    console.log(`${name}, but no ADR is ruled yet, nothing to check`);
-    return 0;
+    verdict.fact(`${name}, but no ADR is ruled yet, nothing to check`);
+    return;
   }
   // From this package, never the repository's node_modules/.bin nor PATH.
   let bin: string;
   try {
     bin = createRequire(import.meta.url).resolve(mdschemaBinary());
   } catch {
-    console.error(`${name}, but no mdschema binary is installed for ${process.platform}-${process.arch}: reinstall without --omit=optional, on darwin, linux or win32, arm64 or x64`);
-    return 1;
+    verdict.fault(`${name}, but no mdschema binary is installed for ${process.platform}-${process.arch}: reinstall without --omit=optional, on darwin, linux or win32, arm64 or x64`);
+    return;
   }
   const files = ruled.map((f) => relative(root, f));
-  console.log(`${name}, checking ${files.length} ruled ADR(s) against ${relative(root, join(pkg, 'adr', '.mdschema.yml'))}`);
+  verdict.fact(`${name}, checking ${files.length} ruled ADR(s) against ${relative(root, join(pkg, 'adr', '.mdschema.yml'))}`);
   const r = spawnSync(bin, ['check', '--schema', join(pkg, 'adr', '.mdschema.yml'), ...files], { cwd: root, stdio: 'inherit' });
   if (r.error) throw r.error;
-  return r.status ?? 1;
+  verdict.tool(r.status ?? 1);
 }
 
 // --- ADR-0008 revision 3: the channels the site publishes, and the triggers
@@ -1425,12 +1351,11 @@ const INFRA_ROWS: Entry[] = [
   { group: 'infrastructure', key: 'apply', row: () => null },
 ];
 
-function infrastructure(root: string, file: string, opts: Options): number {
-  const wired = wiring('ADR-0027', INFRA_ROWS)(root, file, opts);
+function infrastructure(verdict: Verdict, root: string, file: string, opts: Options): void {
+  wiring('ADR-0027', INFRA_ROWS)(verdict, root, file, opts);
   const states = matching(tracked(root), ['**/*.tfstate', '**/*.tfstate.backup']);
-  for (const f of states) console.error(`ADR-0027: ${f} is tracked, but the state does not enter the repository (rule 1); remove it from the index, and revoke the secrets it holds (${ref('ADR-0015')})`);
-  if (!states.length) console.log('ADR-0027: no state file is tracked');
-  return wired === 0 && !states.length ? 0 : 1;
+  for (const f of states) verdict.fault(`ADR-0027: ${f} is tracked, but the state does not enter the repository (rule 1); remove it from the index, and revoke the secrets it holds (${ref('ADR-0015')})`);
+  if (!states.length) verdict.fact('ADR-0027: no state file is tracked');
 }
 
 // ADR-0028: the glossary row, then what a row cannot say: the generated Vale
@@ -1469,46 +1394,46 @@ const valeThroughTask = (root: string, files: string[], text: string) =>
   [...text.matchAll(TASK_RUN)].some((m) => taskRunsVale(root, files, m[1], m[2]));
 const GENERATED = /^\.vale\/styles\/Glossary[^/]*\//;
 
-function writing(root: string, file: string, opts: Options): number {
-  const wired = wiring('ADR-0028', WRITING_ROWS)(root, file, opts);
-  const reading = [readingTime(root, file), sentenceLength(root, file), summaries(root, file)].every(Boolean);
+function writing(verdict: Verdict, root: string, file: string, opts: Options): void {
+  wiring('ADR-0028', WRITING_ROWS)(verdict, root, file, opts);
+  readingTime(verdict, root, file);
+  sentenceLength(verdict, root, file);
+  summaries(verdict, root, file);
   const glossary = groupOf('writing')?.glossary;
-  if (typeof glossary !== 'string' || !glossary || glossary === 'none') return wired === 0 && reading ? 0 : 1;
+  if (typeof glossary !== 'string' || !glossary || glossary === 'none') return;
   const files = tracked(root);
-  const faults: string[] = [];
+  const fault = (f: string) => verdict.fault(`ADR-0028: ${f}`);
   const generate = `run \`npx --no-install ontrack-engineering-glossary ${glossary}\``;
   let languages: string[] | undefined;
   let styles: string[] | undefined; // the Glossary<Language> styles the generator writes a file for
   if (files.includes(glossary)) {
     const g = parseGlossary(readFileSync(join(root, glossary), 'utf8'));
-    faults.push(...g.errors.map((e) => `${glossary}: ${e}`));
+    for (const f of g.errors.map((e) => `${glossary}: ${e}`)) fault(f);
     if (!g.errors.length) {
       languages = g.languages;
       const expected = renderFiles(g, glossary);
       styles = [...new Set([...expected.keys()].map((p) => p.split('/')[2]))];
-      const before = faults.length;
+      const before = verdict.faults;
       for (const [path, content] of expected) {
-        if (!files.includes(path)) faults.push(`${path} is not tracked: ${generate}, then commit it`);
-        else if (readFileSync(join(root, path), 'utf8') !== content) faults.push(`${path} differs from ${glossary}: ${generate}`);
+        if (!files.includes(path)) fault(`${path} is not tracked: ${generate}, then commit it`);
+        else if (readFileSync(join(root, path), 'utf8') !== content) fault(`${path} differs from ${glossary}: ${generate}`);
       }
-      for (const f of files) if (GENERATED.test(f) && !expected.has(f)) faults.push(`${f} is not generated from ${glossary}: delete it`);
-      if (faults.length === before) console.log(`ADR-0028: the styles under .vale/styles/ match ${glossary}`);
+      for (const f of files) if (GENERATED.test(f) && !expected.has(f)) fault(`${f} is not generated from ${glossary}: delete it`);
+      if (verdict.faults === before) verdict.fact(`ADR-0028: the styles under .vale/styles/ match ${glossary}`);
     }
   }
-  if (!files.includes('.vale.ini')) faults.push('.vale.ini is not tracked');
-  else faults.push(...valeIni(root, languages, styles));
+  if (!files.includes('.vale.ini')) fault('.vale.ini is not tracked');
+  else for (const f of valeIni(verdict, root, languages, styles)) fault(f);
   const gitlab = onGitLab(root);
   const ci = matching(files, gitlab ? ['.gitlab-ci.yml'] : WORKFLOWS).find((f) => {
     const text = readFileSync(join(root, f), 'utf8');
     return valeFails(text) || valeThroughTask(root, files, text);
   });
-  if (ci) console.log(`ADR-0028: ${ci} runs Vale`);
-  else faults.push(gitlab
+  if (ci) verdict.fact(`ADR-0028: ${ci} runs Vale`);
+  else fault(gitlab
     ? 'no .gitlab-ci.yml runs Vale so that it fails: add a job that runs `vale`'
     : 'no workflow runs Vale so that it fails: use vale-cli/vale-action with `fail_on_error: true`, or run `vale`');
-  for (const f of faults) console.error(`ADR-0028: ${f}`);
-  console.log('ADR-0028: commit messages and pull request bodies are not checked');
-  return wired === 0 && reading && !faults.length ? 0 : 1;
+  verdict.gap('ADR-0028: commit messages and pull request bodies are not checked');
 }
 
 // ADR-0028 `writing.reading_time`: per budget ruled as a number, a Vale script rule
@@ -1550,14 +1475,14 @@ type Budgets = { adr: string; group: string; prefix: string; keys: string[] };
 const LEGACY: Budgets = { adr: 'ADR-0028', group: 'writing', prefix: 'reading_time', keys: ['adr', 'change', 'docs', 'pull_request', 'track'] };
 const LOAD: Budgets = { adr: 'ADR-0029', group: 'reading', prefix: 'budget', keys: ['adr', 'change', 'docs', 'pull_request', 'track', 'issue', 'comment'] };
 
-function readingTime(root: string, file: string, at: Budgets = LEGACY): boolean {
+function readingTime(verdict: Verdict, root: string, file: string, at: Budgets = LEGACY): void {
   const traits = groupOf(at.group) ?? {};
-  const faults: string[] = [];
-  const say = (m: string) => console.log(`${at.adr}: ${m}`);
+  const fault = (f: string) => verdict.fault(`${at.adr}: ${f}`);
+  const say = (m: string) => verdict.fact(`${at.adr}: ${m}`);
   if (at === LEGACY && !Object.keys(traits).some((k) => k.startsWith('reading_time.'))) {
     // Revision 7 moved the budgets to ADR-0029: a ruling without them is current.
     say(`writing.reading_time is not in ${file}: the reading budgets are ADR-0029's since revision 7`);
-    return true;
+    return;
   }
   const numbers: { key: string; rule: string; section: string; also?: string; minutes: number; sections?: string[]; off?: string; out?: string }[] = [];
   for (const key of at.keys) {
@@ -1567,11 +1492,11 @@ function readingTime(root: string, file: string, at: Budgets = LEGACY): boolean 
     const v = key === 'track' && (own === undefined || own === '') ? traits[`${at.prefix}.adr`] : own;
     const name = `${at.group}.${at.prefix}.${key}`;
     if (v === undefined || v === '') {
-      if (key !== 'track') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
+      if (key !== 'track') fault(`${name} is not set in ${file}; the ADR is not ruled`);
       continue;
     }
     if (v === 'none') { say(`${name} is none, nothing to check`); continue; }
-    if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
+    if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { fault(`${name} is not a positive whole number or none: ${v}`); continue; }
     if (key === 'pull_request' || key === 'issue' || key === 'comment') { say(`${name} is ${v}; ${key.replace('_', ' ')} texts are not files, so they are not checked`); continue; }
     if (key === 'docs') {
       // The documentation root ADR-0008 rules; the ADRs under docs/adr/ stay out of it.
@@ -1602,75 +1527,71 @@ function readingTime(root: string, file: string, at: Budgets = LEGACY): boolean 
     const files = tracked(root);
     const ini = files.includes('.vale.ini') ? readFileSync(join(root, '.vale.ini'), 'utf8') : null;
     const sections = ini === null ? null : iniSections(ini);
-    if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the reading-time warnings: set MinAlertLevel = warning');
+    if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) fault('.vale.ini sets MinAlertLevel = error, which hides the reading-time warnings: set MinAlertLevel = warning');
     for (const b of numbers) {
       const path = `.vale/styles/ReadingTime/${b.rule}.yml`;
       const want = readingRule(b.minutes, b.sections);
       if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
-        faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${at.group}.${at.prefix}.${b.key}: ${b.minutes}; write it as:\n${want}`);
+        fault(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${at.group}.${at.prefix}.${b.key}: ${b.minutes}; write it as:\n${want}`);
       } else say(`${path} matches ${at.group}.${at.prefix}.${b.key}: ${b.minutes}`);
       const enables = [b.section, b.also].some((n) => n && sections?.get(n)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l)));
-      if (!enables) faults.push(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
+      if (!enables) fault(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
       const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
-      if (b.off && !off) faults.push(`.vale.ini has no [${b.off}] section keeping ${b.out} out of ${at.group}.${at.prefix}.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
+      if (b.off && !off) fault(`.vale.ini has no [${b.off}] section keeping ${b.out} out of ${at.group}.${at.prefix}.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
     }
   }
-  for (const f of faults) console.error(`${at.adr}: ${f}`);
-  return !faults.length;
 }
 
 // ADR-0028 `writing.sentence_length.<language>`: per language ruled as a number, a
 // Vale occurrence rule at warning and a .vale.ini section that enables it. Which
 // files it covers is the repository's choice: the check asks for one section.
-function sentenceLength(root: string, file: string): boolean {
+function sentenceLength(verdict: Verdict, root: string, file: string): void {
   const traits = groupOf('writing') ?? {};
-  const faults: string[] = [];
+  const fault = (f: string) => verdict.fault(`ADR-0028: ${f}`);
   const keys = Object.keys(traits).filter((k) => k.startsWith('sentence_length.'));
   // Absent: an ADR imported before revision 5, as a newer check meets an older ruling. Not a fault.
-  if (!keys.length) console.log(`ADR-0028: writing.sentence_length is not in ${file} (revision 5): nothing to check until you rule it`);
+  if (!keys.length) verdict.fact(`ADR-0028: writing.sentence_length is not in ${file} (revision 5): nothing to check until you rule it`);
   const numbers: { language: string; max: number }[] = [];
   for (const k of keys) {
     const language = k.slice('sentence_length.'.length);
     const v = traits[k];
     const name = `writing.${k}`;
-    if (v === undefined || v === '') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
-    else if (v === 'none') console.log(`ADR-0028: ${name} is none, nothing to check`);
-    else if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) faults.push(`${name} is not a positive whole number or none: ${v}`);
+    if (v === undefined || v === '') fault(`${name} is not set in ${file}; the ADR is not ruled`);
+    else if (v === 'none') verdict.fact(`ADR-0028: ${name} is none, nothing to check`);
+    else if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) fault(`${name} is not a positive whole number or none: ${v}`);
     else numbers.push({ language, max: Number(v) });
   }
   if (numbers.length) {
     const files = tracked(root);
     const ini = files.includes('.vale.ini') ? readFileSync(join(root, '.vale.ini'), 'utf8') : null;
     const sections = ini === null ? null : iniSections(ini);
-    if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the sentence-length warnings: set MinAlertLevel = warning');
+    if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) fault('.vale.ini sets MinAlertLevel = error, which hides the sentence-length warnings: set MinAlertLevel = warning');
     for (const { language, max } of numbers) {
       const rule = `${language[0].toUpperCase()}${language.slice(1)}`;
       const path = `.vale/styles/SentenceLength/${rule}.yml`;
       const want = sentenceRule(max);
       if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
-        faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.sentence_length.${language}: ${max}; write it as:\n${want}`);
-      } else console.log(`ADR-0028: ${path} matches writing.sentence_length.${language}: ${max}`);
+        fault(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} writing.sentence_length.${language}: ${max}; write it as:\n${want}`);
+      } else verdict.fact(`ADR-0028: ${path} matches writing.sentence_length.${language}: ${max}`);
       const line = new RegExp(`^SentenceLength\\.${rule}\\s*=\\s*YES$`);
       const enabled = [...(sections?.entries() ?? [])].filter(([n, ls]) => n && ls.some((l) => line.test(l))).map(([n]) => n);
-      if (enabled.length) console.log(`ADR-0028: .vale.ini enables SentenceLength.${rule} in [${enabled.join('], [')}]`);
-      else faults.push(`.vale.ini enables SentenceLength.${rule} in no section; add it to each section of the files written in ${language}, for instance:\n[docs/adr/local/*.md]\nSentenceLength.${rule} = YES`);
+      if (enabled.length) verdict.fact(`ADR-0028: .vale.ini enables SentenceLength.${rule} in [${enabled.join('], [')}]`);
+      else fault(`.vale.ini enables SentenceLength.${rule} in no section; add it to each section of the files written in ${language}, for instance:\n[docs/adr/local/*.md]\nSentenceLength.${rule} = YES`);
     }
   }
-  for (const f of faults) console.error(`ADR-0028: ${f}`);
-  return !faults.length;
 }
 
 // ADR-0028 `writing.summary`: a `summary:` in the frontmatter, within a word budget.
 const statusOf = (text: string) => text.match(/^status:\s*([\w-]+)/m)?.[1] ?? '';
 
-function summaries(root: string, file: string): boolean {
+function summaries(verdict: Verdict, root: string, file: string): void {
   const traits = groupOf('writing') ?? {};
-  const faults: string[] = [];
+  const fault = (f: string) => verdict.fault(`ADR-0028: ${f}`);
   const keys = ['adr', 'change', 'track'];
   if (!keys.some((k) => `summary.${k}` in traits)) {
     // An ADR imported before revision 6, as a newer check meets an older ruling. Not a fault.
-    console.log(`ADR-0028: writing.summary is not in ${file} (revision 6): nothing to check until you rule it`);
-    return true;
+    verdict.fact(`ADR-0028: writing.summary is not in ${file} (revision 6): nothing to check until you rule it`);
+    return;
   }
   const files = tracked(root);
   const example = 'summary: >-\n  <the decision, in one sentence>. <its main reason, optional>.';
@@ -1679,11 +1600,11 @@ function summaries(root: string, file: string): boolean {
     const v = key === 'track' && (own === undefined || own === '') ? traits['summary.adr'] : own;
     const name = `writing.summary.${key}`;
     if (v === undefined || v === '') {
-      if (key !== 'track') faults.push(`${name} is not set in ${file}; the ADR is not ruled`);
+      if (key !== 'track') fault(`${name} is not set in ${file}; the ADR is not ruled`);
       continue;
     }
-    if (v === 'none') { console.log(`ADR-0028: ${name} is none, nothing to check`); continue; }
-    if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { faults.push(`${name} is not a positive whole number or none: ${v}`); continue; }
+    if (v === 'none') { verdict.fact(`ADR-0028: ${name} is none, nothing to check`); continue; }
+    if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) { fault(`${name} is not a positive whole number or none: ${v}`); continue; }
     const max = Number(v);
     let scope: string[];
     // A ruled ADR is frozen (ADR-0001 rule 4): it may lack a summary, but one it holds is measured.
@@ -1693,11 +1614,11 @@ function summaries(root: string, file: string): boolean {
       required = (text) => statusOf(text) === 'proposed';
     } else if (key === 'change') {
       const fw = toolRuling(root, 'ADR-0016', 'changes', 'framework');
-      if (fw.value !== 'openspec') { console.log(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
+      if (fw.value !== 'openspec') { verdict.fact(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
       scope = files.filter((f) => /^openspec\/changes\/(?!archive\/)[^/]+\/proposal\.md$/.test(f));
     } else {
       const dir = trackDir(root);
-      if (!dir) { console.log(`ADR-0028: ${name} is ${v}, but package.json names no ontrack.adr folder, so track has no files to check`); continue; }
+      if (!dir) { verdict.fact(`ADR-0028: ${name} is ${v}, but package.json names no ontrack.adr folder, so track has no files to check`); continue; }
       scope = files.filter((f) => f.startsWith(`${dir}/`) && /\/ADR-[^/]+\.md$/.test(f));
     }
     let bad = 0;
@@ -1705,54 +1626,50 @@ function summaries(root: string, file: string): boolean {
       const text = readFileSync(join(root, f), 'utf8');
       const summary = frontSummary(text);
       if (!summary) {
-        if (required(text)) { bad++; faults.push(`${f} has no summary: in its frontmatter (${name}); add one, within ${max} words:\n${example}`); }
+        if (required(text)) { bad++; fault(`${f} has no summary: in its frontmatter (${name}); add one, within ${max} words:\n${example}`); }
       } else if (words(summary) > max) {
         bad++;
-        faults.push(`${f}: its summary runs ${words(summary)} words, over ${name}: ${max}; keep the decision, move the rest to the body`);
+        fault(`${f}: its summary runs ${words(summary)} words, over ${name}: ${max}; keep the decision, move the rest to the body`);
       }
     }
-    if (!bad) console.log(`ADR-0028: ${scope.length} file(s) within ${name}: ${max}`);
+    if (!bad) verdict.fact(`ADR-0028: ${scope.length} file(s) within ${name}: ${max}`);
   }
-  for (const f of faults) console.error(`ADR-0028: ${f}`);
-  return !faults.length;
 }
 
 // ADR-0029 reading load: the budgets (shared with ADR-0028 before its revision 7),
 // and the density rules, each a Vale rule at warning that some .vale.ini section enables.
-function readingLoad(root: string, file: string): number {
-  const budgets = readingTime(root, file, LOAD);
+function readingLoad(verdict: Verdict, root: string, file: string): void {
+  readingTime(verdict, root, file, LOAD);
   const traits = groupOf('reading') ?? {};
-  const faults: string[] = [];
+  const fault = (f: string) => verdict.fault(`ADR-0029: ${f}`);
   const rules: { rule: string; want: string; why: string }[] = [{ rule: 'References', want: referenceRule(), why: 'a reference names its subject' }];
   const v = traits.code_spans;
-  if (v === undefined || v === '') faults.push(`reading.code_spans is not set in ${file}; the ADR is not ruled`);
-  else if (v === 'none') console.log('ADR-0029: reading.code_spans is none, nothing to check');
-  else if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) faults.push(`reading.code_spans is not a positive whole number or none: ${v}`);
+  if (v === undefined || v === '') fault(`reading.code_spans is not set in ${file}; the ADR is not ruled`);
+  else if (v === 'none') verdict.fact('ADR-0029: reading.code_spans is none, nothing to check');
+  else if (typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) fault(`reading.code_spans is not a positive whole number or none: ${v}`);
   else rules.push({ rule: 'CodeSpans', want: codeSpanRule(Number(v)), why: `reading.code_spans: ${v}` });
   const files = tracked(root);
   const ini = files.includes('.vale.ini') ? readFileSync(join(root, '.vale.ini'), 'utf8') : null;
   const sections = ini === null ? null : iniSections(ini);
-  if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) faults.push('.vale.ini sets MinAlertLevel = error, which hides the density warnings: set MinAlertLevel = warning');
+  if (ini !== null && /^\s*MinAlertLevel\s*=\s*error\s*$/m.test(ini)) fault('.vale.ini sets MinAlertLevel = error, which hides the density warnings: set MinAlertLevel = warning');
   for (const { rule, want, why } of rules) {
     const path = `.vale/styles/ReadingLoad/${rule}.yml`;
     if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
-      faults.push(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${why}; write it as:\n${want}`);
-    } else console.log(`ADR-0029: ${path} matches ${why}`);
+      fault(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${why}; write it as:\n${want}`);
+    } else verdict.fact(`ADR-0029: ${path} matches ${why}`);
     const line = new RegExp(`^ReadingLoad\\.${rule}\\s*=\\s*YES$`);
     const enabled = [...(sections?.entries() ?? [])].filter(([n, ls]) => n && ls.some((l) => line.test(l))).map(([n]) => n);
-    if (enabled.length) console.log(`ADR-0029: .vale.ini enables ReadingLoad.${rule} in [${enabled.join('], [')}]`);
-    else faults.push(`.vale.ini enables ReadingLoad.${rule} in no section; add it to the sections of the files the reading budgets cover, for instance:\n[docs/adr/local/*.md]\nReadingLoad.${rule} = YES`);
+    if (enabled.length) verdict.fact(`ADR-0029: .vale.ini enables ReadingLoad.${rule} in [${enabled.join('], [')}]`);
+    else fault(`.vale.ini enables ReadingLoad.${rule} in no section; add it to the sections of the files the reading budgets cover, for instance:\n[docs/adr/local/*.md]\nReadingLoad.${rule} = YES`);
   }
-  for (const f of faults) console.error(`ADR-0029: ${f}`);
-  console.log('ADR-0029: issues, pull requests and comments are not files: their budgets and the <details> folding are not checked');
-  return budgets && !faults.length ? 0 : 1;
+  verdict.gap('ADR-0029: issues, pull requests and comments are not files: their budgets and the <details> folding are not checked');
 }
 
 // .vale.ini names the style of ADR-0002's documentation language (`documentation`,
 // else `default`); without that ruling, some style the generator writes.
 // `languages` and `styles` are undefined when the glossary could not be read.
 // A style the generator writes no file for has nothing to check: not required.
-function valeIni(root: string, languages: string[] | undefined, styles: string[] | undefined): string[] {
+function valeIni(verdict: Verdict, root: string, languages: string[] | undefined, styles: string[] | undefined): string[] {
   const named = [...readFileSync(join(root, '.vale.ini'), 'utf8').matchAll(/^BasedOnStyles\s*=(.*)$/gm)]
     .flatMap((m) => m[1].split(',').map((s) => s.trim()));
   const doc = toolRuling(root, 'ADR-0002', 'localization', 'language.documentation');
@@ -1762,49 +1679,43 @@ function valeIni(root: string, languages: string[] | undefined, styles: string[]
     const style = styleName(language.toLowerCase());
     if (languages && !languages.includes(language.toLowerCase())) return [`the glossary has no \`${language}\` column, the documentation language ${ref('ADR-0002')} rules`];
     if (styles && !styles.includes(style)) {
-      console.log(`ADR-0028: the glossary lists no form to avoid in ${language}, so ${style} has nothing to check and .vale.ini need not name it`);
+      verdict.fact(`ADR-0028: the glossary lists no form to avoid in ${language}, so ${style} has nothing to check and .vale.ini need not name it`);
       return [];
     }
     return named.includes(style) ? [] : [`.vale.ini does not name ${style}, the style of the documentation language ${ref('ADR-0002')} rules, in BasedOnStyles`];
   }
-  console.log(`ADR-0028: ${doc.why ?? (doc.found ? `${ref('ADR-0002')} rules no documentation language` : `no ${ref('ADR-0002')} in this repository`)}, so .vale.ini only has to name a Glossary style`);
+  verdict.fact(`ADR-0028: ${doc.why ?? (doc.found ? `${ref('ADR-0002')} rules no documentation language` : `no ${ref('ADR-0002')} in this repository`)}, so .vale.ini only has to name a Glossary style`);
   if (styles && !styles.length) {
-    console.log('ADR-0028: the glossary lists no form to avoid in any language, so .vale.ini need not name a Glossary style');
+    verdict.fact('ADR-0028: the glossary lists no form to avoid in any language, so .vale.ini need not name a Glossary style');
     return [];
   }
   const ok = named.some((s) => (styles ? styles.includes(s) : /^Glossary\w+$/.test(s)));
   return ok ? [] : ['.vale.ini names no Glossary style the generator writes in BasedOnStyles'];
 }
 
-function docs(root: string, file: string, opts: Options): number {
-  const wired = wiring('ADR-0008', DOCS_ROWS)(root, file, opts);
-  return channels(root, file) && wired === 0 ? 0 : 1;
+function docs(verdict: Verdict, root: string, file: string, opts: Options): void {
+  wiring('ADR-0008', DOCS_ROWS)(verdict, root, file, opts);
+  channels(verdict, root, file);
 }
 
-function channels(root: string, file: string): boolean {
-  const fail = (msg: string) => { console.error(`ADR-0008: docs.channels ${msg}`); return false; };
+function channels(verdict: Verdict, root: string, file: string): void {
+  const fail = (msg: string) => verdict.fault(`ADR-0008: docs.channels ${msg}`);
   let tool: string;
   try {
     tool = traitsOf(DocsTool, 'ADR-0008', 'docs', file).tool;
   } catch (e) {
-    if (e instanceof CheckError) return false; // the docs.tool row already said so
+    if (e instanceof CheckError) return; // the docs.tool row already said so
     throw e;
   }
   if (tool === 'none') {
     if (groupOf('docs')?.channels === undefined) {
-      console.log('ADR-0008: docs.tool is none, no channels to check');
-      return true;
+      verdict.fact('ADR-0008: docs.tool is none, no channels to check');
+      return;
     }
     return fail(`is set, but docs.tool is none; remove docs.channels from ${file}`);
   }
-  let listed: string[];
-  try {
-    listed = traitsOf(Channels, 'ADR-0008', 'docs', file).channels;
-  } catch (e) {
-    if (!(e instanceof CheckError)) throw e;
-    console.error(e.message);
-    return false;
-  }
+  const listed = verdict.attempt(() => traitsOf(Channels, 'ADR-0008', 'docs', file).channels);
+  if (!listed) return;
   const unknown = listed.find((c) => !CHANNELS.includes(c));
   if (unknown) return fail(`has an unknown value: ${unknown}`);
   const twice = listed.find((c, i) => listed.indexOf(c) !== i);
@@ -1812,15 +1723,15 @@ function channels(root: string, file: string): boolean {
   const name = `ADR-0008: docs.channels is ${listed.join(', ')}`;
   const deploys = allWorkflows(root).filter(({ jobs }) => jobs.some((j) => j.steps.some((s) => s.uses === DEPLOY)));
   if (!deploys.length) {
-    console.log(`${name}, but no workflow holds ${DEPLOY}, so the triggers are not checked`);
-    return true;
+    verdict.gap(`${name}, but no workflow holds ${DEPLOY}, so the triggers are not checked`);
+    return;
   }
   const branch = defaultBranch(root);
   const need = (c: string) => (c === 'release' ? 'a push of tags' : `a push to ${branch}`);
   const hit = deploys.find(({ on }) => listed.every((c) => covers(on.get('push'), c, branch)));
   if (hit) {
-    console.log(`${name}, ${hit.file} runs on ${listed.map(need).join(' and ')}`);
-    return true;
+    verdict.fact(`${name}, ${hit.file} runs on ${listed.map(need).join(' and ')}`);
+    return;
   }
   const missing = listed.filter((c) => !covers(deploys[0].on.get('push'), c, branch)).map(need).join(' or ');
   return fail(`is ${listed.join(', ')}, but ${deploys.map(({ file: f }) => f).join(', ')} is not triggered by ${missing}`);
@@ -1836,39 +1747,37 @@ const SYFT_CONFIGS = ['.syft.yaml', '.syft.yml', '.syft/config.yaml', '.syft/con
 // `include-dev-dependencies: true` nested under `javascript:`, in a Syft configuration.
 const devInConfig = (text: string) => /^javascript:\s*$[\s\S]*?^\s+include-dev-dependencies:\s*true\s*$/m.test(text);
 
-function vulnerabilities(root: string, file: string): number {
+function vulnerabilities(verdict: Verdict, root: string, file: string): void {
   const scanner = groupOf('vulnerabilities')?.scanner;
   if (typeof scanner !== 'string' || !scanner) throw new CheckError('ADR-0019: vulnerabilities.scanner is not set');
   const name = `ADR-0019: vulnerabilities.scanner is ${scanner}`;
   if (scanner !== 'grype') {
-    console.log(`${name}, nothing to check`);
-    return 0;
+    verdict.fact(`${name}, nothing to check`);
+    return;
   }
   if (onGitLab(root)) {
-    console.log(`${name}, but the pipeline is not read on GitLab`);
-    return 0;
+    verdict.gap(`${name}, but the pipeline is not read on GitLab`);
+    return;
   }
   const files = tracked(root);
   const scans = allWorkflows(root).filter(({ jobs }) => jobs.some((j) => j.scans.includes('grype')));
   if (!scans.length) {
-    console.error(`${name}, but no workflow runs Grype: use anchore/scan-action, or run \`grype\``);
-    return 1;
+    verdict.fault(`${name}, but no workflow runs Grype: use anchore/scan-action, or run \`grype\``);
+    return;
   }
-  const faults: string[] = [];
+  const fault = (f: string) => verdict.fault(`${name}, but ${f}`);
   for (const event of ['pull_request', 'schedule']) {
     const hit = scans.find(({ on }) => on.has(event));
-    if (hit) console.log(`${name}, ${hit.file} runs Grype on ${event}`);
-    else faults.push(`no workflow that runs Grype is triggered by ${event} (rule 2): ${scans.map(({ file: f }) => f).join(', ')}`);
+    if (hit) verdict.fact(`${name}, ${hit.file} runs Grype on ${event}`);
+    else fault(`no workflow that runs Grype is triggered by ${event} (rule 2): ${scans.map(({ file: f }) => f).join(', ')}`);
   }
   const config = matching(files, SYFT_CONFIGS).find((f) => devInConfig(readFileSync(join(root, f), 'utf8')));
-  if (config) console.log(`${name}, ${config} includes the development dependencies`);
+  if (config) verdict.fact(`${name}, ${config} includes the development dependencies`);
   else {
     const blind = scans.filter(({ jobs }) => !jobs.some((j) => j.steps.some(scansDev))).map(({ file: f }) => f);
-    if (blind.length) faults.push(`${blind.join(', ')} scans no development dependencies: Syft leaves them out of a lockfile by default; set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true' on the step that writes the SBOM (rule 2)`);
-    else console.log(`${name}, every workflow that runs Grype sets SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES`);
+    if (blind.length) fault(`${blind.join(', ')} scans no development dependencies: Syft leaves them out of a lockfile by default; set SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true' on the step that writes the SBOM (rule 2)`);
+    else verdict.fact(`${name}, every workflow that runs Grype sets SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES`);
   }
-  for (const f of faults) console.error(`${name}, but ${f}`);
-  return faults.length ? 1 : 0;
 }
 
 // ADR-0030 pipeline optimization: the four rules, read from the committed
@@ -1877,8 +1786,6 @@ const Pipeline = z.object({
   timeout: z.string().regex(/^(?:[1-9]\d*|none)$/, 'a positive whole number or none'),
   cache: z.enum(['untrusted-only', 'none']),
 });
-// An exit code ontrack reads as "not checked", neither a pass nor a failure.
-const UNCHECKED = 78;
 // A job that may write what a later run, or a release, trusts.
 const TRUSTING = ['id-token', 'contents', 'packages', 'attestations', 'deployments', 'write-all'];
 // Actions that cache unless told not to, and the input that turns it off.
@@ -1924,10 +1831,10 @@ function minutes(v: string): number | null {
   return total && !rest.replace(/\band\b|[\s,]/g, '') ? total : null;
 }
 
-function gitlabPipeline(root: string, timeout: string, cache: string): string[] {
+function gitlabPipeline(verdict: Verdict, root: string, timeout: string, cache: string): string[] {
   const faults: string[] = [];
   if (!tracked(root).includes('.gitlab-ci.yml')) {
-    console.log('ADR-0030: no .gitlab-ci.yml is committed, nothing to check');
+    verdict.fact('ADR-0030: no .gitlab-ci.yml is committed, nothing to check');
     return faults;
   }
   const { changes, keepsDefaultBranch, jobs } = readGitlabPipeline('.gitlab-ci.yml', readFileSync(join(root, '.gitlab-ci.yml'), 'utf8'));
@@ -1953,7 +1860,7 @@ function gitlabPipeline(root: string, timeout: string, cache: string): string[] 
     if (!t) faults.push(`${at} has no timeout, and none under default:, so it runs until the project's timeout (rule 3)`);
     else {
       const m = minutes(t);
-      if (m === null) console.log(`ADR-0030: ${at} sets timeout: ${t}, not read`);
+      if (m === null) verdict.gap(`ADR-0030: ${at} sets timeout: ${t}, not read`);
       else if (timeout !== 'none' && m > Number(timeout)) faults.push(`${at} has timeout: ${t}, over pipeline.timeout ${timeout} minutes (rule 3)`);
     }
     // Rule 4: a job that deploys or releases is never interrupted.
@@ -1976,37 +1883,37 @@ function gitlabPipeline(root: string, timeout: string, cache: string): string[] 
   return faults;
 }
 
-function pipeline(root: string, file: string): number {
+function pipeline(verdict: Verdict, root: string, file: string): void {
   const { timeout, cache } = traitsOf(Pipeline, 'ADR-0030', 'pipeline', file);
   const name = `ADR-0030: pipeline.timeout is ${timeout}, pipeline.cache is ${cache}`;
-  console.log(name);
+  verdict.fact(name);
   if (onGitLab(root)) {
-    const faults = gitlabPipeline(root, timeout, cache);
-    for (const f of faults) console.error(`ADR-0030: ${f}`);
-    if (!faults.length) console.log('ADR-0030: .gitlab-ci.yml follows the rules');
-    return faults.length ? 1 : 0;
+    for (const f of gitlabPipeline(verdict, root, timeout, cache)) verdict.fault(`ADR-0030: ${f}`);
+    if (!verdict.faults) verdict.fact('ADR-0030: .gitlab-ci.yml follows the rules');
+    return;
   }
   const { workflows, unreadable } = workflowsOf(root);
   if (!workflows.length && !unreadable.length) {
-    console.log('ADR-0030: no workflow is committed, nothing to check');
-    return 0;
+    verdict.fact('ADR-0030: no workflow is committed, nothing to check');
+    return;
   }
-  const faults = [...unreadable];
+  const fault = (f: string) => verdict.fault(`ADR-0030: ${f}`);
+  for (const why of unreadable) fault(why);
   const narrowed: Workflow[] = [];
   for (const workflow of workflows) {
     const { file: f, on, concurrency: c, jobs } = workflow;
     // Rule 1: a paths filter on the workflow, never on merge_group or a scan.
     if ([...on.values()].some((t) => t.paths)) {
-      if (on.has('merge_group')) faults.push(`${f} runs on merge_group and has a paths filter, so the queue can wait for a check that never starts; narrow its jobs with if: instead (rule 1)`);
-      else if (jobs.some((j) => j.scans.length)) faults.push(`${f} runs a scan ADR-0019, ADR-0024 or ADR-0011 rules and has a paths filter; scans are never narrowed (rule 1)`);
+      if (on.has('merge_group')) fault(`${f} runs on merge_group and has a paths filter, so the queue can wait for a check that never starts; narrow its jobs with if: instead (rule 1)`);
+      else if (jobs.some((j) => j.scans.length)) fault(`${f} runs a scan ADR-0019, ADR-0024 or ADR-0011 rules and has a paths filter; scans are never narrowed (rule 1)`);
       else narrowed.push(workflow);
     }
     // Rule 4: a pull request cancels its superseded runs, and only its own.
     if (on.has('pull_request')) {
-      if (!c) faults.push(`${f} runs on pull_request with no concurrency group; add one keyed on the pull request, with cancel-in-progress (rule 4)`);
-      else if (!/github\.(?:ref|head_ref)\b|pull_request\.number/.test(c.group)) faults.push(`${f}'s concurrency group is not keyed on the pull request: use github.event.pull_request.number or github.ref (rule 4)`);
-      else if (c.cancel === 'true' && (on.has('push') || on.has('release'))) faults.push(`${f} cancels in progress on push or release too; use cancel-in-progress: \${{ github.event_name == 'pull_request' }} (rule 4)`);
-      else if (c.cancel !== 'true' && !/^\$\{\{.*pull_request.*\}\}$/.test(c.cancel)) faults.push(`${f}'s concurrency does not cancel a superseded pull request run: set cancel-in-progress (rule 4)`);
+      if (!c) fault(`${f} runs on pull_request with no concurrency group; add one keyed on the pull request, with cancel-in-progress (rule 4)`);
+      else if (!/github\.(?:ref|head_ref)\b|pull_request\.number/.test(c.group)) fault(`${f}'s concurrency group is not keyed on the pull request: use github.event.pull_request.number or github.ref (rule 4)`);
+      else if (c.cancel === 'true' && (on.has('push') || on.has('release'))) fault(`${f} cancels in progress on push or release too; use cancel-in-progress: \${{ github.event_name == 'pull_request' }} (rule 4)`);
+      else if (c.cancel !== 'true' && !/^\$\{\{.*pull_request.*\}\}$/.test(c.cancel)) fault(`${f}'s concurrency does not cancel a superseded pull request run: set cancel-in-progress (rule 4)`);
     }
     for (const job of jobs) {
       const at = `${f} job ${job.id}`;
@@ -2014,48 +1921,44 @@ function pipeline(root: string, file: string): number {
       if (job.reusable) continue;
       // Rule 3: every job has timeout-minutes, within pipeline.timeout.
       const t = job.timeout;
-      if (t === null) faults.push(`${at} has no timeout-minutes, so a hung run holds a runner for six hours (rule 3)`);
-      else if (!/^\d+$/.test(t)) console.log(`ADR-0030: ${at} sets timeout-minutes from an expression, not read`);
-      else if (timeout !== 'none' && Number(t) > Number(timeout)) faults.push(`${at} has timeout-minutes: ${t}, over pipeline.timeout ${timeout} (rule 3)`);
+      if (t === null) fault(`${at} has no timeout-minutes, so a hung run holds a runner for six hours (rule 3)`);
+      else if (!/^\d+$/.test(t)) verdict.gap(`ADR-0030: ${at} sets timeout-minutes from an expression, not read`);
+      else if (timeout !== 'none' && Number(t) > Number(timeout)) fault(`${at} has timeout-minutes: ${t}, over pipeline.timeout ${timeout} (rule 3)`);
       // Rule 2: a cache only where nothing is trusted.
       const cached = caches(job);
       if (!cached.length) continue;
-      if (cache === 'none') faults.push(`${at} caches (${cached.join(', ')}), and pipeline.cache is none (rule 2)`);
+      if (cache === 'none') fault(`${at} caches (${cached.join(', ')}), and pipeline.cache is none (rule 2)`);
       else {
         const why = trusted(job);
-        if (why) faults.push(`${at} caches (${cached.join(', ')}), but ${why}; remove the cache from this job (rule 2)`);
+        if (why) fault(`${at} caches (${cached.join(', ')}), but ${why}; remove the cache from this job (rule 2)`);
       }
     }
   }
   // Rule 1 in GitHub Actions: no required check comes from a workflow with a paths filter.
-  let unread = false;
+  let read: ReturnType<typeof branchRules> = null;
   if (narrowed.length) {
-    const read = branchRules(root, 'ADR-0030', `ADR-0030: ${narrowed.map(({ file }) => file).join(', ')} filter(s) on paths`);
+    read = branchRules(verdict, root, 'ADR-0030', `ADR-0030: ${narrowed.map(({ file }) => file).join(', ')} filter(s) on paths`);
     if (read === null) {
-      console.log(`ADR-0030: ${narrowed.map(({ file }) => file).join(', ')} filter(s) on paths, and whether one produces a required check needs the ruleset`);
-      unread = true;
+      verdict.unread(`ADR-0030: ${narrowed.map(({ file }) => file).join(', ')} filter(s) on paths, and whether one produces a required check needs the ruleset`);
     } else {
       const required = read.rules.filter((r) => r?.type === 'required_status_checks')
         .flatMap((r) => ((r.parameters?.required_status_checks ?? []) as { context?: string }[]).map((c) => c.context ?? ''));
       for (const { file: f, jobs } of narrowed) {
         const hit = required.filter((c) => jobs.some((j) => j.checks.includes(c)));
-        if (hit.length) faults.push(`${f} has a paths filter and produces ${hit.join(', ')}, which the ruleset on ${read.branch} requires: a pull request outside the paths can never merge (rule 1)`);
-        else console.log(`ADR-0030: ${f} filters on paths and produces no required check`);
+        if (hit.length) fault(`${f} has a paths filter and produces ${hit.join(', ')}, which the ruleset on ${read.branch} requires: a pull request outside the paths can never merge (rule 1)`);
+        else verdict.fact(`ADR-0030: ${f} filters on paths and produces no required check`);
       }
     }
   }
-  for (const f of faults) console.error(`ADR-0030: ${f}`);
-  if (faults.length) return 1;
-  console.log(`ADR-0030: ${workflows.length} workflow(s) follow the rules${unread ? ', except rule 1, not read' : ''}`);
-  return unread ? UNCHECKED : 0;
+  if (!verdict.faults) verdict.fact(`ADR-0030: ${workflows.length} workflow(s) follow the rules${narrowed.length && !read ? ', except rule 1, not read' : ''}`);
 }
 
 // ADR-0031 task runner: the five task names, listed from the runner the repository rules.
 const Tasks = z.object({ runner: z.enum(['mise', 'just', 'make', 'scripts', 'none']) });
 const TASK_NAMES = ['setup', 'test', 'lint', 'build', 'check'];
 
-// The repository's tasks with their descriptions, or the exit code when they cannot be listed.
-function listTasks(root: string, runner: string): Map<string, string> | number {
+// The repository's tasks with their descriptions, or null (and why, in the verdict) when they cannot be listed.
+function listTasks(verdict: Verdict, root: string, runner: string): Map<string, string> | null {
   if (runner === 'mise') {
     const r = spawnSync('mise', ['-C', root, 'tasks', 'ls', '--json'], { cwd: root, encoding: 'utf8' });
     if (isEnoent(r.error)) throw new CheckError(`ADR-0031: tasks.runner is mise, but mise is not installed; install mise, then ${HINT}`);
@@ -2067,8 +1970,8 @@ function listTasks(root: string, runner: string): Map<string, string> | number {
   if (runner === 'just') {
     const r = spawnSync('just', ['--summary'], { cwd: root, encoding: 'utf8' });
     if (isEnoent(r.error)) {
-      console.log('ADR-0031: tasks.runner is just, but just is not installed, so the recipes are not listed');
-      return UNCHECKED;
+      verdict.unread('ADR-0031: tasks.runner is just, but just is not installed, so the recipes are not listed');
+      return null;
     }
     if (r.error) throw r.error;
     if (r.status !== 0) throw new CheckError(`ADR-0031: tasks.runner is just, but just --summary failed: ${r.stderr.trim()}`);
@@ -2083,30 +1986,28 @@ function listTasks(root: string, runner: string): Map<string, string> | number {
   }
   // scripts: the package manager's scripts, read from package.json.
   if (!tracked(root).includes('package.json')) {
-    console.log('ADR-0031: tasks.runner is scripts, but no package.json is committed, so the scripts are not listed');
-    return UNCHECKED;
+    verdict.unread('ADR-0031: tasks.runner is scripts, but no package.json is committed, so the scripts are not listed');
+    return null;
   }
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
   return new Map(Object.keys(manifest.scripts ?? {}).map((n) => [n, '']));
 }
 
-function taskRunner(root: string, file: string): number {
+function taskRunner(verdict: Verdict, root: string, file: string): void {
   const { runner } = traitsOf(Tasks, 'ADR-0031', 'tasks', file);
   const name = `ADR-0031: tasks.runner is ${runner}`;
   if (runner === 'none') {
-    console.log(`${name}, nothing to check`);
-    return 0;
+    verdict.fact(`${name}, nothing to check`);
+    return;
   }
-  console.log(name);
-  const tasks = listTasks(root, runner);
-  if (typeof tasks === 'number') return tasks;
+  verdict.fact(name);
+  const tasks = listTasks(verdict, root, runner);
+  if (!tasks) return;
   const missing = TASK_NAMES.filter((t) => !tasks.has(t));
   const bare = runner === 'mise' ? TASK_NAMES.filter((t) => tasks.has(t) && !tasks.get(t)?.trim()) : [];
-  if (missing.length) console.error(`${name}, but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} missing; a task with nothing to do stays, as a no-op whose description says why (rule 2)`);
-  if (bare.length) console.error(`${name}, but ${bare.join(', ')} ${bare.length > 1 ? 'have' : 'has'} no description; mise tasks shows it to whoever looks for a command`);
-  if (missing.length || bare.length) return 1;
-  console.log(`ADR-0031: ${TASK_NAMES.join(', ')} are all there`);
-  return 0;
+  if (missing.length) verdict.fault(`${name}, but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} missing; a task with nothing to do stays, as a no-op whose description says why (rule 2)`);
+  if (bare.length) verdict.fault(`${name}, but ${bare.join(', ')} ${bare.length > 1 ? 'have' : 'has'} no description; mise tasks shows it to whoever looks for a command`);
+  if (!missing.length && !bare.length) verdict.fact(`ADR-0031: ${TASK_NAMES.join(', ')} are all there`);
 }
 
 // ADR-0032 CI cost control: when the CI is billed, the bots' configuration and the
@@ -2160,7 +2061,7 @@ function renovateFaults(f: string, text: string): string[] {
 
 const OFF_PULL_REQUEST = /github\.event_name\s*(?:!=\s*["']pull_request["']|==\s*["'](?:merge_group|push)["'])/;
 
-function ciCostControl(root: string, file: string): number {
+function ciCostControl(verdict: Verdict, root: string, file: string): void {
   const keys = traitsOf(Budget, 'ADR-0032', 'pipeline', file);
   const amount = keys['budget.amount'];
   const exhaustion = keys['budget.on_exhaustion'];
@@ -2169,31 +2070,31 @@ function ciCostControl(root: string, file: string): number {
     throw new CheckError(`${name}; on_exhaustion is none when, and only when, the amount is none`);
   }
   if (amount === 'none') {
-    console.log(`${name}: the CI is not billed, nothing to check`);
-    return 0;
+    verdict.fact(`${name}: the CI is not billed, nothing to check`);
+    return;
   }
-  console.log(name);
-  const faults: string[] = [];
-  const unread: string[] = [];
-  if (Number(amount) === 0 && exhaustion === 'cap') faults.push('a cap at 0 is block: rule on_exhaustion block, or raise the amount');
+  verdict.fact(name);
+  const fault = (f: string) => verdict.fault(`ADR-0032: ${f}`);
+  const unread = (u: string) => verdict.unread(`ADR-0032: ${u}`);
+  if (Number(amount) === 0 && exhaustion === 'cap') fault('a cap at 0 is block: rule on_exhaustion block, or raise the amount');
   // Rule 2: every committed bot configuration.
   const files = tracked(root);
   const bots = matching(files, ['.github/dependabot.yml', '.github/dependabot.yaml', ...RENOVATE]);
   for (const f of bots) {
     const text = readFileSync(join(root, f), 'utf8');
-    faults.push(...(f.includes('dependabot') ? dependabotFaults(f, text) : renovateFaults(f, text)));
+    for (const why of f.includes('dependabot') ? dependabotFaults(f, text) : renovateFaults(f, text)) fault(why);
   }
-  for (const f of matching(files, RENOVATE5)) unread.push(`${f} is JSON5, not read`);
-  if (!bots.length) console.log('ADR-0032: no dependency bot configuration is committed');
+  for (const f of matching(files, RENOVATE5)) unread(`${f} is JSON5, not read`);
+  if (!bots.length) verdict.fact('ADR-0032: no dependency bot configuration is committed');
   // Rules 1, 4 and 5: the heavy pull request jobs, in GitHub Actions.
-  if (onGitLab(root)) unread.push('.gitlab-ci.yml is not read');
+  if (onGitLab(root)) unread('.gitlab-ci.yml is not read');
   else {
     const tool = toolRuling(root, 'ADR-0012', 'delivery', 'release_tool').value;
     const prefix = typeof tool === 'string' ? TOOLS[0][3][tool] : undefined;
     const queue = toolRuling(root, 'ADR-0011', 'forge', 'integration').value === 'queue';
-    if (!prefix && !queue) unread.push('no accepted ADR-0012 names a release tool, so rule 1 is not read');
+    if (!prefix && !queue) unread('no accepted ADR-0012 names a release tool, so rule 1 is not read');
     const { workflows, unreadable } = workflowsOf(root);
-    faults.push(...unreadable);
+    for (const f of unreadable) fault(f);
     for (const { file: f, on, jobs } of workflows) {
       const pr = on.get('pull_request');
       if (!pr) continue;
@@ -2203,27 +2104,23 @@ function ciCostControl(root: string, file: string): number {
         const at = `${f} job ${job.id}`;
         const cond = job.if;
         if (job.scans.length) {
-          if (/pull_request\.draft|head_ref/.test(cond)) faults.push(`${at} is a scan and skips on drafts or the release branch; scans never skip`);
+          if (/pull_request\.draft|head_ref/.test(cond)) fault(`${at} is a scan and skips on drafts or the release branch; scans never skip`);
           continue;
         }
         const offPullRequest = OFF_PULL_REQUEST.test(cond);
         if (queue) {
-          if (!offPullRequest) faults.push(`${at} runs on pull requests on a standard runner; with a merge queue, run it only off pull requests: if: github.event_name != 'pull_request' (rule 5)`);
+          if (!offPullRequest) fault(`${at} runs on pull requests on a standard runner; with a merge queue, run it only off pull requests: if: github.event_name != 'pull_request' (rule 5)`);
           continue;
         }
         if (offPullRequest) continue;
-        if (prefix && !cond.includes(prefix)) faults.push(`${at} runs on the release pull request; skip it when github.head_ref starts with ${prefix} (rule 1)`);
-        if (!/pull_request\.draft/.test(cond)) faults.push(`${at} runs on drafts; skip it with if: !github.event.pull_request.draft (rule 4)`);
-        else if (!ready) faults.push(`${at} skips on drafts, but ${f} does not run on ready_for_review, so a draft marked ready keeps its skipped checks; add it to pull_request types (rule 4)`);
+        if (prefix && !cond.includes(prefix)) fault(`${at} runs on the release pull request; skip it when github.head_ref starts with ${prefix} (rule 1)`);
+        if (!/pull_request\.draft/.test(cond)) fault(`${at} runs on drafts; skip it with if: !github.event.pull_request.draft (rule 4)`);
+        else if (!ready) fault(`${at} skips on drafts, but ${f} does not run on ready_for_review, so a draft marked ready keeps its skipped checks; add it to pull_request types (rule 4)`);
       }
     }
   }
-  for (const f of faults) console.error(`ADR-0032: ${f}`);
-  for (const u of unread) console.log(`ADR-0032: ${u}`);
-  console.log('ADR-0032: the forge\'s budget, the light job (rule 3) and pushes (rule 6) are not checked');
-  if (faults.length) return 1;
-  console.log('ADR-0032: the committed files follow the rules');
-  return unread.length ? UNCHECKED : 0;
+  verdict.gap('ADR-0032: the forge\'s budget, the light job (rule 3) and pushes (rule 6) are not checked');
+  if (!verdict.faults) verdict.fact('ADR-0032: the committed files follow the rules');
 }
 
 // --- ADR-0033 reviews: a committed report per kind, fresh against the paths it covers.
@@ -2294,17 +2191,17 @@ function manifestVersion(root: string): string | null {
 // A changelog commit is one release-please lists: feat, fix, perf, revert, or a breaking change.
 const CHANGELOG = /^(?:feat|fix|perf|revert)(?:\([^)]*\))?:/;
 
-function delivery(root: string, file: string, opts: Options): number {
-  const rows = wiring('ADR-0012', WIRING['ADR-0012'])(root, file, opts);
-  if (groupOf('delivery')?.release_notes !== 'highlights') return rows;
+function delivery(verdict: Verdict, root: string, file: string, opts: Options): void {
+  wiring('ADR-0012', WIRING['ADR-0012'])(verdict, root, file, opts);
+  if (groupOf('delivery')?.release_notes !== 'highlights') return;
   const version = manifestVersion(root);
   if (!version) {
-    console.log('ADR-0012: delivery.release_notes is highlights, but no version in package.json or pyproject.toml, so the highlights are not read');
-    return rows || UNCHECKED;
+    verdict.unread('ADR-0012: delivery.release_notes is highlights, but no version in package.json or pyproject.toml, so the highlights are not read');
+    return;
   }
   const { end } = versionRange(root, version);
   const report = `docs/releases/v${version}/highlights.md`;
-  const fail = (msg: string) => { console.error(`ADR-0012: ${msg}`); return 1; };
+  const fail = (msg: string) => verdict.fault(`ADR-0012: ${msg}`);
   if (!tracked(root).includes(report) || !existsSync(join(root, report))) return fail(`delivery.release_notes is highlights, but ${report} is not committed`);
   const covers = frontKey(readFileSync(join(root, report), 'utf8'), 'covers');
   if (typeof covers !== 'string' || !covers) return fail(`${report} names no covers: commit, the last one its author read`);
@@ -2314,8 +2211,7 @@ function delivery(root: string, file: string, opts: Options): number {
   if (later.length) {
     return fail(`${report} covers ${covers.slice(0, 12)}, but ${later.length} later changelog commit(s) are not in it; read them, then move covers:\n${later.map((c) => `  ${c.id} ${c.subject}`).join('\n')}`);
   }
-  console.log(`ADR-0012: ${report} covers every changelog commit up to ${end}`);
-  return rows;
+  verdict.fact(`ADR-0012: ${report} covers every changelog commit up to ${end}`);
 }
 
 // A draft pull request: --draft, GitLab's CI_MERGE_REQUEST_DRAFT, or the GitHub event's pull_request.draft.
@@ -2330,14 +2226,12 @@ function isDraft(opts: Options): boolean {
   }
 }
 
-function reviews(root: string, file: string, opts: Options): number {
+function reviews(verdict: Verdict, root: string, file: string, opts: Options): void {
   const due = reviewEntries(file);
-  const faults: string[] = [];
-  const unread: string[] = [];
-  let noVersion = false;
+  const fault = (f: string) => verdict.fault(`ADR-0033: ${f}`);
   if (!due.length) {
-    console.log('ADR-0033: reviews is [], nothing to check');
-    return 0;
+    verdict.fact('ADR-0033: reviews is [], nothing to check');
+    return;
   }
   // The plugins, when the repository declares Claude Code.
   const hosts = toolRuling(root, 'ADR-0017', 'agent', 'hosts');
@@ -2349,10 +2243,10 @@ function reviews(root: string, file: string, opts: Options): number {
     for (const e of due) {
       const name = e.plugin.split('@')[0];
       if (e.plugin !== 'none' && !Object.entries(enabled).some(([id, on]) => id.startsWith(`${name}@`) && on === true)) {
-        faults.push(`the ${e.kind} review needs the ${name} plugin, which ${SETTINGS} does not enable`);
+        fault(`the ${e.kind} review needs the ${name} plugin, which ${SETTINGS} does not enable`);
       }
     }
-  } else unread.push(`no accepted ${ref('ADR-0017')} holds claude-code in agent.hosts, so plugins are not read`);
+  } else verdict.gap(`ADR-0033: no accepted ${ref('ADR-0017')} holds claude-code in agent.hosts, so plugins are not read`);
   // The reports due, gathered before any is read: each leaves the others out of its freshness.
   const reports: { report: string; paths: string[]; end: string; of: string }[] = [];
   // `pr` kinds: the branch's diff against its base.
@@ -2360,14 +2254,14 @@ function reviews(root: string, file: string, opts: Options): number {
   if (pr.length) {
     const { name, isDefault } = currentBranch(root, opts.branch);
     const toolBranch = TOOLS.some(([, , , prefixes]) => Object.values(prefixes).some((p) => name.startsWith(p)));
-    if (!name || isDefault) console.log(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
-    else if (isDraft(opts)) console.log(`ADR-0033: ${name} is a draft, no pr report is due until it is ready (rule 7)`);
-    else if (toolBranch) console.log(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
+    if (!name || isDefault) verdict.fact(`ADR-0033: ${name || 'a detached checkout'} is no pull request branch, no pr report is due`);
+    else if (isDraft(opts)) verdict.fact(`ADR-0033: ${name} is a draft, no pr report is due until it is ready (rule 7)`);
+    else if (toolBranch) verdict.fact(`ADR-0033: ${name} is a release or dependency tool branch, no pr report is due (rule 6)`);
     else {
-      const since = rulingBase(root, `ADR-0033: reviews on ${name}`, opts.from);
+      const since = rulingBase(verdict, root, `ADR-0033: reviews on ${name}`, opts.from);
       for (const { kind: k, paths } of pr) {
         if (!branchTouches(root, since, paths)) {
-          console.log(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);
+          verdict.fact(`ADR-0033: ${name} touches no paths of the ${k} review, no ${k} report is due`);
           continue;
         }
         reports.push({ report: `docs/reviews/${name.replaceAll('/', '-')}/${k}.md`, paths, end: 'HEAD', of: `the ${k} review of ${name}` });
@@ -2378,13 +2272,12 @@ function reviews(root: string, file: string, opts: Options): number {
   const release = due.filter((e) => e.at === 'release');
   if (release.length) {
     const version = manifestVersion(root);
-    noVersion = !version;
-    if (!version) unread.push('no version in package.json or pyproject.toml, so release reviews are not read');
+    if (!version) verdict.unread('ADR-0033: no version in package.json or pyproject.toml, so release reviews are not read');
     else {
       const { previous, end } = versionRange(root, version);
       for (const { kind: k, paths } of release) {
         if (!rangeTouches(root, previous, end, paths)) {
-          console.log(`ADR-0033: nothing under the paths of the ${k} review changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
+          verdict.fact(`ADR-0033: nothing under the paths of the ${k} review changed since ${previous || 'the first commit'}, no ${k} report is due for v${version}`);
           continue;
         }
         reports.push({ report: `docs/releases/v${version}/${k}.md`, paths, end, of: `the ${k} review of v${version}` });
@@ -2393,14 +2286,10 @@ function reviews(root: string, file: string, opts: Options): number {
   }
   for (const { report, paths, end, of } of reports) {
     const found = reportFaults(root, report, paths, end, reports.map((r) => r.report));
-    faults.push(...found);
-    if (!found.length) console.log(`ADR-0033: ${report} covers ${of}`);
+    for (const f of found) fault(f);
+    if (!found.length) verdict.fact(`ADR-0033: ${report} covers ${of}`);
   }
-  for (const f of faults) console.error(`ADR-0033: ${f}`);
-  for (const u of unread) console.log(`ADR-0033: ${u}`);
-  console.log('ADR-0033: the fresh subagent and who filled in the findings are not checked');
-  if (faults.length) return 1;
-  return noVersion ? UNCHECKED : 0;
+  verdict.gap('ADR-0033: the fresh subagent and who filled in the findings are not checked');
 }
 
 // --- ADR-0020: the cooldown's first-party exclusions, against the provenance the registry serves.
@@ -2459,13 +2348,13 @@ function attestedSource(name: string, version: string): string | null {
   return null;
 }
 
-function admission(root: string, file: string): number {
+function admission(verdict: Verdict, root: string, file: string): void {
   traitsOf(Admission, 'ADR-0020', 'admission', file);
   const raw = groupOf('admission')?.first_party ?? '';
   const excludes = cooldownExcludes(root);
   if (!excludes.length) {
-    console.log(`ADR-0020: .npmrc excludes no package from the cooldown${raw === '' || (Array.isArray(raw) && !raw.length) ? '; admission.first_party is not ruled yet' : ''}`);
-    return 0;
+    verdict.fact(`ADR-0020: .npmrc excludes no package from the cooldown${raw === '' || (Array.isArray(raw) && !raw.length) ? '; admission.first_party is not ruled yet' : ''}`);
+    return;
   }
   if (raw === '' || (Array.isArray(raw) && !raw.length)) {
     throw new CheckError(`ADR-0020: .npmrc excludes ${excludes.join(', ')} from the cooldown, but admission.first_party is not set in ${file}`);
@@ -2473,22 +2362,20 @@ function admission(root: string, file: string): number {
   const sources = raw === 'none' ? [] : Array.isArray(raw) ? raw : [raw];
   const odd = sources.find((s) => !SOURCE.test(s));
   if (odd) throw new CheckError(`ADR-0020: admission.first_party has an unknown value: ${odd}; give https://github.com/<owner>/<repo> or https://github.com/<owner>/*`);
-  let failed = false;
-  const fail = (msg: string) => { console.error(`ADR-0020: ${msg}`); failed = true; };
+  const fail = (msg: string) => verdict.fault(`ADR-0020: ${msg}`);
   const audit = evaluate(AUDIT, tracked(root), root);
   if (audit.fail) fail(`.npmrc excludes packages from the cooldown, but no workflow runs npm audit signatures to verify their attestations`);
   const installs = lockInstalls(root);
   for (const pattern of excludes) {
     const hits = installs.filter((i) => wildcard(i.name, pattern));
-    if (!hits.length) console.log(`ADR-0020: ${pattern} is excluded from the cooldown, and package-lock.json installs no such package`);
+    if (!hits.length) verdict.fact(`ADR-0020: ${pattern} is excluded from the cooldown, and package-lock.json installs no such package`);
     for (const { name, version } of new Map(hits.map((h) => [`${h.name}@${h.version}`, h])).values()) {
       const source = attestedSource(name, version);
       if (source === null) fail(`${name}@${version} is excluded from the cooldown but has no provenance attestation`);
       else if (!sources.some((s) => wildcard(source.replace(/\/+$/, ''), s))) fail(`${name}@${version} is excluded from the cooldown, but its provenance names ${source}, which admission.first_party does not list`);
-      else console.log(`ADR-0020: ${name}@${version} was built by ${source}`);
+      else verdict.fact(`ADR-0020: ${name}@${version} was built by ${source}`);
     }
   }
-  return failed ? 1 : 0;
 }
 
 const CHECKS: Record<string, Check> = {
@@ -2549,19 +2436,18 @@ function args(argv: string[]): { number: string; opts: Options } {
 }
 
 async function main(argv: string[], root = process.cwd()): Promise<number> {
+  const verdict = new Verdict(argv[0] ?? '');
   try {
     const { number, opts } = args(argv);
     const check = CHECKS[number];
     if (!check) throw new CheckError(`this package ships no check for ${number}`);
     const file = findAdr(root, number);
     DECIDED = await decided(root);
-    return check(root, file, opts);
+    check(verdict, root, file, opts);
   } catch (e) {
-    if (e instanceof HistoryError || e instanceof PipelineError) console.error(`${argv[0]}: ${e.message}`);
-    else if (e instanceof CheckError) console.error(e.message);
-    else throw e;
-    return 1;
+    verdict.refused(e);
   }
+  return verdict.exitCode;
 }
 
 process.exitCode = await main(process.argv.slice(2));

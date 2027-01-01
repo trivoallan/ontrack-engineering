@@ -1858,6 +1858,14 @@ test('ADR-0011: the rules are read once for the gate and the integration', () =>
   assert.equal(r.stdout.match(/ruleset not read outside GitHub Actions/g)?.length, 1);
 });
 
+test('ADR-0011: rules that cannot be read hide no other fault', () => {
+  const dir = integrate('nope', { '.github/workflows/ci.yml': pinned });
+  const r = runWith(dir, ['ADR-0011'], { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: '' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /GITHUB_REPOSITORY/);
+  assert.match(r.stderr, /forge\.integration has an unknown value: nope/);
+});
+
 // Against the real zizmor, when it is on the PATH.
 const real = { skip: !onPath('zizmor') && 'zizmor is not on the PATH' };
 
@@ -3274,6 +3282,14 @@ test('ADR-0030: paths filters on merge_group, on a scan, and on a required check
   const free = ci30(wired({ adrs: pipe(), files: narrow }), [requires(false, 'other')]);
   assert.equal(free.status, 0, free.stdout + free.stderr);
   assert.match(free.stdout, /docs\.yml filters on paths and produces no required check/);
+});
+
+test('ADR-0030: rules that cannot be read hide no fault already found', () => {
+  const files = { '.github/workflows/docs.yml': flow30('  pull_request:\n    paths: [src/**]', job30('lint', '', '')) };
+  const r = runWith(wired({ adrs: pipe(), files }), ['ADR-0030'], { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: '' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /job lint has no timeout-minutes/);
+  assert.match(r.stderr, /GITHUB_REPOSITORY/);
 });
 
 test('ADR-0030: a fault reads the same in flow style', () => {
