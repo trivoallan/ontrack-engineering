@@ -30,168 +30,59 @@ Proposed
 
 ## Context
 
-[ADR-0018](ADR-0018-dependencies.md) keeps dependencies current. It does
-not say whether what you ship **right now** carries a known vulnerability,
-nor what happens when it does. Its updates arrive weekly, after a cooldown;
-a CVE published this morning against a version you already released does
-not wait for them.
+[ADR-0018, dependencies](ADR-0018-dependencies.md) keeps dependencies
+current. It does not say whether what you ship **right now** carries a known
+vulnerability.
 
-While these keys are empty, an agent that meets a red vulnerability scan
-does one of two things. It ignores the finding to turn the check green. Or
-it stops every change until someone looks. And nobody can say, a month
-after a release, which versions of which packages that release contained.
+- **The SBOM** lists what a release contains: "what did we ship?"
+- **The scan** matches that list against a database: "is it vulnerable?" The
+  database moves every day; the lockfile does not.
 
-**Two artefacts, one convention.** The **SBOM** (software bill of materials)
-is the list of components a release contains, written in a standard format
-when the release is built. The **scan** matches a list of components against
-a vulnerability database. The SBOM answers "what did we ship?"; the scan
-answers "is any of it vulnerable?". Scanning the SBOM of a release answers
-the second question about exactly what was shipped, not about what the
-working copy holds today.
-
-**A vulnerability is found in code nobody changed.** The database moves
-every day; the lockfile does not. A scan that runs only on pull requests
-stays green on a repository nobody touches, until someone does.
-
-**A fix can disclose what it fixes.** The issue, the change, the pull
-request, the commit messages and the release notes are public. Written
-before the advisory, they tell attackers what to exploit in the versions
-already installed. Scanner alerts do not leak: the forge shows them only to
-people with write access.
-
-**Not concerned:** secrets ([ADR-0015](ADR-0015-secrets.md)), and static
-analysis of your own code ([ADR-0024](ADR-0024-code-scanning.md)), except
-where rule 8 keeps its findings private. Nor licence compliance, even though
-an SBOM lists licences too.
+**A fix can disclose what it fixes.** Written in public before the advisory,
+it tells attackers what to exploit.
 
 ## Decision
 
 **What ontrack-engineering fixes, whatever you rule:**
 
 1. **No blocking scan without `forge.gate: blocking`**
-   ([ADR-0011](ADR-0011-forge-and-ci.md)). With `informative` or `none`, a
-   `fail_on` other than `none` blocks nothing, and writing it claims a gate
-   that does not exist. That combination is forbidden.
-2. **The scan runs on every pull request and on a schedule** on the default
-   branch, at least weekly. The first catches what a change brings in. The
-   second catches what the database learned since. It reads the development
-   dependencies too: they run in CI and on contributors' machines. Syft,
-   which Grype catalogs with, leaves them out of a lockfile by default.
-3. **Only a fixable vulnerability fails the check** (`--only-fixed` for
-   Grype). A vulnerability with no fixed version cannot be resolved by a
-   change, so blocking on it blocks every change. It is still reported.
-4. **An agent never silences a finding to turn a check green.** Not by
-   adding an ignore rule, not by lowering `fail_on`, not by removing or
-   skipping the job (`continue-on-error`, `|| true`, an `if:` that skips
-   it). It fixes by updating the dependency, through ADR-0018's updater
-   when one is ruled. When no fixed version exists, or the vulnerable code
-   is not reachable, it proposes an ignore rule in a pull request of its
-   own. A person approves and merges it, whatever
-   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says. Delegating
-   merges is not lowering the threshold. And an ignore rule riding in a
-   feature pull request is approved with the rest.
-5. **Every ignore rule names one vulnerability and says why**: in
-   `.grype.yaml`, an entry under `ignore:` with `vulnerability:` and
-   `reason:`. An ignore by severity, by package alone or without a reason
-   is not an answer, it is a switch turned off.
+   ([ADR-0011, forge and CI](ADR-0011-forge-and-ci.md)). Otherwise `fail_on`
+   is `none`.
+2. **The scan runs on every pull request, and at least weekly** on the default
+   branch. It reads the development dependencies too.
+3. **Only a fixable vulnerability fails the check.** The others are reported.
+4. **An agent never silences a finding to turn a check green**, as the first
+   instruction says. It updates the dependency, or proposes one ignore rule in
+   a pull request of its own. A person merges it, whatever `review.by` says.
+5. **Every ignore rule names one vulnerability and says why.** One by severity,
+   or by package alone, is a switch turned off.
 6. **The SBOM is built from what is released**, by the release job, and
-   published with it. It is attached to the GitHub release, and for an
-   image, attested to its digest. An SBOM regenerated later from the source
-   describes the source on that later day, not the release.
-7. **The scanner and its actions obey ADR-0011**: pinned by SHA (rule 3),
-   explicit `permissions:`, no secret.
+   published with it.
+7. **The scanner and its actions obey ADR-0011**: pinned by SHA, explicit
+   permissions, no secret.
 8. **A vulnerability that is not yet public stays in the forge's private
-   channel** until its advisory is published. That holds whoever found it, a
-   scan, a review or a person, in a dependency or in your own code. Nothing public
-   describes it: no issue, change, pull request, commit message or release
-   note. On GitHub, it goes to a draft security advisory, and its fix to
-   that advisory's temporary private fork. On GitLab, it goes to a
-   confidential issue, and its fix to a private fork. An agent sorts what it found by
-   what it can name: the lower-trust principal, its input, the control,
-   the boundary crossed and the result. All five make a vulnerability.
-   Neither a principal nor a boundary makes a hardening note, which may be
-   public. Anything in between: it writes nothing public and asks a person.
-   The channel must exist: a `SECURITY.md` says how to report privately,
-   and on GitHub private vulnerability reporting is on.
-
-What is yours to decide is the format, the tool, and the threshold.
+   channel**, whoever found it, in a dependency or in your own code. The second
+   instruction sorts a finding. A `SECURITY.md` says how to report privately.
 
 **What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `vulnerabilities.sbom` | `cyclonedx` | designed for security use (vulnerabilities, VEX); Grype reads it as well as SPDX |
-| `vulnerabilities.scanner` | `grype` | a single binary with no account, it scans an SBOM, a directory or an image, and its threshold and ignore rules are plain configuration |
-| `vulnerabilities.fail_on` | `critical` | a critical vulnerability with a fix available justifies stopping a merge. Below that, a person or an agent turns a blocking check off sooner or later, and then it blocks nothing at all |
+| `vulnerabilities.sbom` | `cyclonedx` | designed for security use; Grype reads it as well as SPDX |
+| `vulnerabilities.scanner` | `grype` | a single binary with no account, for an SBOM, a directory or an image |
+| `vulnerabilities.fail_on` | `critical` | it justifies stopping a merge. Below that, someone ends up turning the gate off |
 
-Grype's SBOM companion is [Syft](https://github.com/anchore/syft), from the
-same publisher; ruling `sbom: cyclonedx` with `scanner: grype` means Syft
-writes the SBOM, unless you name another tool in your reason.
-
-**What `grype` looks like in practice.** In the pipeline, on pull requests
-and on a weekly `schedule:`, with `anchore/sbom-action` and
-`anchore/scan-action` pinned by SHA. Syft writes the SBOM with the
-development dependencies (rule 2), and Grype scans it:
-
-```yaml
-- uses: anchore/sbom-action@<sha> # vX.Y.Z
-  env:
-    SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: 'true'
-  with:
-    path: .
-    format: cyclonedx-json
-    output-file: sbom.cdx.json
-    upload-artifact: false
-- uses: anchore/scan-action@<sha> # vX.Y.Z
-  with:
-    sbom: sbom.cdx.json
-    severity-cutoff: critical   # vulnerabilities.fail_on
-    only-fixed: true            # rule 3
-    fail-build: true
-    output-format: sarif
-```
-
-The SARIF output can be uploaded to code scanning, so findings below the
-threshold remain visible. Locally, or on a release's SBOM (which leaves
-the development dependencies out: it describes what is shipped):
-
-```bash
-SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true syft . -o cyclonedx-json=sbom.cdx.json
-grype sbom:./sbom.cdx.json --fail-on critical --only-fixed
-```
-
-In the release job, `anchore/sbom-action` with `format: cyclonedx-json`
-uploads the SBOM as a release asset when it runs during a GitHub release.
-For an image, `actions/attest` with `sbom-path` binds the SBOM to the image
-digest; it needs `id-token: write`, `attestations: write` and
-`artifact-metadata: write`.
-
-An ignore rule, proposed by an agent, approved or merged by a person:
-
-```yaml
-# .grype.yaml
-ignore:
-  - vulnerability: CVE-2026-12345
-    reason: "parser only reached through admin CLI; no fix released yet"
-```
-
-Grype refuses to scan with a database older than five days by default
-(`db.max-allowed-built-age`). Leave it: a stale database is a green check
-that knows nothing.
+How to:
+[scan with Grype](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/scan-with-grype.md),
+[fix a private vulnerability](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/fix-a-private-vulnerability.md).
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. With `scanner: grype`, it reads the
-workflows. It fails unless one runs Grype (`anchore/scan-action`, or `grype`
-in a `run:`) on `pull_request`, and one on `schedule`. Each that runs Grype
-must set `SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES` to `true` (rule 2). A
-tracked `.syft.yaml` that sets `javascript.include-dev-dependencies: true`
-does too. It reads the text, not the steps: it does not follow which
-SBOM Grype scans. With another scanner, or with ADR-0011's
-`forge.vendor: gitlab`, it says so and passes.
+reads that a workflow runs Grype as rule 2 says. With another scanner, or on
+GitLab, it says so and passes.
 
 ## Consequences
 
@@ -251,7 +142,7 @@ Write `github` as the scanner if that is enough for you.
 
 Stricter. Each high finding with a fix stops the merges until the update
 lands. On a repository without automerge
-([ADR-0018](ADR-0018-dependencies.md)), that is often enough to have the
+([ADR-0018, dependencies](ADR-0018-dependencies.md)), that is often enough to have the
 gate turned off.
 
 ### `fail_on: none`
@@ -272,10 +163,10 @@ then reconstructed from its tag, if the lockfile was complete.
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0011](ADR-0011-forge-and-ci.md): `forge.gate`, the `scan` stage, and the rules every workflow obeys.
-- [ADR-0012](ADR-0012-delivery.md): the release job that builds and publishes the SBOM.
-- [ADR-0018](ADR-0018-dependencies.md): the updates that fix what the scan finds.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): `forge.gate`, the `scan` stage, and the rules every workflow obeys.
+- [ADR-0012, delivery](ADR-0012-delivery.md): the release job that builds and publishes the SBOM.
+- [ADR-0018, dependencies](ADR-0018-dependencies.md): the updates that fix what the scan finds.
 - [Grype](https://github.com/anchore/grype) and its [CLI](https://oss.anchore.com/docs/reference/grype/cli/) and [configuration](https://oss.anchore.com/docs/reference/grype/configuration/) references, [Syft](https://github.com/anchore/syft), [anchore/scan-action](https://github.com/anchore/scan-action), [anchore/sbom-action](https://github.com/anchore/sbom-action), [actions/attest](https://github.com/actions/attest); GitHub documentation, [exporting an SBOM for a repository](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/exporting-a-software-bill-of-materials-for-your-repository), read on 2026-11-14.
 
 **The keys.**
@@ -290,13 +181,45 @@ then reconstructed from its tag, if the lockfile was complete.
 **`sbom` follows releases**: a repository whose `delivery.release_tool`
 (ADR-0012) is `none` writes `sbom: none`.
 
-**What the check does not see.** The schema refuses an empty key and an
-unknown `sbom` or `fail_on`. The check reads the workflows for rule 2
-only. It does not read ADR-0011: `fail_on: critical` with
-`forge.gate: informative` passes it, and review catches it. Nor does it
-read `--only-fixed` (rule 3). An empty key is not a value: all three are required. The
-value is written in this file and nowhere else; whoever needs it links
-here. See ADR-0001 for the check command.
+**More on the rules.**
+
+- **Rule 1.** A threshold that blocks nothing claims a gate that does not
+  exist. That combination is forbidden.
+- **Rule 2.** A pull request's scan catches what a change brings in. The
+  scheduled one catches what the database learned since, on code nobody
+  touched. Development dependencies run in CI and on contributors' machines.
+- **Rule 3.** A change cannot resolve a vulnerability with no fixed version, so
+  blocking on it would block every change.
+- **Rule 4.** Skipping the job counts as silencing: a `continue-on-error`, an
+  `|| true`, an `if:` that skips it. The update goes through ADR-0018's updater
+  when one is ruled. A person merges an ignore rule, even where
+  [ADR-0022, review and merge](ADR-0022-review-and-merge.md) lets an agent
+  merge. Riding in a feature pull request, it would be approved with the rest.
+- **Rule 6.** An SBOM made later from the source describes that later day, not
+  the release. It is attached to the release, and for an image, attested to its
+  digest.
+- **Rule 8.** On GitHub, private vulnerability reporting is on. Scanner alerts
+  do not leak: only people with write access see them.
+
+**Not concerned:** secrets ([ADR-0015, secrets](ADR-0015-secrets.md)), licence
+compliance, and static analysis of your own code
+([ADR-0024, code scanning](ADR-0024-code-scanning.md)). Rule 8 still keeps the
+findings of that analysis private.
+
+**What the check reads**, with Grype:
+
+- one workflow runs it on pull requests, and one on a schedule;
+- each includes the development dependencies. A tracked `.syft.yaml` may do it
+  for all.
+
+**What the check does not see.** It reads the text of the workflows, for rule 2
+only. It does not follow which SBOM Grype scans, nor whether only fixable
+findings fail (rule 3). It does not read ADR-0011, so it misses a threshold
+with no blocking gate (rule 1): review catches it.
+
+The schema refuses an unknown format or threshold. An empty key is not a value:
+all three are required. The value is written in this file and nowhere else;
+whoever needs it links here. See ADR-0001 for the check command.
 
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.

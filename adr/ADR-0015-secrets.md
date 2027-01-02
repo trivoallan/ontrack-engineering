@@ -29,37 +29,21 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent that needs an API key **puts it where
-it is easiest to reach**. That is a `.env` file, a test fixture, a
-configuration default. The gitignore covers the first case, if someone wrote it. Nothing
-covers the other two, and nothing stops the commit.
+Unruled, an agent that needs an API key puts it where it is easiest to reach: a
+`.env` file, a test fixture, a configuration default.
 
 **A secret is any value that grants access on its own**: API key, token,
-password, private key, connection string with credentials. Its name is not
-a secret; its value is.
+password, private key, connection string with credentials. Its name is not a
+secret; its value is.
 
-**The agent is itself a leak channel, and git is not the only exit.** A
-`.env` file of clear values, gitignored, never reaches the repository. But
-an agent reads it as soon as it looks for why a variable is missing. The
-value then goes into the model's context and into the session transcripts.
-A file that holds only **references** to values (the way to fetch them, not
-the values) can be read without leaking anything.
+**The agent is itself a leak channel.** A gitignored `.env` of clear values never
+reaches the repository. But an agent that reads it puts the values into the
+session's transcripts and the model's context. A file that holds only
+**references**, the way to fetch the values, can be read without leaking.
 
-**What references protect, and what they do not.** They stop the
-**passive** leak: a file read to understand an error. They do not stop the
-**active** one: a process that inherits the environment, such as an agent
-running `printenv`, sees the resolved values. No storage hides a secret from
-a process it was handed to. This ADR does not claim otherwise.
-
-**Two moments, two keys, and neither replaces the other.** `storage` decides
-where the value lives **while you work**. `guard` decides what **refuses a
-commit** that carries one anyway, because storage is a habit and habits
-fail.
-
-**Not concerned:** the secrets your CI uses. They live in the forge, under
-the rules of [ADR-0011](ADR-0011-forge-and-ci.md). The state file of a
-provisioning tool holds secrets too:
-[ADR-0027](ADR-0027-infrastructure.md) keeps it out of the repository.
+**Not concerned:** your CI's secrets
+([ADR-0011, forge and CI](ADR-0011-forge-and-ci.md)), a provisioning tool's state file
+([ADR-0027, infrastructure](ADR-0027-infrastructure.md)).
 
 ## Decision
 
@@ -67,79 +51,35 @@ provisioning tool holds secrets too:
 
 1. **No secret value enters the repository**, in any file and any commit,
    history included.
-2. **A leaked secret is revoked, not rewritten out of history.** Once
-   pushed, it has been fetched, forked or cached; `git filter-repo` removes
-   it from your copy only. Revoke it at its provider, issue a new one, and
-   leave the history as it is. The instinct to "clean up the commit",
-   an agent's first of all, is the one to resist.
+2. **A leaked secret is revoked, not rewritten out of history.** Once pushed, it
+   has been fetched, forked or cached. Revoke it at its provider, issue a new
+   one, and leave the history as it is.
 
-What is yours to decide is the **mechanism**.
-
-**What ontrack-engineering recommends, and why.**
+**What ontrack-engineering recommends, and why.** The guard is there because
+storage is a habit, and habits fail.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
 | `secrets.storage` | *a secret manager, anything but `env-file`*: the one your organization already provides, or `keychain` for a solo macOS repository | the files on disk hold references, so an agent reads them without leaking; the keychain is already installed, free, and needs no account |
 | `secrets.guard` | `gitleaks` | it scans the staged changes before each commit, and refuses the commit when it finds a secret |
 
-**What `keychain` looks like in practice**, with
-[direnv](https://direnv.net/) loading the environment:
+[Keep secrets out of files](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/keep-secrets-out-of-files.md)
+shows both, and other secret managers.
 
-```bash
-# once, to store the value (prompts for it, so it never enters your history)
-security add-generic-password -a "$USER" -s openai-api-key -w
-```
-
-```bash
-# .envrc: committable, it holds the reference, not the value
-export OPENAI_API_KEY="$(security find-generic-password -s openai-api-key -w)"
-```
-
-Any secret manager that resolves references gives the same property: when
-your organization provides one, use it. Without one, `1password`
-(`op run --env-file=.env`, with `op://vault/item/field` values) and `sops`
-(an encrypted file, decrypted with `sops exec-env`) work on other platforms
-or across machines.
-
-**`gitleaks` runs locally, and a local hook can be skipped.**
-`git commit --no-verify` bypasses it, and agents do reach for that flag when
-a hook blocks them. The refusal that cannot be skipped happens on the
-server, such as GitHub's push protection where your plan offers it. No
-ontrack-engineering ADR asks for it yet, so the hook is often the only thing standing
-between a secret and a push. Install it as a pre-commit hook running:
-
-```bash
-gitleaks git --pre-commit --staged --redact
-```
-
-`betterleaks`, the successor gitleaks' author develops since gitleaks
-stopped taking new rules, takes the same command.
+**A local hook can be skipped** with `--no-verify`, and agents do reach for it. Only a refusal on the server cannot be skipped, such as
+GitHub's push protection.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root, and it reads the keys you ruled:
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` runs
+your guard, `gitleaks` or `betterleaks`, on the branch's commits. In CI, that
+catches a commit made with `--no-verify`. Install the tool where the check runs.
+With `none` or another tool, it passes. It does not check `secrets.storage`.
 
-- with `gitleaks` or `betterleaks`, it runs that tool's `git` command, the
-  same for both. It scans the commits between `origin/HEAD` and `HEAD`,
-  redacts secrets from its report, and fails on any finding. This is what catches, in CI, a commit whose local hook was
-  skipped with `--no-verify`. The tool must be installed where the check
-  runs. It is not an npm package, so the check never takes it from
-  `node_modules/.bin`. It takes the one mise pins when
-  [ADR-0025](ADR-0025-tools.md) rules `tools.manager: mise`. Otherwise it
-  takes the one on the `PATH`. The check fails when its base is not a commit
-  it can read, since it would scan nothing. In a new repository with no
-  `origin` remote yet, it scans every commit. If your CI checkout
-  has no `origin/HEAD`, append the base, as in
-  `check: npx --no-install ontrack-engineering-check ADR-0015 --from origin/main`.
-  A checkout that holds only the branch under test, as GitLab CI's does, has
-  no `origin/main` either: fetch it first, with
-  `git fetch origin main:refs/remotes/origin/main`;
-- with `none` or another tool, it has nothing to check, and passes.
-
-It does not check `secrets.storage`.
+If your CI checkout has no `origin/HEAD`, append the base:
+`check: npx --no-install ontrack-engineering-check ADR-0015 --from origin/main`.
 
 ## Consequences
 
@@ -208,9 +148,9 @@ which is when revocation becomes mandatory.
 
 - Suggested skills: `claude-security` from `claude-security@claude-plugins-official`, to scan the repository or a diff.
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0011](ADR-0011-forge-and-ci.md): where CI secrets live, and the rules that keep them out of logs and forks.
-- [ADR-0005](ADR-0005-validation.md): environment variables are a boundary; their shape is validated there, their values are kept here.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): where CI secrets live, and the rules that keep them out of logs and forks.
+- [ADR-0005, validation](ADR-0005-validation.md): environment variables are a boundary; their shape is validated there, their values are kept here.
 - [gitleaks](https://github.com/gitleaks/gitleaks), [direnv](https://direnv.net/), [sops](https://github.com/getsops/sops).
 
 **The keys.**
@@ -219,6 +159,36 @@ which is when revocation becomes mandatory.
 | --- | --- | --- |
 | `secrets.storage` | where secret values live **while you work** | the name of your secret manager, such as `keychain`, `1password` or `sops`; `env-file`; or `none` (see below) |
 | `secrets.guard` | what refuses a commit carrying a secret, **before it is made** | a tool name such as `gitleaks`, or `none` |
+
+**What references protect, and what they do not.** They stop the **passive**
+leak: a file read to understand an error. They do not stop the **active** one: a
+process that inherits the environment, such as an agent running `printenv`, sees
+the resolved values. No storage hides a secret from a process it was handed to.
+
+**Why two keys.** `storage` decides where the value lives while you work. `guard`
+decides what refuses a commit that carries one anyway. A gitignore covers a
+`.env` file, if someone wrote it. It covers neither a fixture nor a default.
+
+**More on rule 2.** `git filter-repo` removes the secret from your copy only. The
+instinct to "clean up the commit", an agent's first of all, is the one to resist.
+
+**No ontrack-engineering ADR asks for a refusal on the server yet.** GitHub's
+push protection depends on your plan. So the hook
+is often the only thing standing between a secret and a push.
+
+**What the check runs.** The tool's `git` command, the same for `gitleaks` and
+`betterleaks`.
+
+- It scans the commits between `origin/HEAD` and `HEAD`, redacts secrets from
+  its report, and fails on any finding. In a new repository with no `origin`
+  remote yet, it scans every commit.
+- It fails when its base is not a commit it can read, since it would scan
+  nothing. A checkout that holds only the branch under test, as GitLab CI's does,
+  has no `origin/main` either. Fetch it first, with
+  `git fetch origin main:refs/remotes/origin/main`.
+- It takes the tool mise pins when [ADR-0025, tools](ADR-0025-tools.md) rules
+  `tools.manager: mise`, and the one on the `PATH` otherwise. It never takes it
+  from `node_modules/.bin`: the tool is not an npm package.
 
 **`storage: none` means this repository handles no secret at all**, not
 that you have not decided where they go. A repository that reads an API key

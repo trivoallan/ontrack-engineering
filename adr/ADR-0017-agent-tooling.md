@@ -27,24 +27,12 @@ Proposed
 
 ## Context
 
-Once this repository rules an ADR, an agent knows *what* was decided, not
-*how* to carry it out. ADR-0006 says `commitlint`; nothing says how to set
-it up. Skills package that know-how: instructions, sometimes scripts, that
-an agent loads when the task calls for them. Several ontrack-engineering ADRs name
-the skills that fit them in a `Suggested skills` line in their References.
+An ADR tells an agent *what* was decided, not *how* to carry it out. Skills
+package that know-how, and the track's ADRs suggest some. They also let in content
+nobody reviewed. A skill fetched on each run can change between two sessions.
+A committed one can pre-approve tools.
 
-Skills are also a way in for content nobody reviewed. A skill fetched from
-the network on each run can change between two sessions. A skill committed
-to the repository can pre-approve tools through its `allowed-tools` field.
-What reaches the repository, from where, and pinned how, is the question.
-
-ontrack-engineering targets **Claude Code** first, and covers **opencode** and
-**GitHub Copilot CLI** too: one repository can be worked on with several,
-by different contributors.
-While this key is empty, an agent does not know which hosts' project
-settings the repository expects. It installs skills however the last guide
-it read suggested. All three read `AGENTS.md`, where ontrack writes
-the rules this repository accepted; opencode does not read `CLAUDE.md`.
+Unruled, an agent installs skills as the last guide it read suggested.
 
 ## Decision
 
@@ -52,202 +40,54 @@ the rules this repository accepted; opencode does not read `CLAUDE.md`.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `agent.hosts` | `[claude-code]` | the agent ontrack-engineering's ADRs are written for, and the one whose project settings can declare and pin the skills a repository relies on |
+| `agent.hosts` | `[claude-code]` | the host the track is written for, whose project settings declare and pin skills |
 
-List every host the repository's contributors work with: a team where
-some use Claude Code and others opencode rules
-`[claude-code, opencode]`, and the rules of both apply. A contributor
-working with Copilot CLI adds `copilot`. `[]` says the
-repository declares no agent tooling: the rules for each host below do not
-apply.
+List every host your contributors use; the rules of each apply. `[]` declares
+no agent tooling.
 
-The list of plugins lives in each host's own files, not in a trait: the
-host reads them, and a trait copying them would drift.
+**With `claude-code`:**
 
-**Suggested skills, whatever the hosts.** This ADR's two instructions say
-what an agent does with a `Suggested skills` line. The repository enables a
-skill through a plugin its host's settings turn on, or by committing it in a
-skills directory the host reads. To replace or ignore a suggested skill,
-write a local ADR with its own `instructions:`. Do not edit the line: a ruled
-ADR is frozen ([ADR-0001](ADR-0001-record-architecture-decisions.md), rule 4).
-Example: [replace a suggested skill](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/replace-a-suggested-skill.md).
+1. **Plugins come first, through the repository's own marketplace**, under a
+   name of its own.
+2. **Every entry is pinned to a commit**, by its full `sha`. Updating a plugin
+   is a pull request.
+3. **Vendoring is the last resort**, for a skill no marketplace publishes. It
+   goes in `.claude/skills/<name>/`: fetched at a
+   tag, checked against a hash, committed, and reviewed like code.
+4. **Forbidden:** an entry with no `sha`, a third-party marketplace enabled
+   directly, a skill declared in `package.json` or run through `npx -y`.
+5. **Skills an OpenSpec schema lists** are installed only on explicit request
+   in the session.
+6. **Skills a pinned tool generates** are committed, never edited by hand.
 
-**What ontrack-engineering fixes when the list holds `claude-code`.**
+**With `opencode`:**
 
-1. **Plugins first, through the repository's own marketplace.** The
-   repository keeps a marketplace in `marketplace/.claude-plugin/marketplace.json`,
-   with a name of its own (not an upstream marketplace's name, nor a
-   reserved one). Each plugin it uses gets an entry there, and
-   `.claude/settings.json` points at that directory through
-   `extraKnownMarketplaces` and turns each plugin on through
-   `enabledPlugins`.
-2. **Pin every entry to a commit.** Each entry's `source` carries a `sha`,
-   the full 40-character commit of the plugin's own repository. The source
-   is `github` with `repo`, or `url` with a git URL. For a plugin inside a
-   larger repository, it is `git-subdir` with `url` and `path`. A
-   third-party marketplace is never used directly, because its entries may
-   not be pinned. Pinning that marketplace's `ref` does not stop an unpinned
-   entry from following its repository's head. Updating a plugin means changing a `sha` in a pull
-   request.
-3. **Vendor as a last resort.** A skill that no marketplace publishes is
-   copied into `.claude/skills/<name>/`, fetched at a tag, checked against a
-   hash, and committed. The pull request that adds it is reviewed like code,
-   `allowed-tools` included. opencode reads `.claude/skills/` too, so a
-   repository with both hosts keeps one copy.
-4. **Forbidden:**
-   - an entry with no `sha`;
-   - a third-party marketplace enabled directly;
-   - a skill declared through a `package.json` key: it would reach every
-     repository that installs the package;
-   - a skill run through `npx -y`: it resolves a different version on every
-     run.
-5. **Skills an OpenSpec schema lists** are installed only on explicit
-   request in the session, as [ADR-0016](ADR-0016-changes.md) rule 3 says.
-6. **Skills a pinned tool generates** stay in the repository, not in a
-   global install. OpenSpec writes one copy under `.agents/skills/<name>/`
-   and links it from `.claude/skills/<name>/`. Both are committed, with
-   `skillsScope: project` in `openspec/config.yaml`. They are regenerated
-   by `openspec update` at the version `package.json` pins, never edited
-   by hand.
+1. **Its configuration is committed**, as `opencode.json`.
+2. **Every plugin is pinned** to an exact version or a full commit hash.
+3. **A local plugin** is committed, and reviewed like code.
+4. **Vendoring** follows rule 3 of `claude-code`.
+5. **Skills a schema lists** follow its rule 5.
+6. **Generated skills** follow its rule 6.
 
-**What each contributor still has to do.** `enabledPlugins` installs
-nothing. After accepting the workspace trust dialog for the repository,
-each contributor runs, once per plugin:
+**With `copilot`**, rules 1 to 5 of `claude-code` apply: Copilot CLI reads the
+same files. And:
 
-```bash
-claude plugin install <plugin>@<marketplace> --scope project
-```
+1. **Each contributor trusts the folder** in Copilot.
+2. **`.github/copilot/settings.json` holds no plugin list.** It would win over
+   Claude Code's.
+3. **Copilot CLI does not read `permissions`.** A rule that must hold for it is
+   a `PreToolUse` hook.
 
-Until then, `/plugin` reports the plugin as enabled in project settings but
-not installed. Two enabled plugins with one name conflict. A contributor who
-already has the same plugin from its upstream marketplace turns that copy
-off. They do it in their untracked `.claude/settings.local.json`
-(`"<plugin>@<upstream>": false`). The `marketplace/` path is resolved
-against the repository's main checkout, so every worktree shares it.
-Neither the marketplace nor vendored skills load in cloud sessions.
-
-**What ontrack-engineering fixes when the list holds `opencode`.**
-
-1. **The configuration is committed** as `opencode.json` at the root, and
-   as `.opencode/opencode.json` only when the repository needs one.
-   opencode also accepts `opencode.jsonc`, but the ADR-0022 check reads
-   only `opencode.json`.
-2. **Pin every plugin.** Each entry under `plugins` names an npm package
-   at an exact version (`opencode-acme-plugin@1.2.0`), or a Git
-   specification ending in a full 40-character commit hash. opencode
-   checks any other form for updates at startup. A range, a tag or a bare
-   name is forbidden. Updating a plugin means changing a version or a hash
-   in a pull request.
-3. **A local plugin** under `.opencode/plugins/` is committed, and the
-   pull request that adds it is reviewed like code.
-4. **Vendor as a last resort**, as for `claude-code`: a skill goes under
-   `.claude/skills/<name>/`, which opencode reads. `.opencode/skills/` is
-   for a skill only opencode uses.
-5. **Skills an OpenSpec schema lists** are installed only on explicit
-   request in the session, as [ADR-0016](ADR-0016-changes.md) rule 3 says.
-6. **Skills a pinned tool generates** follow rule 6 for `claude-code`.
-   opencode reads `.claude/skills/`, where the links sit, so one copy
-   serves both hosts.
-
-`opencode.json` (the versions are examples; write the ones you reviewed):
-
-```json
-{
-  "plugins": [
-    "opencode-acme-plugin@1.2.0",
-    "@acme/opencode-plugin@0.4.1"
-  ]
-}
-```
-
-opencode installs these plugins on startup: there is no per-contributor
-install step.
-
-**What ontrack-engineering fixes when the list holds `copilot`.** `copilot` means
-GitHub Copilot CLI. Copilot CLI reads `extraKnownMarketplaces`,
-`enabledPlugins` and `hooks` from `.claude/settings.json`. It reads the
-marketplace it points at, and `.claude/skills/`. So the repository keeps the
-Claude Code files above, and their rules 1 to 5 apply as they are.
-
-1. **Each contributor trusts the folder** in Copilot (Copilot lists trusted
-   folders under `trustedFolders` in `~/.copilot/config.json`). Copilot CLI
-   then installs each enabled plugin by itself, at the commit its entry
-   pins: there is no install step. Outside a trusted folder, it reads
-   neither the plugins nor the hooks.
-2. **`.github/copilot/settings.json` holds no plugin list.** That file takes
-   precedence over `.claude/settings.json` for the plugins it names, so a
-   committed one holds neither `enabledPlugins` nor
-   `extraKnownMarketplaces`: the list stays in one place.
-3. **Copilot CLI does not read `permissions`.** A rule that must hold for it
-   is a `PreToolUse` hook in `.claude/settings.json`, as
-   [ADR-0022](ADR-0022-review-and-merge.md) shows.
-
-Read from Copilot CLI 1.0.112 on 2026-11-15. Copilot's cloud coding agent
-and Copilot in VS Code were not tested, and `copilot` does not cover them.
-
-**Departing from a rule** (vendoring everything to work offline, say) is
-declared in your own ADR, with its reason.
-
-**What the two Claude Code files look like** (the SHAs are examples; write
-the commits you reviewed). `marketplace/.claude-plugin/marketplace.json`:
-
-```json
-{
-  "name": "your-repo-tools",
-  "owner": { "name": "Your Name" },
-  "plugins": [
-    {
-      "name": "arc42-toolkit",
-      "source": {
-        "source": "github",
-        "repo": "MSiccDev/arc42-toolkit",
-        "sha": "0123456789abcdef0123456789abcdef01234567"
-      }
-    },
-    {
-      "name": "docs-hygiene",
-      "source": {
-        "source": "git-subdir",
-        "url": "melodic-software/claude-code-plugins",
-        "path": "plugins/docs-hygiene",
-        "sha": "89abcdef0123456789abcdef0123456789abcdef"
-      }
-    }
-  ]
-}
-```
-
-`.claude/settings.json`:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "your-repo-tools": {
-      "source": { "source": "directory", "path": "./marketplace" }
-    }
-  },
-  "enabledPlugins": {
-    "arc42-toolkit@your-repo-tools": true,
-    "docs-hygiene@your-repo-tools": true
-  }
-}
-```
+How to, [with Claude Code or Copilot CLI](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/declare-claude-code-plugins.md)
+or [with opencode](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/declare-opencode-plugins.md).
+Your own ADR declares a departure, with its reason.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It reads `agent.hosts` and checks
-only that each host's settings file is committed, not what it says:
-
-- `claude-code` and `copilot`: `.claude/settings.json`;
-- `opencode`: `opencode.json` or `.opencode/opencode.json`.
-
-It reads none of them: an entry with no `sha` or no exact version passes,
-and review catches it. `[]` has nothing to check. A host it does not know
-fails, and so does the revision 1 key `agent.host`, with the line to write
-in its place.
+**The `check:` line stays.** Once this ADR is `accepted`, it checks only that
+each host's settings are committed.
 
 ## Consequences
 
@@ -319,8 +159,8 @@ sessions are guaranteed the same tools.
 - Suggested skills: `plugin-structure` and `skill-development` from `plugin-dev@claude-plugins-official`; `check` from `skill-quality@melodic-software`, before vendoring a skill.
 - Original
   to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on, and why `Suggested skills` lines change no `revision`.
-- [ADR-0016](ADR-0016-changes.md): skills listed by an OpenSpec schema.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on, and why `Suggested skills` lines change no `revision`.
+- [ADR-0016, changes](ADR-0016-changes.md): skills listed by an OpenSpec schema.
 - Claude Code documentation: [plugins for a team](https://code.claude.com/docs/en/plugins/org.md), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md) and [skills](https://code.claude.com/docs/en/skills.md), read on 2026-11-14.
 - opencode documentation: [config](https://opencode.ai/docs/config/), [plugins](https://opencode.ai/docs/plugins/), [skills](https://opencode.ai/docs/skills/) and [instructions](https://opencode.ai/docs/instructions/), read on 2026-11-15.
 - GitHub Copilot CLI documentation: [plugins](https://docs.github.com/en/copilot/concepts/agents/copilot-cli/about-cli-plugins), [plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference) and [configuration directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference), read on 2026-11-15, and tests with Copilot CLI 1.0.112 the same day.
@@ -331,9 +171,43 @@ sessions are guaranteed the same tools.
 | --- | --- | --- |
 | `agent.hosts` | the agents whose project settings this repository uses | a list of `claude-code`, `opencode`, `copilot`; `[]` for none |
 
-**What the check does not see.** It refuses an empty key, a value that is
-not a list, and an unknown host. It reads neither the settings files nor the
-marketplace file: an entry with no `sha` or no exact version passes it, and
+**More on the rules.**
+
+- **The list of plugins** lives in each host's own files, not in a trait that
+  would drift.
+- **All three hosts read AGENTS.md**, where ontrack writes the rules you
+  accepted. opencode does not read CLAUDE.md.
+- **A third-party marketplace** may hold unpinned entries. Pinning its `ref`
+  does not stop such an entry from following its repository's head.
+- **A skill declared in package.json** would reach every repository that
+  installs the package. One run through npx resolves a different version on
+  every run.
+- **Vendored skills** keep one copy, as opencode and Copilot CLI read Claude
+  Code's folder too. The review covers a skill's `allowed-tools`.
+- **Skills a schema lists** are rule 3 of
+  [ADR-0016, changes](ADR-0016-changes.md).
+- **Copilot** means the CLI, read at version 1.0.112 on 2026-11-15. Copilot's
+  cloud coding agent and Copilot in VS Code are not covered.
+
+**Suggested skills, whatever the hosts.** A repository enables a skill through
+a plugin its host's settings turn on, or by committing it in a skills
+directory the host reads. To replace or ignore a suggested skill, write a
+local ADR with its own instructions. Do not edit the line: a ruled ADR is
+frozen. Example:
+[replace a suggested skill](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/replace-a-suggested-skill.md).
+
+**What the check reads.** Each host's settings file must be committed:
+
+| Host | File |
+| --- | --- |
+| `claude-code`, `copilot` | `.claude/settings.json` |
+| `opencode` | `opencode.json` or `.opencode/opencode.json` |
+
+It refuses an empty key, a value that is not a list, an unknown host, and the
+revision 1 key `agent.host`. An empty list has nothing to check.
+
+**What the check does not see.** It reads neither the settings files nor the
+marketplace file. An entry with no commit or no exact version passes it, and
 review catches it.
 
 **An empty key is not a value**: this one is required. The value is

@@ -31,138 +31,59 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent that needs a library **installs the
-first name that fits**. That name may come from its memory rather than
-from the package's documentation. It can be a package that did not exist
-until someone guessed an agent would invent it, a typosquat, or an
-abandoned project.
+Unruled, an agent that needs a library installs the first name that fits. That
+name may come from its memory. It can be an abandoned project, a typosquat, or
+one someone registered because agents invent it.
 
-**The install runs before anyone reads the diff, and it runs code.** npm
-runs a package's lifecycle scripts. A Python installer builds a source
-distribution by running its build backend. That code runs with the
-session's rights, environment included: the active leak that
-[ADR-0015](ADR-0015-secrets.md) says no storage prevents.
+**The install runs before anyone reads the diff, and it runs code.** npm runs a
+package's lifecycle scripts. A Python installer runs the build backend of a
+source distribution. That code has the session's rights, environment included:
+the active leak that [ADR-0015, secrets](ADR-0015-secrets.md) says no storage prevents.
 
-**Review comes too late for that.** A pull request shows the manifest
-after the install command ran. Review can still refuse the import; it
-cannot undo the install.
-
-**Two moments, two keys.** `approver` decides who lets a name in **before
-it is installed**. `install_scripts` decides **what runs** when it is,
-because asking first is a habit and habits fail.
-
-**The cooldown also delays your own releases.** A repository that installs
-a package it publishes itself waits three days for its own code. Lifting
-the window by hand, for one command, leaves no trace and no rule. A
-provenance attestation ([ADR-0021, build provenance](ADR-0021-build-provenance.md)) proves
-which repository built a version. That is what the cooldown waits to
-learn about a stranger's release. `first_party` names the repositories
-whose builds need no wait.
-
-**Python has a trap npm does not.** The name a module imports is often not
-the name of the distribution that provides it: `import yaml` comes from
-`PyYAML`, `import sklearn` from `scikit-learn`. An agent that installs
-what it imports installs whatever took that name.
-
-**Not concerned:** moving a dependency that is already there. That is
-[ADR-0018](ADR-0018-dependencies.md)'s convention.
+**Not concerned:** updating a dependency
+([ADR-0018, dependencies](ADR-0018-dependencies.md)).
 
 ## Decision
 
 **What ontrack-engineering fixes, whatever you rule:**
 
 1. **The name comes from a source, not from memory**: the package's own
-   documentation or repository, and the registry page points back to that
-   repository. In Python, the name installed is the distribution name that
-   documentation gives, never the import name.
-2. **The version added is at least three days old**, the cooldown of
-   ADR-0018 rule 2, for the same reason, and written in the configuration.
-   **One exception:** a package whose provenance attestation names a
-   repository listed in `admission.first_party`. It is named in the
-   cooldown's exclusion list. Its dependencies still wait. CI verifies the attestation
-   signatures (`npm audit signatures`), and the check reads which
-   repository each one names.
-3. **Every addition is declared** in the pull request that brings it. The
-   pull request gives its name, its version and the source of rule 1. It
-   says why it is needed, and why the standard library or a few lines of
-   code do not cover it. The cheapest
-   dependency to admit is the one not added.
-4. **Provenance is reported, not required.** The declaration says whether
-   the package carries a provenance attestation. Requiring one would
-   exclude most of npm and PyPI today.
-5. **The lockfile is committed, and CI installs from it** without
-   resolving again, so what was admitted is what runs.
+   documentation or repository. The registry page points back to that
+   repository. In Python, it is the distribution name, never the import name.
+2. **The version added is at least three days old**, as ADR-0018 rule 2, written
+   in the configuration. **One exception:** a package whose provenance
+   attestation names a repository listed in `admission.first_party`. Its
+   dependencies still wait.
+3. **Every addition is declared** in its pull request: name, version and source.
+   It says why it is needed, and why the standard library or a few lines of code
+   do not cover it.
+4. **Provenance is reported, not required.** The declaration says whether the
+   package carries an attestation.
+5. **The lockfile is committed, and CI installs from it** without resolving
+   again.
 
-How each rule is written, for the languages
-[ADR-0004](ADR-0004-languages.md) recommends:
-
-| Rule | npm | pnpm | Python, uv | Python, pip |
-| --- | --- | --- | --- | --- |
-| 2. cooldown | `min-release-age=3` in `.npmrc` | `minimumReleaseAge: 4320` in `pnpm-workspace.yaml` (minutes) | `exclude-newer = "3 days"` under `[tool.uv]` | `--uploaded-prior-to P3D` (pip 26.1), only with an index that serves upload times |
-| 2. first-party exception | `min-release-age-exclude[]=<name>` in `.npmrc` | `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` | `exclude-newer-package = { <name> = false }` under `[tool.uv]` | none |
-| 4. provenance | `npm audit signatures` | none found | the PyPI project page; no installer verifies PEP 740 attestations, `pypi-attestations verify pypi` does | as uv |
-| 5. lockfile in CI | `package-lock.json`, `npm ci` | `pnpm-lock.yaml`, `pnpm install --frozen-lockfile` | `uv.lock`, `uv sync --locked` | hashed `requirements.txt`, `pip install --require-hashes -r requirements.txt` |
-
-With npm, a `before` date set in the same place wins over
-`min-release-age`. `pylock.toml` (PEP 751) is left out of the table: pip
-marks its support experimental. Another ecosystem applies the same five
-rules with its own switches.
-
-What is yours to decide is who admits, and whether install code runs.
+A table below the References gives each tool's settings.
 
 **What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `admission.approver` | `person` | the agent asks **before** running the install command, because installing already runs code. Asking costs one message; a wrong name can cost every secret the session reaches |
-| `admission.install_scripts` | `ignored` | no package code runs at install time. Each exception is named, and naming one is an admission like a new package |
-| `admission.first_party` | `none`, or the repositories you publish from | a release you built yourself is not a stranger's. Listing someone else's repository trusts their build as your own |
+| `admission.approver` | `person` | the agent asks **before** installing, because installing runs code. Asking costs one message; a wrong name can cost every secret the session reaches |
+| `admission.install_scripts` | `ignored` | no package code runs at install time. Each exception is named, and admitted like a new package |
+| `admission.first_party` | `none`, or the repositories you publish from | a release you built is not a stranger's. Listing someone else's repository trusts their build as your own |
 
-**What `person` looks like in practice.** The agent's convention is the
-declaration of rule 3, written before it installs anything:
+With `person`, the agent asks with rule 3's declaration, as in
+[Add a dependency](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/add-a-dependency.md). With `ignored`,
+[Keep install scripts off](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/keep-install-scripts-off.md) gives each tool's
+switch.
 
-```text
-Add <name>@<version>, published <date>? Source: <documentation URL>.
-Why: <what it is for>. Not covered by: <standard module, or the lines it would take>.
-Provenance: <attested | none>.
-```
-
-On a yes, the same text goes into the pull request.
-
-**What `ignored` looks like in practice.**
-
-- **npm 12** blocks dependency install scripts by default. An exception is
-  an entry in the `allowScripts` field of `package.json`, written by
-  `npm approve-scripts <pkg>`. `npm approve-scripts --allow-scripts-pending`
-  lists what is blocked without changing anything. `strict-allow-scripts`
-  turns a blocked script from a warning into an error, for CI. **Do not set
-  `ignore-scripts=true`**: it overrides `allowScripts`, so the exceptions
-  stop running too.
-- **npm 11** knows the `allowScripts` field but runs scripts anyway: ruling
-  `ignored` there means moving to npm 12.
-- **pnpm** runs no build script of a package missing from `allowBuilds`, a
-  map in `pnpm-workspace.yaml`. An exception is `<name>: true`.
-- **uv**: `no-build = true` under `[tool.uv]` refuses every source
-  distribution. The workspace's own packages and editable requirements are
-  still built.
-- **pip**: `--only-binary :all:` refuses every source distribution.
-
-**`ignored` is already npm 12's default; the decision is who widens it.**
-An agent that runs `npm approve-scripts --all` has ruled `allowed` without
-anyone noticing. Under `ignored`, each `allowScripts` or `allowBuilds`
-entry goes through `admission.approver`, like a new package.
-`approve-scripts` lists a package only once it is installed, scripts
-blocked, so that approval comes after the first install and before any of
-its code runs.
-
-**Python has no exception.** Neither uv nor pip documents a way to refuse
-every source distribution but one. Under `ignored`, a Python package with
-no wheel for your platform is not admitted: pick another package, or rule
-`allowed` and name that package in your Consequences.
+**Python has no exception.** Under `ignored`, a package with no wheel for your
+platform is not admitted. Pick another, or rule `allowed` and name it in your
+Consequences.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 ## Consequences
 
@@ -243,11 +164,11 @@ is recommended until a tool documents the exception.
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0004](ADR-0004-languages.md): why npm and Python are the ecosystems tabulated.
-- [ADR-0015](ADR-0015-secrets.md): the active leak that install code exploits.
-- [ADR-0018](ADR-0018-dependencies.md): updates, and the cooldown this ADR reuses.
-- [ADR-0019](ADR-0019-vulnerabilities.md): scanning the dependencies once admitted.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0004, languages](ADR-0004-languages.md): why npm and Python are the ecosystems tabulated.
+- [ADR-0015, secrets](ADR-0015-secrets.md): the active leak that install code exploits.
+- [ADR-0018, dependencies](ADR-0018-dependencies.md): updates, and the cooldown this ADR reuses.
+- [ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md): scanning the dependencies once admitted.
 - [ADR-0021, build provenance](ADR-0021-build-provenance.md): the provenance attestation the first-party exception reads.
 - npm: [config](https://docs.npmjs.com/cli/v12/using-npm/config), [approve-scripts](https://docs.npmjs.com/cli/v12/commands/npm-approve-scripts), [audit signatures](https://docs.npmjs.com/cli/v11/commands/npm-audit), [`min-release-age-exclude`](https://github.com/npm/cli/blob/latest/workspaces/config/lib/definitions/definitions.js); pnpm: [build settings](https://pnpm.io/settings/build), [dependency resolution](https://pnpm.io/settings/dependency-resolution); uv: [settings](https://docs.astral.sh/uv/reference/settings/), [resolution](https://docs.astral.sh/uv/concepts/resolution/); pip: [install](https://pip.pypa.io/en/stable/cli/pip_install/), [secure installs](https://pip.pypa.io/en/stable/topics/secure-installs/); [pypi-attestations](https://github.com/pypi/pypi-attestations). Read on 2026-11-14; the cooldown exclusions read on 2026-12-12.
 
@@ -258,6 +179,43 @@ is recommended until a tool documents the exception.
 | `admission.approver` | who lets a new dependency in, **before it is installed** | `person`, `agent` |
 | `admission.install_scripts` | whether package code runs at install time, outside named exceptions | `ignored`, `allowed` |
 | `admission.first_party` | the repositories whose provenance lifts the cooldown, as `https://github.com/<owner>/<repo>` or `https://github.com/<owner>/*` | a list of repositories, or `none` |
+
+**More on the context.**
+
+- **Review comes too late.** A pull request shows the manifest after the install
+  command ran. Review can still refuse the import; it cannot undo the install.
+- **Two moments, two keys.** `approver` decides who lets a name in before it is
+  installed. `install_scripts` decides what runs when it is, because asking
+  first is a habit and habits fail.
+- **The cooldown also delays your own releases.** A provenance attestation
+  ([ADR-0021, build provenance](ADR-0021-build-provenance.md)) proves which repository built a
+  version. That is what the cooldown waits to learn about a stranger's release.
+- **Python has a trap npm does not.** `import yaml` comes from the distribution
+  `PyYAML`, `import sklearn` from `scikit-learn`.
+
+**More on the rules.**
+
+- **Rule 2.** The exception names the package in the cooldown's exclusion list.
+  CI verifies the attestation signatures (`npm audit signatures`), and the check
+  reads which repository each one names.
+- **Rule 3.** The cheapest dependency to admit is the one not added.
+- **Rule 4.** Requiring an attestation would exclude most of npm and PyPI today.
+
+**How each rule is written**, for the languages
+[ADR-0004, languages](ADR-0004-languages.md) recommends. Another ecosystem applies the same
+five rules with its own switches.
+
+| Rule | npm | pnpm | Python, uv | Python, pip |
+| --- | --- | --- | --- | --- |
+| 2. cooldown | `min-release-age=3` in `.npmrc` | `minimumReleaseAge: 4320` in `pnpm-workspace.yaml` (minutes) | `exclude-newer = "3 days"` under `[tool.uv]` | `--uploaded-prior-to P3D` (pip 26.1), only with an index that serves upload times |
+| 2. first-party exception | `min-release-age-exclude[]=<name>` in `.npmrc` | `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` | `exclude-newer-package = { <name> = false }` under `[tool.uv]` | none |
+| 4. provenance | `npm audit signatures` | none found | the PyPI project page; no installer verifies PEP 740 attestations, `pypi-attestations verify pypi` does | as uv |
+| 5. lockfile in CI | `package-lock.json`, `npm ci` | `pnpm-lock.yaml`, `pnpm install --frozen-lockfile` | `uv.lock`, `uv sync --locked` | hashed `requirements.txt`, `pip install --require-hashes -r requirements.txt` |
+| `install_scripts: ignored` | npm 12, by default | by default | `no-build = true` under `[tool.uv]` | `--only-binary :all:` |
+| a named install exception | `allowScripts` in `package.json` | `allowBuilds` in `pnpm-workspace.yaml` | none | none |
+
+With npm, a `before` date set in the same place wins over `min-release-age`.
+`pylock.toml` (PEP 751) is left out: pip marks its support experimental.
 
 **What the check does.** It refuses an empty or unknown value. For each
 name `.npmrc` excludes with `min-release-age-exclude`, it reads the

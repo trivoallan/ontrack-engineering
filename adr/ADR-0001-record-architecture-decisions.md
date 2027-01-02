@@ -33,46 +33,26 @@ Accepted
 
 ## Context
 
-An architecture decision that lives only in a conversation gets reopened
-every six months, with the same arguments and without the context that
-settled it. Coding agents make this worse: an agent that finds no written
-reason for a choice treats it as an accident, "fixes" it, or asks again.
-An ADR is the decision written down: its context, what it decided, what it
-costs, and what else was weighed.
+A decision that lives only in a conversation is reopened every six months,
+without the context that settled it. An agent that finds no written reason
+treats a choice as an accident, and "fixes" it.
 
-Most of these decisions are not specific to one repository: commit format,
-branching, localization, tests. Deciding them from scratch in every
-repository drifts. Copying another repository's rulings copies a context
-that is not yours.
-
-ontrack-engineering ships a **convention**, with the values it recommends
-and why, and each repository rules on it. A copy imported before this
-wording says "question" for the same thing. The conventions are imported
-through [ontrack](https://github.com/trivoallan/ontrack).
-
-What remains to decide is how these ADRs are written, shipped and ruled on.
+Copying another repository's rulings copies a context that is not yours. So
+ontrack-engineering ships **conventions**, with the values it recommends and
+why, and each repository rules on them.
+[ontrack](https://github.com/trivoallan/ontrack) imports them.
 
 ## Decision
 
-We will keep ADRs as follows. Each point does one job and does not overlap
-the others.
+**1. The format is Nygard's**, in English: Status, Context, Decision,
+Consequences, Alternatives Considered and References.
 
-**1. The format is Nygard's.** Every ADR has, in this order: `## Status`,
-`## Context`, `## Decision`, `## Consequences` (with `### Positive`,
-`### Negative` and `### Neutral`), `## Alternatives Considered` and
-`## References`. Everything is in English. ontrack-engineering writes its ADRs with
-`/pm-skills:develop-adr`, and uses its template sections.
+**2. The track's ADRs are named ADR-NNNN-slug.md**, without gaps. ontrack
+imports them into `docs/adr/<namespace>/`. Your own live in `docs/adr/local/`,
+numbered apart. The check refuses one placed directly in `docs/adr/`.
 
-**2. ontrack-engineering ADRs are named `ADR-NNNN-slug.md`** and numbered without
-gaps. ontrack imports them into `docs/adr/<namespace>/`, under the namespace
-your repository installs this package as. The ADRs your repository writes
-for itself live in `docs/adr/local/`, with their own numbering. ontrack
-names them `local/<name>`, so the path matches the name. `ADR-0003` never
-means two files in one directory. This ADR's `check:`
-line fails on an ADR file placed directly in `docs/adr/` and prints the
-`git mv` that moves it.
-
-**3. The frontmatter is the machine source.**
+**3. The frontmatter is the machine source.** An ADR is superseded when
+another lists it in `supersedes:`.
 
 ```yaml
 adr: ADR-0006        # must match the file name
@@ -89,130 +69,35 @@ check: npx --no-install ontrack-engineering-check ADR-0006  # optional, see rule
 traits: {...}        # the machine-readable part of the ruling
 ```
 
-The reverse edge is not written, it is computed: an ADR is superseded when
-another one lists it in `supersedes:`. Storing it twice would give two
-places to keep in step, and nothing would compare them.
+**4. The body freezes once ruled.** Reopening the decision takes a new ADR.
+Only three things still change: the status, the check line, and a moved path.
 
-**4. The body freezes once ruled; the status does not.** Once your
-repository rules an ADR `accepted` or `rejected`, your copy's text does not
-change, and reopening the decision takes a new ADR. Three things are still
-written in a frozen ADR. Its `status`. Its `check:` line (rule 8), which
-says how the decision is checked, not what it is. And its references to
-other files: when a file it links to or lists in `supersedes:` moves, the
-reference is rewritten to the new path. A renamed namespace is one such
-move, and so is a path of rule 10. No other character changes.
-Otherwise a rename would break its links, and the ADRs it superseded would
-come back in force. A superseded ADR stays in the
-directory, marked: the directory is a log of decisions, not a list of what
-is in force.
+**5. An ADR proposes a convention; the ruling is yours.** It arrives
+`proposed`, its **traits** empty: keys the track ships, whose values are yours.
+`rejected` is a full ruling. It removes the traits
+and says what stands in for the decision. The five steps are under "To rule",
+after the References.
 
-This freeze is about **your ruling**. The ADRs this package ships, this one
-included, change only through `revision` (rule 6): ontrack-engineering edits the
-file and raises the number, and `ontrack plan` tells you. It does not write
-a superseding ADR for its own revisions.
+**6. `revision` dates the convention.** It goes up by one when, and only when, a
+trait is added, removed or renamed, or an allowed or recommended value
+changes. The Revisions list says what to rule on again. Wording, skills,
+check lines and scripts never raise it.
 
-**5. A ontrack-engineering ADR proposes a convention, and the ruling belongs to
-your repository.** It arrives `status: proposed`, with every key under `traits:`
-empty. Its Decision section states what ontrack-engineering recommends and why, then
-a how-to-rule block, opened by a marker sentence, that lists the steps to
-rule. The schema recognises that sentence, so this ADR does not quote it. Staying `proposed` is a state, not an oversight.
+**7. `mdschema` refuses a half-ruled ADR.** This ADR's check runs the track's
+schema on every ruled copy. You install nothing.
 
-A **trait** is a key this package ships and whose value is yours: the convention
-and its ruling sit in the same place. The prose explains and justifies; the
-trait is read without interpretation.
+**8. A `check:` line says when your work departs from a decision.**
+`ontrack check` runs it once the ADR is `accepted`. Its scripts follow the
+track's package version, not `revision`. When the track adds, changes or
+removes a line, `ontrack plan` shows it and `ontrack apply` updates your ruled
+copy. Read it first: it runs the track's code in your repository.
 
-`rejected` is a full ruling. When the convention does not apply to your
-repository, rule `rejected` and remove the whole `traits:` block. Say what
-stands in for the decision, so an agent knows what to go by.
-
-While an ADR is `proposed`, edit it freely. Its Alternatives were weighed
-without knowing your context: weighing them against yours is what makes a
-decision different from an accepted default. **To rule, five steps, in one
-commit.** Read them all first: the last one deletes the block that sends
-you here.
-
-1. **Write the value of each key** under `traits:`, or, to rule `rejected`,
-   **remove the whole `traits:` block**. Leave `revision:` alone.
-2. **Change `status:`** to `accepted` or `rejected`.
-3. **Fill `date:`** (`YYYY-MM-DD`, the day you rule) **and `authors:`**,
-   the names of the people who decided, without email addresses.
-4. **Rewrite the Consequences** for your ruling: what it makes easier,
-   and what it costs.
-5. **Last, delete the how-to-rule block**, up to the Consequences heading,
-   which stays. In its place, write the reason for each departure from the
-   recommendation, or one line saying you adopt it as is.
-   From the Consequences heading to the end of the file, delete nothing.
-   What follows the References stays too: the table of keys, what the check
-   sees, the paragraph on `rejected` and the Revisions list.
-
-Step 1 is the one people forget: a decision written only in prose leaves
-an agent guessing. The frontmatter is the part an agent reads without
-interpreting it. Once filled, it looks like this:
-
-```yaml
----
-adr: ADR-0006
-slug: commits
-title: Commits
-status: accepted
-revision: 2
-date: 2026-11-15
-authors: [Your Name]
-supersedes: []
-check: npx --no-install ontrack-engineering-check ADR-0006
-traits:
-  commits:
-    scopes: [api, web]
-    tool: commitlint
----
-```
-
-**6. `revision` dates the convention.** ontrack-engineering raises it by one
-when, and only when, the convention changes. That is a trait added, removed
-or renamed, an enum value changed, or the recommended value changed. A
-wording, typo or link fix leaves it alone. So does a change to a `Suggested
-skills` line in an ADR's References. That line names the Claude Code skills
-that help carry out the decision ([ADR-0017](ADR-0017-agent-tooling.md)). It
-is advice, not part of the convention. The same goes for a `check:` line (rule 8) and
-for the scripts it calls. `ontrack plan` then reports an ADR as `revised`
-only when there is something to rule on again. Each ADR above revision 1
-ends with a **Revisions** list that says what changed and what to rule on again:
-read it before ruling again.
-
-**7. `mdschema` refuses a half-ruled ADR.** The `.mdschema.yml` shipped next
-to these ADRs checks that a ruled ADR carries its ruling. Status decided,
-date set, no trait key left empty. The sections above present, and the
-how-to-rule block gone. This ADR's own `check:` line runs it. `ontrack
-check` calls `ontrack-engineering-check ADR-0001`. That runs the mdschema
-this package depends on, with that schema. It checks every copy of these
-ADRs that is no longer `proposed`. It fails and names the file and the key. Nothing
-is copied into your repository and nothing is installed by hand.
-
-**8. A `check:` line says when your work departs from a decision.** An ADR
-may carry, in its frontmatter, a `check:` key holding one shell command.
-Once your repository rules the ADR `accepted`, `ontrack check` runs it from
-your repository's root and reports the ADR as `pass` or `fail`. A command
-this package ships calls `npx --no-install ontrack-engineering-check <ADR
-number>`. The script reads the traits you ruled, so the same line holds
-whatever you decide. `--no-install` keeps `npx` from fetching anything from
-a registry. Read an imported `check:` line as you would an npm install script:
-it runs this package's code in your repository.
-
-Those scripts follow the version of this package, not `revision`:
-an `npm update` can change what a check does, and `ontrack plan` does not
-report it. A `check:` line ontrack-engineering adds, changes or removes in
-an ADR you have already ruled does reach your copy, as rule 4 allows.
-`ontrack plan` reports the ADR `check`, with the line that would go and the
-one that would come. `ontrack apply` reports it `synced` and writes that
-line, nothing else. Read the line at `plan`, before `apply` writes it.
-
-**9. If ontrack-engineering proposes the wrong convention,** write your own ADR in
-`docs/adr/local/`, cite the ontrack-engineering ADR you depart from, and say how. It does
-not depend on any network: the record lives where the decision applies.
+**9. If a convention is wrong for you,** write your own ADR in
+`docs/adr/local/`. Cite the track's, and how you depart.
 
 **10. A few keys take one value per path**, for a repository whose parts
-differ. The repository still holds one set of decisions. The ADR of each such
-key says so in its table of keys. Instead of one value, write a map:
+differ. Their table of keys says so. The longest path that holds a file
+applies, then `default`. Without a `default`, nothing is decided there.
 
 ```yaml
 traits:
@@ -221,15 +106,6 @@ traits:
       backend/: hexagonal
       frontend/: layered
 ```
-
-- A path is a directory from the repository's root, and ends with `/`.
-- When two paths hold a file, the longest one applies.
-- An optional `default` covers every other file. Without it, nothing is
-  decided there.
-
-This ADR's check refuses an empty or unknown value, and a path with no tracked
-file. When a directory moves, its path follows, as rule 4 allows for a
-reference.
 
 ## Consequences
 
@@ -286,6 +162,85 @@ would describe ontrack-engineering's context instead of its own.
 - [ontrack](https://github.com/trivoallan/ontrack): imports these ADRs and reports `new`, `revised` and `removed` ones.
 - [mdschema](https://github.com/jackchuka/mdschema): the checker behind `.mdschema.yml`.
 - [`ontrack check`](https://github.com/trivoallan/ontrack#ontrack-check-output-contract): runs the `check:` line of each decided ADR.
+
+**To rule: five steps, in one commit.** Read them all first: the last one
+deletes the block that sends you here. The Alternatives were weighed without
+knowing your context. Weigh them against yours: that is what makes a decision
+different from an accepted default.
+
+1. **Write the value of each key** under `traits:`, or, to rule `rejected`,
+   **remove the whole `traits:` block**. Leave `revision:` alone.
+2. **Change `status:`** to `accepted` or `rejected`.
+3. **Fill `date:`** (`YYYY-MM-DD`, the day you rule) **and `authors:`**,
+   the names of the people who decided, without email addresses.
+4. **Rewrite the Consequences** for your ruling: what it makes easier,
+   and what it costs.
+5. **Last, delete the how-to-rule block**, up to the Consequences heading,
+   which stays. In its place, write the reason for each departure from the
+   recommendation, or one line saying you adopt it as is.
+   From the Consequences heading to the end of the file, delete nothing.
+   What follows the References stays too: the table of keys, what the check
+   sees, the paragraph on `rejected` and the Revisions list.
+
+Step 1 is the one people forget: a decision written only in prose leaves
+an agent guessing. The frontmatter is the part an agent reads without
+interpreting it. Once filled, it looks like this:
+
+```yaml
+---
+adr: ADR-0006
+slug: commits
+title: Commits
+status: accepted
+revision: 2
+date: 2026-11-15
+authors: [Your Name]
+supersedes: []
+check: npx --no-install ontrack-engineering-check ADR-0006
+traits:
+  commits:
+    scopes: [api, web]
+    tool: commitlint
+---
+```
+
+**More on the rules.**
+
+- **Rule 1.** The sections keep that order. Consequences holds Positive,
+  Negative and Neutral. ontrack-engineering writes its ADRs with the `develop-adr` skill, and uses its template.
+- **Rule 2.** ontrack-engineering numbers its ADRs without gaps. ontrack names your own ADRs `local/<name>`. The check prints the
+  `git mv` that moves a misplaced file.
+- **Rule 3.** The reverse edge, "superseded by", is computed, not written. Storing it
+  twice would give two places to keep in step.
+- **Rule 4.** A `check:` line says how the decision is checked, not what it
+  is. The paths that follow a move are the links, the superseded ADRs and
+  those of rule 10. A renamed namespace is one such move. Otherwise it would
+  break the links, and bring superseded ADRs back in force. A superseded ADR
+  stays in the directory, a log of decisions. This freeze is about your
+  ruling. ontrack-engineering changes the ADRs it ships, this one included, only
+  through `revision`, and writes no superseding ADR for it.
+- **Rule 5.** Staying proposed is a state, not an oversight. Until you rule,
+  edit the ADR freely. The prose
+  explains; a trait is read without interpretation. A marker sentence opens
+  each ADR's how-to-rule block. The schema recognises it, so it is not quoted
+  here. A copy imported before this wording says "question" for
+  "convention".
+- **Rule 6.** A `Suggested skills` line names the skills that help carry out a
+  decision ([ADR-0017, agent tooling](ADR-0017-agent-tooling.md)). It is
+  advice.
+- **Rule 7.** `.mdschema.yml` asks for a decided status, a date, no empty
+  trait, rule 1's sections, and no how-to-rule block. The check names the file
+  and the key.
+- **Rule 8.** The track's lines call `npx --no-install ontrack-engineering-check <ADR
+  number>`, from your repository's root, and fetch nothing from a registry.
+  The script reads the traits you ruled, so one line fits any ruling. Updating
+  the package can change what a check does, and ontrack does not report it.
+  For a line, `ontrack plan` reports the ADR `check`, with the old and the new
+  one. Then `ontrack apply` reports it `synced`.
+- **Rule 9.** It depends on no network: the record lives where the decision
+  applies.
+- **Rule 10.** A path is a directory from the root, and ends with `/`. The
+  check refuses an empty or unknown value, and a path with no tracked file.
 
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
