@@ -84,7 +84,7 @@ changes. The Revisions list says what to rule on again. Wording, skills,
 check lines and scripts never raise it.
 
 **7. `mdschema` refuses a half-ruled ADR.** This ADR's check runs the track's
-schema on every ruled copy. You copy and install nothing.
+schema on every ruled copy. You install nothing.
 
 **8. A `check:` line says when your work departs from a decision.**
 `ontrack check` runs it once the ADR is `accepted`. Its scripts follow the
