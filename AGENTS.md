@@ -120,6 +120,8 @@ deployment:
   manifests: none
 ```
 
+- With `delivery.release_notes: highlights`, commit `docs/releases/v<version>/highlights.md` before the release pull request merges. Read every commit after its `covers:`, then move `covers:` to the last one read.
+
 ### Work tracking (trivoallan/ADR-0014-work-tracking)
 
 ```yaml
@@ -296,6 +298,11 @@ tasks:
 
 - Run a repository's commands through the `tasks.runner` tasks `setup`, `test`, `lint` and `build`, and run `check` before pushing. Call a tool directly only where no task covers it.
 - A new command that people, the CI or an agent run more than once becomes a task that calls the package script or the tool. A workflow step calls that task and never copies its command.
+
+### Not yet decided
+
+- CI cost control (trivoallan/ADR-0032-ci-cost-control)
+- Reviews (trivoallan/ADR-0033-reviews)
 
 <!-- ontrack:end -->
 
