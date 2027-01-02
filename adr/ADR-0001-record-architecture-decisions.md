@@ -141,6 +141,9 @@ you here.
 5. **Last, delete the how-to-rule block**, up to the Consequences heading,
    which stays. In its place, write the reason for each departure from the
    recommendation, or one line saying you adopt it as is.
+   From the Consequences heading to the end of the file, delete nothing.
+   What follows the References stays too: the table of keys, what the check
+   sees, the paragraph on `rejected` and the Revisions list.
 
 Step 1 is the one people forget: a decision written only in prose leaves
 an agent guessing. The frontmatter is the part an agent reads without
