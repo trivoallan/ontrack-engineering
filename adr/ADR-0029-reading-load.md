@@ -120,8 +120,8 @@ imported ADRs in scope, where nothing can be done about them.
 
 ### Block from the start
 
-The track's own ADRs do not comply yet: 24 of 28 exceed their budget.
-Blocking would stop every change to them.
+When this ADR shipped, 24 of the track's 28 ADRs exceeded their budget.
+Blocking would have stopped every change to them.
 
 ## References
 

@@ -1641,6 +1641,9 @@ type Budgets = { adr: string; group: string; prefix: string; keys: string[] };
 const LEGACY: Budgets = { adr: 'ADR-0028', group: 'writing', prefix: 'reading_time', keys: ['adr', 'change', 'docs', 'pull_request', 'track'] };
 const LOAD: Budgets = { adr: 'ADR-0029', group: 'reading', prefix: 'budget', keys: ['adr', 'change', 'docs', 'pull_request', 'track', 'issue', 'comment'] };
 
+// How .vale.ini enables a reading-load rule: at its own level, a warning, or at error, which blocks.
+const ENABLED = '(?:YES|error)';
+
 function readingTime(verdict: Verdict, root: string, file: string, at: Budgets = LEGACY): void {
   const traits = groupOf(at.group) ?? {};
   const fault = (f: string) => verdict.fault(`${at.adr}: ${f}`);
@@ -1700,7 +1703,7 @@ function readingTime(verdict: Verdict, root: string, file: string, at: Budgets =
       if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
         fault(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${at.group}.${at.prefix}.${b.key}: ${b.minutes}; write it as:\n${want}`);
       } else say(`${path} matches ${at.group}.${at.prefix}.${b.key}: ${b.minutes}`);
-      const enables = [b.section, b.also].some((n) => n && sections?.get(n)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*YES$`).test(l)));
+      const enables = [b.section, b.also].some((n) => n && sections?.get(n)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*${ENABLED}$`).test(l)));
       if (!enables) fault(`.vale.ini has no [${b.section}] section enabling the rule; add:\n[${b.section}]\nReadingTime.${b.rule} = YES`);
       const off = b.off && sections?.get(b.off)?.some((l) => new RegExp(`^ReadingTime\\.${b.rule}\\s*=\\s*NO$`).test(l));
       if (b.off && !off) fault(`.vale.ini has no [${b.off}] section keeping ${b.out} out of ${at.group}.${at.prefix}.${b.key}; add it after [${b.section}]:\n[${b.off}]\nReadingTime.${b.rule} = NO`);
@@ -1821,7 +1824,7 @@ function readingLoad(verdict: Verdict, root: string, file: string): void {
     if (!files.includes(path) || readFileSync(join(root, path), 'utf8') !== want) {
       fault(`${path} ${files.includes(path) ? 'does not match' : 'is not tracked for'} ${why}; write it as:\n${want}`);
     } else verdict.fact(`ADR-0029: ${path} matches ${why}`);
-    const line = new RegExp(`^ReadingLoad\\.${rule}\\s*=\\s*YES$`);
+    const line = new RegExp(`^ReadingLoad\\.${rule}\\s*=\\s*${ENABLED}$`);
     const enabled = [...(sections?.entries() ?? [])].filter(([n, ls]) => n && ls.some((l) => line.test(l))).map(([n]) => n);
     if (enabled.length) verdict.fact(`ADR-0029: .vale.ini enables ReadingLoad.${rule} in [${enabled.join('], [')}]`);
     else fault(`.vale.ini enables ReadingLoad.${rule} in no section; add it to the sections of the files the reading budgets cover, for instance:\n[docs/adr/local/*.md]\nReadingLoad.${rule} = YES`);
