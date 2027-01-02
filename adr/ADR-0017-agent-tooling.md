@@ -65,9 +65,9 @@ no agent tooling.
 1. **Its configuration is committed**, as `opencode.json`.
 2. **Every plugin is pinned** to an exact version or a full commit hash.
 3. **A local plugin** is committed, and reviewed like code.
-4. **Vendoring** follows rule 3 above.
-5. **Skills a schema lists** follow rule 5 above.
-6. **Generated skills** follow rule 6 above.
+4. **Vendoring** follows rule 3 of `claude-code`.
+5. **Skills a schema lists** follow its rule 5.
+6. **Generated skills** follow its rule 6.
 
 **With `copilot`**, rules 1 to 5 of `claude-code` apply: Copilot CLI reads the
 same files. And:
