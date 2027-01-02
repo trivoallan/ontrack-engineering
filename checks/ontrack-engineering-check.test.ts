@@ -3360,6 +3360,20 @@ test('ADR-0029: density rules missing, stale, not enabled or hidden', () => {
   assert.match(none.stdout, /reading\.code_spans is none/);
 });
 
+test('ADR-0029: a rule enabled at error, so that it blocks', () => {
+  const blocking = LOAD_INI.replaceAll('= YES', '= error');
+  const r = run(wired({ adrs: load('2'), files: { ...loadFiles(), '.vale.ini': blocking } }), 'ADR-0029');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /enables ReadingLoad\.References in \[docs\/adr\/local\/\*\.md\]/);
+  for (const off of ['NO', 'errors']) {
+    const not = run(wired({ adrs: load('2'), files: { ...loadFiles(), '.vale.ini': LOAD_INI.replaceAll('= YES', `= ${off}`) } }), 'ADR-0029');
+    assert.notEqual(not.status, 0);
+    assert.match(not.stderr, /no \[docs\/adr\/local\/\*\.md\] section enabling the rule/);
+    assert.match(not.stderr, /enables ReadingLoad\.References in no section/);
+    assert.match(not.stderr, /enables ReadingLoad\.CodeSpans in no section/);
+  }
+});
+
 test('ADR-0029: keys empty, absent or invalid', () => {
   const empty = run(wired({ adrs: load('none', '') }), 'ADR-0029');
   assert.match(empty.stderr, /reading\.code_spans is not set/);
