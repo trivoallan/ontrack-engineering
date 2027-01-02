@@ -3,7 +3,7 @@ adr: ADR-0006
 slug: commits
 title: Commits
 status: accepted
-revision: 2
+revision: 3
 date: 2026-12-07
 authors: [Tristan Rivoallan]
 supersedes: []
