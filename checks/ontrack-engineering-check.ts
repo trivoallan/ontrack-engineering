@@ -87,7 +87,7 @@ function groupOf(group: string): Traits | null {
   return traits;
 }
 
-// `traits.<group>`, or its `key`, as a list of maps (ADR-0033 `reviews`, ADR-0014 `tracking.labels`):
+// `traits.<group>`, or its `key`, as a list of maps (ADR-0033 `reviews`, ADR-0014 `tracking.signals`):
 // null when no ADR in force decides it, or when it is empty.
 function entriesOf(group: string, key?: string): Record<string, Trait>[] | null {
   const at = DECIDED[group];
@@ -2500,12 +2500,11 @@ function admission(verdict: Verdict, root: string, file: string): void {
   }
 }
 
-// --- ADR-0014: the labels that act as signals, against those of the tracker. Read, never written.
+// --- ADR-0014: the declared labels, against those of the tracker. Read, never written.
 
 // GitHub refuses a longer description.
 const MEANS_MAX = 100;
-const Signal = z.object({ name: one(), means: one().refine((m) => [...m].length <= MEANS_MAX, `at most ${MEANS_MAX} characters`) });
-type Signal = z.infer<typeof Signal>;
+const LabelEntry = z.object({ name: one(), means: one().refine((m) => [...m].length <= MEANS_MAX, `at most ${MEANS_MAX} characters`) });
 const Tracker = z.object({ tool: z.enum(['github-issues', 'gitlab-issues', 'linear', 'jira', 'none']) });
 // `id` and `is_project_label` are GitLab's.
 const ForgeLabels = z.array(z.object({ name: z.string(), description: z.string().nullable(), id: z.number().optional(), is_project_label: z.boolean().optional() }));
@@ -2549,35 +2548,38 @@ function gitlabLabels(root: string, project: string): ForgeLabel[] {
 // One argument of a printed command, as a POSIX shell reads it back.
 const quoted = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
 
-// The declared labels, every entry at fault reported: null when there is nothing to compare.
-function signalsOf(verdict: Verdict, file: string): Signal[] | null {
-  const raw = isMap(DECIDED.tracking) ? DECIDED.tracking.labels : undefined;
+// The lists of labels ADR-0014 rules: those something acts on, those that sort issues.
+const LABEL_LISTS = ['signals', 'labels'];
+type Declared = z.infer<typeof LabelEntry> & { key: string };
+
+// The labels `tracking.<key>` declares, every entry at fault reported. `seen` holds, in lower
+// case as GitHub compares them, the names already declared, and the entry that declared each.
+function declaredLabels(verdict: Verdict, file: string, key: string, seen: Map<string, Declared>): Declared[] {
+  const name = `ADR-0014: tracking.${key}`;
+  const raw = isMap(DECIDED.tracking) ? DECIDED.tracking[key] : undefined;
   // Absent: an ADR imported before revision 3, as a newer check meets an older ruling. Not a fault.
   if (raw === undefined) {
-    verdict.fact(`ADR-0014: tracking.labels is not in ${file} (revision 3): nothing to check until you rule it`);
-    return null;
+    verdict.fact(`${name} is not in ${file} (revision 3): nothing to check until you rule it`);
+    return [];
   }
-  if (raw === null || raw === '') throw new CheckError(`ADR-0014: tracking.labels is not set in ${file}; the ADR is not ruled`);
-  if (!Array.isArray(raw)) throw new CheckError(`ADR-0014: tracking.labels is not a list in ${file}`);
-  if (!raw.length) {
-    verdict.fact('ADR-0014: tracking.labels is [], nothing to check');
-    return null;
-  }
-  const seen = new Set<string>();
-  const signals = (entriesOf('tracking', 'labels') ?? []).map((e, n) => verdict.attempt(() => {
-    const at = entryName('ADR-0014: tracking.labels', n, e.name);
-    const signal = entryOf(Signal, e, at);
-    // GitHub holds one label whatever the case of its name.
-    if (seen.has(signal.name.toLowerCase())) throw new CheckError(`${at}: name ${signal.name} appears twice`);
-    seen.add(signal.name.toLowerCase());
-    return signal;
-  }));
-  return signals.every((s) => s !== null) ? signals : null;
+  if (raw === null || raw === '') throw new CheckError(`${name} is not set in ${file}; the ADR is not ruled`);
+  if (!Array.isArray(raw)) throw new CheckError(`${name} is not a list in ${file}`);
+  if (!raw.length) verdict.fact(`${name} is [], nothing to check`);
+  return (entriesOf('tracking', key) ?? []).flatMap((e, n) => verdict.attempt(() => {
+    const at = entryName(name, n, e.name);
+    const label = { ...entryOf(LabelEntry, e, at), key };
+    const twin = seen.get(label.name.toLowerCase());
+    if (twin) throw new CheckError(`${at}: ${twin.key === key ? `name ${label.name} appears twice` : `tracking.${twin.key} already holds ${twin.name}`}`);
+    seen.set(label.name.toLowerCase(), label);
+    return label;
+  }) ?? []);
 }
 
 function tracking(verdict: Verdict, root: string, file: string): void {
-  const signals = signalsOf(verdict, file);
-  if (signals === null) return;
+  const seen = new Map<string, Declared>();
+  // Both lists are read, so one run reports every entry at fault.
+  const declared = LABEL_LISTS.flatMap((key) => verdict.attempt(() => declaredLabels(verdict, file, key, seen)) ?? []);
+  if (verdict.faults || !declared.length) return;
   const { tool } = traitsOf(Tracker, 'ADR-0014', 'tracking', file);
   if (tool !== 'github-issues' && tool !== 'gitlab-issues') {
     verdict.unread(`ADR-0014: tracking.tool is ${tool}, whose labels are not read`);
@@ -2598,7 +2600,7 @@ function tracking(verdict: Verdict, root: string, file: string): void {
   }
   // GitHub holds one label whatever the case of its name; GitLab tells two apart.
   const same = (a: string, b: string) => (gitlab ? a === b : a.toLowerCase() === b.toLowerCase());
-  for (const { name, means } of signals) {
+  for (const { key, name, means } of declared) {
     // A GitLab project can hold a label of the same name as a parent group's.
     const named = labels.filter((l) => same(l.name, name));
     const label = named.find((l) => l.description === means) ?? named[0];
@@ -2610,8 +2612,8 @@ function tracking(verdict: Verdict, root: string, file: string): void {
       const fix = !gitlab ? `run: gh label edit ${quoted(name)} ${described}`
         : label.is_project_label === false ? 'it is a label of a parent group: change it there'
           : `run: glab label edit --label-id ${label.id} --new-name ${quoted(name)} ${described}`;
-      verdict.fault(`ADR-0014: the label ${name} on ${project} ${now}, not as tracking.labels says; ${fix}`);
-    } else verdict.fact(`ADR-0014: the label ${name} is on ${project}, as tracking.labels declares it`);
+      verdict.fault(`ADR-0014: the label ${name} on ${project} ${now}, not as tracking.${key} says; ${fix}`);
+    } else verdict.fact(`ADR-0014: the label ${name} is on ${project}, as tracking.${key} declares it`);
   }
 }
 

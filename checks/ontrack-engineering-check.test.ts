@@ -2811,20 +2811,22 @@ test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
-test('tracking.labels: the shipped schema accepts entries and [], and refuses an empty key', () => {
-  const schema = (labels: string) => {
-    const text = own('ADR-0014-work-tracking.md').replace(/^(    project: .*)$/m, `$1\n    labels:${labels}`);
-    assert.match(text, /^    labels:/m);
-    return runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0014-work-tracking.md': text } }), ['ADR-0001'], { PATH: barePath });
-  };
-  for (const labels of [' []', '\n      - name: ontrack\n        means: A ruling']) {
-    const r = schema(labels);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-  }
-  const empty = schema('');
-  assert.notEqual(empty.status, 0);
-  assert.match(empty.stdout + empty.stderr, /tracking\.labels/);
-});
+for (const key of ['signals', 'labels']) {
+  test(`tracking.${key}: the shipped schema accepts entries and [], and refuses an empty key`, () => {
+    const schema = (entries: string) => {
+      const text = own('ADR-0014-work-tracking.md').replace(/^(    project: .*)$/m, `$1\n    ${key}:${entries}`);
+      assert.match(text, new RegExp(`^    ${key}:`, 'm'));
+      return runWith(wired({ adrs: {}, files: { ...adr1, 'docs/adr/trivoallan/ADR-0014-work-tracking.md': text } }), ['ADR-0001'], { PATH: barePath });
+    };
+    for (const entries of [' []', '\n      - name: ontrack\n        means: A ruling']) {
+      const r = schema(entries);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    }
+    const empty = schema('');
+    assert.notEqual(empty.status, 0);
+    assert.match(empty.stdout + empty.stderr, new RegExp(`tracking\\.${key}`));
+  });
+}
 
 // ADR-0028: the glossary row, the generated styles in sync, .vale.ini, Vale in CI.
 const budgets = (adr = 'none', change = 'none', pr = 'none', docs = 'none') =>
@@ -4077,13 +4079,15 @@ test('ADR-0012: highlights without a version are not checked', () => {
   assert.match(r.stdout, /no version in package\.json or pyproject\.toml, so the highlights are not read/);
 });
 
-// --- ADR-0014: the labels that act as signals, against the forge. A `gh` or a `curl` on PATH that
+// --- ADR-0014: the declared labels, signals and sorting ones, against the forge. A `gh` or a `curl` on PATH that
 // answers `labels`, or fails when it is null, and records its arguments.
 type Label = { id?: number; name: string; description: string | null; is_project_label?: boolean };
 const ONTRACK = 'A ruling this repository does not follow yet';
 const declared = (...labels: [name: string, means: string][]) => labels.map(([name, means]) => `\n      - name: ${name}\n        means: ${means}`).join('');
-const trackingAdr = (labels: string | null, tool = 'github-issues', project = 'o/r') =>
-  ({ 'ADR-0014-work-tracking.md': `  tracking:\n    tool: ${tool}\n    project: ${project}${labels === null ? '' : `\n    labels:${labels}`}` });
+const trackingAdr = (signals: string | null, tool = 'github-issues', project = 'o/r', labels: string | null = ' []') => {
+  const key = (name: string, body: string | null) => (body === null ? '' : `\n    ${name}:${body}`);
+  return { 'ADR-0014-work-tracking.md': `  tracking:\n    tool: ${tool}\n    project: ${project}${key('signals', signals)}${key('labels', labels)}` };
+};
 function forge14(adrs: Files, labels: Label[] | null, env: Record<string, string> = {}, stderr = 'HTTP 403') {
   const cwd = wired({ adrs });
   const bin = join(cwd, '.fake-bin');
@@ -4101,7 +4105,7 @@ function forge14(adrs: Files, labels: Label[] | null, env: Record<string, string
 test('ADR-0014: each declared label is on the forge, and an undeclared one is not reported', () => {
   const r = forge14(trackingAdr(declared(['ontrack', ONTRACK])), [{ name: 'ontrack', description: ONTRACK }, { name: 'bug', description: null }]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /ADR-0014: the label ontrack is on o\/r, as tracking\.labels declares it/);
+  assert.match(r.stdout, /ADR-0014: the label ontrack is on o\/r, as tracking\.signals declares it/);
   assert.doesNotMatch(r.stdout + r.stderr, /bug/);
   assert.match(r.calls, /repos\/o\/r\/labels/);
 });
@@ -4124,6 +4128,27 @@ test('ADR-0014: GitHub label names match whatever their case', () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
+test('ADR-0014: the labels that sort issues are compared too', () => {
+  const adrs = trackingAdr(declared(['ontrack', ONTRACK]), 'github-issues', 'o/r', declared(['bug', 'Something is broken']));
+  const ok = forge14(adrs, [{ name: 'ontrack', description: ONTRACK }, { name: 'bug', description: 'Something is broken' }]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /the label bug is on o\/r, as tracking\.labels declares it/);
+  const r = forge14(adrs, [{ name: 'bug', description: 'Old' }]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the label ontrack is not on o\/r/);
+  assert.match(r.stderr, /the label bug on o\/r is described as "Old", not as tracking\.labels says; run: gh label edit 'bug'/);
+  const alone = forge14(trackingAdr(' []', 'github-issues', 'o/r', declared(['bug', 'x'])), []);
+  assert.match(alone.stderr, /the label bug is not on o\/r/);
+});
+
+test('ADR-0014: a label is a signal or sorts issues, not both, and both lists are read at once', () => {
+  const r = forge14(trackingAdr(declared(['ontrack', ONTRACK]), 'github-issues', 'o/r', declared(['Ontrack', 'x'])), []);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /tracking\.labels entry 1 \(Ontrack\): tracking\.signals already holds ontrack/);
+  const two = forge14(trackingAdr('', 'github-issues', 'o/r', ''), []);
+  assert.match(two.stderr, /tracking\.signals is not set[\s\S]*tracking\.labels is not set/);
+});
+
 test('ADR-0014: an entry at fault is named, before the forge is read', () => {
   const at = (labels: string) => {
     const r = forge14(trackingAdr(labels), []);
@@ -4131,14 +4156,14 @@ test('ADR-0014: an entry at fault is named, before the forge is read', () => {
     assert.equal(r.calls, '');
     return r.stderr;
   };
-  assert.match(at('\n      - name: ontrack'), /tracking\.labels entry 1 \(ontrack\): means is not set/);
-  assert.match(at('\n      - means: x'), /tracking\.labels entry 1: name is not set/);
-  assert.match(at(declared(['ontrack', 'x'.repeat(101)])), /tracking\.labels entry 1 \(ontrack\): means is not at most 100 characters/);
-  assert.match(at(declared(['a', 'x'], ['A', 'y'])), /tracking\.labels entry 2 \(A\): name A appears twice/);
-  assert.match(at(''), /tracking\.labels is not set in .*; the ADR is not ruled/);
-  assert.match(at(' ontrack'), /tracking\.labels is not a list/);
+  assert.match(at('\n      - name: ontrack'), /tracking\.signals entry 1 \(ontrack\): means is not set/);
+  assert.match(at('\n      - means: x'), /tracking\.signals entry 1: name is not set/);
+  assert.match(at(declared(['ontrack', 'x'.repeat(101)])), /tracking\.signals entry 1 \(ontrack\): means is not at most 100 characters/);
+  assert.match(at(declared(['a', 'x'], ['A', 'y'])), /tracking\.signals entry 2 \(A\): name A appears twice/);
+  assert.match(at(''), /tracking\.signals is not set in .*; the ADR is not ruled/);
+  assert.match(at(' ontrack'), /tracking\.signals is not a list/);
   // An entry written without its dash is not a ruling without the key.
-  assert.match(at('\n      name: ontrack\n      means: x'), /tracking\.labels is not a list/);
+  assert.match(at('\n      name: ontrack\n      means: x'), /tracking\.signals is not a list/);
   // Every entry is read, so one run names them all.
   assert.match(at('\n      - name: a\n      - name: b'), /entry 1 \(a\)[\s\S]*entry 2 \(b\)/);
 });
@@ -4151,9 +4176,11 @@ test('ADR-0014: a meaning of 100 characters passes', () => {
 test('ADR-0014: no label, and a ruling older than the key, have nothing to check', () => {
   const none = forge14(trackingAdr(' []'), null);
   assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /tracking\.signals is \[\], nothing to check/);
   assert.match(none.stdout, /tracking\.labels is \[\], nothing to check/);
-  const old = forge14(trackingAdr(null), null);
+  const old = forge14(trackingAdr(null, 'github-issues', 'o/r', null), null);
   assert.equal(old.status, 0, old.stderr);
+  assert.match(old.stdout, /tracking\.signals is not in .* \(revision 3\): nothing to check until you rule it/);
   assert.match(old.stdout, /tracking\.labels is not in .* \(revision 3\): nothing to check until you rule it/);
   assert.equal(none.calls + old.calls, '');
 });

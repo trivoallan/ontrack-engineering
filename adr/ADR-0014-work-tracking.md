@@ -16,6 +16,7 @@ traits:
   tracking:
     tool:
     project:
+    signals:
     labels:
 ---
 
@@ -48,22 +49,25 @@ cleanup can ship without one, and saying so is enough.
 | --- | --- | --- |
 | `tracking.tool` | `github-issues` on GitHub, `gitlab-issues` on GitLab (ADR-0011's `forge.vendor`) | issues live next to the code and pull requests, with no other account and no other token |
 | `tracking.project` | *your project* | any value ontrack-engineering proposed would be a guess that sends issues to someone else's project. For `github-issues`, write `owner/repo`; for `gitlab-issues`, the project's full path (`group/subgroup/project`); for `linear` or `jira`, the key that prefixes issue identifiers (`PLAT` in `PLAT-142`) |
-| `tracking.labels` | the `ontrack` label alone | `ontrack review` adds it to the items it creates, and reads it back to avoid duplicates |
+| `tracking.signals` | the `ontrack` label alone | `ontrack review` adds it to the items it creates, and reads it back to avoid duplicates |
+| `tracking.labels` | `[]` | sorting issues is a habit of each team. Declare the labels yours sorts with |
 
 ```yaml
 tracking:
-  labels:
+  signals:
     - name: ontrack
       means: A ruling this repository does not follow yet
+  labels: []
 ```
 
-**`tracking.labels` declares signals, not a taxonomy.** A label belongs there
-when something reads it and acts on it, and no other tool manages it. That
-leaves out Dependabot's and release-please's labels, and triage labels
-(type, priority, area), which stay free.
+**A label is a signal or sorts issues, never both.** A signal is a label that
+something reads and acts on. The other list holds the labels people sort
+issues with: type, priority, area. Neither holds a label another tool
+manages, such as Dependabot's and release-please's. A label in neither list
+stays free: nothing reports it.
 
 If your repository calls ontrack's propose and apply workflows, declare
-their labels too. Without the workflows, these labels do nothing:
+their labels as signals too. Without the workflows, these labels do nothing:
 
 ```yaml
     - name: ontrack:propose
@@ -111,8 +115,8 @@ including `proposed` and `rejected`:
 4. **No step waits on the tracker.** A change opens, runs and closes
    offline. An agent that cannot read the tracker never invents a
    reference.
-5. **The agent adds a declared label only when a person named that label and
-   that issue**, or that pull request, in this session. A person who accepts
+5. **The agent adds a signal only when a person named that label and that
+   issue**, or that pull request, in this session. A person who accepts
    a proposal that shows both has named them. On the forge, an agent using a
    maintainer's account looks like the maintainer.
 
@@ -121,8 +125,8 @@ Consequences heading, which stays. To rule, follow the steps in
 [ADR-0001](ADR-0001-record-architecture-decisions.md).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It compares `tracking.labels` with the
-labels of `tracking.project`:
+runs it from your repository's root. It compares both lists with
+the labels of `tracking.project`:
 
 - each declared label exists, and its description equals `means`. Otherwise
   the check fails and prints the command that fixes it. It never runs that
@@ -187,15 +191,15 @@ No tracker: the repository's work is described in its changes alone. Write
 `none` and say what replaces tracking, for example the OpenSpec changes
 themselves.
 
-### Triage labels in `tracking.labels`
+### One list for every label
 
-A full list of the repository's labels. Rejected: nothing acts on them, and
-each new one would need a ruling.
+Rejected: an agent could not tell a label that starts a workflow from one
+that sorts an issue, and rule 5 would cover both.
 
-### A `kind` for each label
+### A `kind` for each signal
 
 It would tell a request (`ontrack:propose`) from a mark (`ontrack`). Left
-out: rule 5 covers every declared label.
+out: rule 5 covers every signal.
 
 ## References
 
@@ -209,7 +213,8 @@ out: rule 5 covers every declared label.
 | --- | --- | --- |
 | `tracking.tool` | where this repository's work is tracked | `github-issues`, `gitlab-issues`, `linear`, `jira`, `none` |
 | `tracking.project` | the project inside that tool | `owner/repo` for `github-issues`, `group/subgroup/project` for `gitlab-issues`, an identifier prefix such as `PLAT` for `linear` or `jira`, `none` with `tracking.tool: none` |
-| `tracking.labels` | the labels something reads and acts on | a list of `name` and `means` entries, or `[]` for none. `means` is the label's description on the forge, 100 characters at most, GitHub's limit |
+| `tracking.signals` | the labels something reads and acts on | a list of `name` and `means` entries, or `[]` for none. `means` is the label's description on the forge, 100 characters at most, GitHub's limit |
+| `tracking.labels` | the labels people sort issues with | the same form, with no name from `tracking.signals` |
 
 **Nothing checks that the project exists**: a misspelt, renamed or deleted
 project does not fail the check. **`rejected` means this repository's work is not
@@ -224,4 +229,4 @@ ADR-0001 for the check command.
 a repository that already ruled must rule on again.
 
 - Revision 2: `tracking.tool` accepts `gitlab-issues`, recommended on GitLab. Nothing to rule on again, unless the repository tracks its work in GitLab issues.
-- Revision 3: a new key, `tracking.labels`, declares the labels something reads and acts on, and rule 5 says when an agent may add one. A `check:` line compares them with the forge. Rule on `tracking.labels`, `[]` if nothing reads your labels. Until you do, the check passes.
+- Revision 3: two new keys. `tracking.signals` declares the labels something reads and acts on, and rule 5 says when an agent may add one. `tracking.labels` declares the labels that sort issues. A `check:` line compares both with the forge. Rule on each key, `[]` for none. Until you do, the check passes.

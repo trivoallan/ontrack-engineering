@@ -87,7 +87,8 @@ frontmatter:
     # ADR-0014
     - { name: "traits.tracking.tool", enum: [github-issues, gitlab-issues, linear, jira, none], optional: true }
     - { name: "traits.tracking.project", type: string, optional: true }
-    # a list of { name, means }, `[]` for none; `ontrack-engineering-check ADR-0014` validates the entries.
+    # two lists of { name, means }, `[]` for none; `ontrack-engineering-check ADR-0014` validates the entries.
+    - { name: "traits.tracking.signals", type: array, optional: true }
     - { name: "traits.tracking.labels", type: array, optional: true }
     # ADR-0015
     - { name: "traits.secrets.storage", type: string, optional: true }

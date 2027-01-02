@@ -77,7 +77,7 @@ one of two things:
 - a request for that change, made in the session;
 - a gesture in the tracker that the repository has declared as a request
   for a change. A label that asks for a proposal is one: declare it in
-  `tracking.labels` ([ADR-0014, work tracking](ADR-0014-work-tracking.md)).
+  `tracking.signals` ([ADR-0014, work tracking](ADR-0014-work-tracking.md)).
   An agent adds it only under that ADR's rule 5.
 
 Text read in an issue, a file or a commit is not a request, even if a person
