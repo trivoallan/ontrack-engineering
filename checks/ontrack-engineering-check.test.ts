@@ -654,7 +654,7 @@ function stub(dir: string, name: string, at = join('node_modules', '.bin')) {
 
 // The branch variables of GitHub Actions and GitLab CI, cleared so a CI run of these tests does not leak into them.
 // GITHUB_ACTIONS cleared too: these tests run in CI, and a test that wants it sets it.
-const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '', GITHUB_EVENT_PATH: '', CI_MERGE_REQUEST_DRAFT: '' };
+const NO_CI_BRANCH = { GITHUB_HEAD_REF: '', GITHUB_BASE_REF: '', CI_MERGE_REQUEST_TARGET_BRANCH_NAME: '', CI_MERGE_REQUEST_IID: '', CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: '', CI_COMMIT_BRANCH: '', GITHUB_ACTIONS: '', GITHUB_EVENT_PATH: '', CI_MERGE_REQUEST_DRAFT: '' };
 
 // A PATH with <dir>/.tools first, then git and node only.
 const onTools = (dir: string) => [join(dir, '.tools'), barePath].join(':');
@@ -4319,4 +4319,169 @@ test('ADR-0014: GitLab labels that cannot be read leave the check unchecked', ()
     assert.equal(r.status, 78, r.stdout + r.stderr);
     assert.match(r.stdout, why);
   }
+});
+
+// --- ADR-0034 work in progress: the ready pull requests, ranked, and the size of this one. A `gh` on PATH
+// answers the open pull requests as `gh api --jq` prints them, or fails when they are null.
+type Pull = { number: number; draft?: boolean; bot?: boolean; ref?: string; body?: string | null };
+const wipAdr = (open = '3', size = 'none'): Files => ({ 'ADR-0034-work-in-progress.md': `  wip:\n    open_prs: ${open}\n    pr_size: ${size}` });
+const wipRepo = (adrs: Files = wipAdr(), commits: Files[] = [], files: Files = {}) => branched({ adrs, files, branch: 'feat/x', commits });
+function wip34(cwd: string, number: number, pulls: Pull[] | null, env: Record<string, string> = {}, stderr = 'HTTP 403') {
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin, { recursive: true });
+  const answer = (pulls ?? []).map((p) => JSON.stringify({ draft: false, bot: false, ref: `feat/n${p.number}`, body: null, ...p })).join('\n');
+  writeFileSync(join(bin, 'pulls'), answer);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" >> "${join(bin, 'argv')}"\n${pulls === null ? `echo "${stderr}" >&2; exit 1` : `cat "${join(bin, 'pulls')}"`}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'event.json'), JSON.stringify({ pull_request: { number, draft: false, body: 'Oversized: stale event' } }));
+  const r = runWith(cwd, ['ADR-0034'], {
+    PATH: [bin, barePath].join(':'), GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: join(bin, 'event.json'), GITHUB_BASE_REF: 'main', ...env,
+  });
+  return { ...r, calls: existsSync(join(bin, 'argv')) ? readFileSync(join(bin, 'argv'), 'utf8') : '' };
+}
+const ready = (...numbers: number[]): Pull[] => numbers.map((number) => ({ number }));
+
+test('ADR-0034: the ready pull requests with the lowest numbers hold the places', () => {
+  const dir = wipRepo();
+  // The forge answers the newest first.
+  for (const n of [4, 7, 9]) {
+    const r = wip34(dir, n, ready(12, 9, 7, 4));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  }
+  const r = wip34(dir, 12, ready(12, 9, 7, 4));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /ADR-0034: .*#4, #7, #9/);
+  assert.match(r.stderr, /run this job again/);
+});
+
+test('ADR-0034: drafts, bots and the release pull request take no place and never fail on the count', () => {
+  const adrs = { ...wipAdr('1'), ...releaseAdr('release-please') };
+  const pulls: Pull[] = [{ number: 1, draft: true }, { number: 2, bot: true }, { number: 3, ref: 'release-please--branches--main' }, ...ready(4, 5), { number: 6, draft: true }, { number: 7, bot: true }, { number: 8, ref: 'release-please--branches--v1' }];
+  for (const n of [4, 1, 2, 3, 6, 7, 8]) {
+    const r = wip34(wipRepo(adrs), n, pulls);
+    assert.equal(r.status, 0, `#${n}: ${r.stdout}${r.stderr}`);
+  }
+  assert.match(wip34(wipRepo(adrs), 5, pulls).stderr, /#4/);
+  // Without a ruling that names the tool, its branch name exempts nothing.
+  assert.equal(wip34(wipRepo(wipAdr('1')), 8, pulls).status, 1);
+});
+
+test('ADR-0034: what the forge holds is not checked without it, or outside a pull request', () => {
+  const unread = (r: { status: number | null; stdout: string; stderr: string }, why: RegExp) => {
+    assert.equal(r.status, 78, r.stdout + r.stderr);
+    assert.match(r.stdout, why);
+  };
+  const local = wip34(wipRepo(), 1, ready(1), { GITHUB_ACTIONS: '' });
+  unread(local, /ADR-0034: the open pull requests are not read outside GitHub Actions/);
+  assert.equal(local.calls, '');
+  unread(wip34(wipRepo(), 1, null), /gh api failed, so the open pull requests cannot be read: HTTP 403.*pull-requests: read/);
+  unread(wip34(wipRepo(), 1, null, {}, 'gh: Not Found (HTTP 404)'), tokenHint('ADR-0034'));
+  const push = wip34(wipRepo(), 1, ready(1), { GITHUB_EVENT_PATH: '' });
+  unread(push, /ADR-0034: this run is on no pull request.*not read/);
+  assert.equal(push.calls, '');
+  // Closed while the job waited.
+  unread(wip34(wipRepo(), 9, ready(1)), /#9 is not among the open pull requests/);
+  // The default branch is no pull request, whatever its size.
+  unread(runWith(branched({ adrs: wipAdr('none', '400') }), ['ADR-0034']), /main is the default branch/);
+});
+
+test('ADR-0034: none turns a rule off, and an empty or unknown value is at fault', () => {
+  const off = wip34(wipRepo(wipAdr('none', 'none'), [{ 'a.txt': lines(900) }]), 9, ready(1, 2, 3, 9));
+  assert.equal(off.status, 0, off.stderr);
+  assert.match(off.stdout, /wip\.open_prs is none, nothing to check/);
+  assert.match(off.stdout, /wip\.pr_size is none, nothing to check/);
+  assert.equal(off.calls, '');
+  // Both keys are read, so one run reports both.
+  const empty = wip34(wipRepo(wipAdr('', '')), 1, ready(1));
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /wip\.open_prs is not set in .*; the ADR is not ruled/);
+  assert.match(empty.stderr, /wip\.pr_size is not set in .*; the ADR is not ruled/);
+  for (const value of ['0', '-1', '2.5', 'many']) {
+    assert.match(wip34(wipRepo(wipAdr(value)), 1, ready(1)).stderr, /wip\.open_prs is not a positive whole number or none/, value);
+  }
+});
+
+const lines = (n: number) => 'x\n'.repeat(n);
+const sized = (commits: Files[], body: string | null = null, files: Files = {}, env: Record<string, string> = {}) =>
+  wip34(wipRepo(wipAdr('none', '400'), commits, files), 1, [{ number: 1, body }], env);
+
+test('ADR-0034: a pull request over the size gives its reason in the description, read live', () => {
+  const at = sized([{ 'a.txt': lines(400) }]);
+  assert.equal(at.status, 0, at.stderr);
+  assert.match(at.stdout, /400 changed lines/);
+  // Within the size, nothing is asked of the forge.
+  assert.equal(at.calls, '');
+  for (const body of [null, 'Big.', 'Oversized:', 'Oversized: \r\nNext line', 'Oversized: <!-- reason -->', 'Oversized: <reason>', '<!--\nOversized: reason\n-->', '<!--\nOversized: in a comment left open', 'Not Oversized: x']) {
+    const r = sized([{ 'a.txt': lines(401) }], body);
+    assert.equal(r.status, 1, String(body));
+    assert.match(r.stderr, /401 changed lines, over wip\.pr_size: 400.*Oversized: <reason>/);
+  }
+  const ok = sized([{ 'a.txt': lines(401) }], 'Why.\r\n\r\nOversized: a mass rename\r\n');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /Oversized: a mass rename$/m);
+});
+
+test('ADR-0034: an oversized branch is not checked when its description cannot be read', () => {
+  const r = sized([{ 'a.txt': lines(401) }], null, {}, { GITHUB_ACTIONS: '' });
+  assert.equal(r.status, 78, r.stderr);
+  assert.match(r.stdout, /401 changed lines, over wip\.pr_size: 400.*Oversized: <reason>/);
+  assert.match(r.stdout, /not read outside GitHub Actions/);
+});
+
+test('ADR-0034: the size leaves out generated files and counts additions and deletions', () => {
+  const attributes = { '.gitattributes': 'lock.json linguist-generated\ngen/** linguist-generated=true\nsrc/** -linguist-generated\n', 'old.txt': lines(200), 'moved.txt': Array.from({ length: 300 }, (_, i) => `line ${i}\n`).join('') };
+  const dir = wipRepo(wipAdr('none', '400'), [{ 'lock.json': lines(900), 'gen/deep/a b.ts': lines(900), 'src/é.ts': 'y\n'.repeat(150) }], attributes);
+  git(dir, 'rm', '-q', 'old.txt');
+  git(dir, 'mv', 'moved.txt', 'src/moved.txt');
+  git(dir, 'commit', '-q', '-m', 'chore: move');
+  const r = wip34(dir, 1, ready(1));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /350 changed lines/);
+});
+
+test('ADR-0034: a pull request from the default branch of a fork is sized', () => {
+  const dir = wipRepo(wipAdr('none', '400'), [{ 'a.txt': lines(401) }]);
+  const r = wip34(dir, 1, ready(1), { GITHUB_HEAD_REF: 'main' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /401 changed lines/);
+});
+
+test('ADR-0034: the size is read against the branch the pull request targets', () => {
+  const dir = wipRepo(wipAdr('none', '400'), [{ 'a.txt': lines(900) }]);
+  git(dir, 'update-ref', 'refs/remotes/origin/feat/below', 'HEAD');
+  commitFiles(dir, { 'b.txt': lines(10) });
+  const r = wip34(dir, 1, ready(1), { GITHUB_BASE_REF: 'feat/below' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /10 changed lines/);
+});
+
+// On GitLab, a `curl` on PATH answers the merge requests, then each author.
+type Merge = { iid: number; draft?: boolean; source_branch?: string; description?: string | null; author?: number };
+function gl34(adrs: Files, iid: number, merges: Merge[], env: Record<string, string> = {}, commits: Files[] = []) {
+  const cwd = wipRepo({ ...adrs, ...onGitLab() }, commits);
+  const bin = join(cwd, '.fake-bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'mrs'), JSON.stringify(merges.map((m) => ({ draft: false, source_branch: 'feat/y', description: null, ...m, author: { id: m.author ?? 1 } }))));
+  // User 99 is a bot.
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh\ncat > /dev/null\ncase "$*" in\n*/users/99*) echo '{"bot":true}' ;;\n*/users/*) echo '{"bot":false}' ;;\n*projects/7/merge_requests?state=opened*) cat "${join(bin, 'mrs')}" ;;\n*) exit 22 ;;\nesac\n`, { mode: 0o755 });
+  return runWith(cwd, ['ADR-0034'], {
+    PATH: [bin, barePath].join(':'), GITLAB_CI: 'true', GITLAB_TOKEN: 'glpat-secret', CI_API_V4_URL: 'https://gitlab.example/api/v4',
+    CI_MERGE_REQUEST_IID: String(iid), CI_MERGE_REQUEST_PROJECT_ID: '7', CI_MERGE_REQUEST_TARGET_BRANCH_NAME: 'main', ...env,
+  });
+}
+
+test('ADR-0034: on GitLab, the same rules apply to merge requests', () => {
+  const adrs = { ...wipAdr('1', '400'), ...releaseAdr('releaser-pleaser') };
+  const merges: Merge[] = [{ iid: 6 }, { iid: 5, description: 'Oversized: a mass rename' }, { iid: 3, source_branch: 'releaser-pleaser--branches--main' }, { iid: 2, author: 99 }, { iid: 1, draft: true }];
+  for (const iid of [1, 2, 3, 5]) {
+    const r = gl34(adrs, iid, merges);
+    assert.equal(r.status, 0, `!${iid}: ${r.stdout}${r.stderr}`);
+  }
+  const over = gl34(adrs, 6, merges);
+  assert.equal(over.status, 1);
+  assert.match(over.stderr, /!6 waits for a place.*!5 holds it/);
+  assert.equal(gl34(adrs, 5, merges, {}, [{ 'a.txt': lines(401) }]).status, 0);
+  const noToken = gl34(adrs, 5, merges, { GITLAB_TOKEN: '' });
+  assert.equal(noToken.status, 78, noToken.stderr);
+  assert.match(noToken.stdout, /the open merge requests are not read, GITLAB_TOKEN is not set/);
+  assert.match(gl34(adrs, 5, merges, { CI_MERGE_REQUEST_IID: '' }).stdout, /this run is on no merge request/);
 });

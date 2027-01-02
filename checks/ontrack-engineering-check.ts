@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { HistoryError, baseOf, branchTouches, commitsAfter, currentBranch, defaultBranch, rangeTouches, versionRange } from './branch-history.ts';
+import { HistoryError, baseOf, branchTouches, changedLines, ciTarget, commitsAfter, currentBranch, defaultBranch, rangeTouches, targetOf, versionRange } from './branch-history.ts';
 import { PipelineError, readGitlabPipeline, readWorkflow, type Job, type Step, type Trigger, type Workflow } from './pipelines.ts';
 import { codeSpanRule, referenceRule } from './reading-load.ts';
 import { CheckError, Verdict } from './verdict.ts';
@@ -669,6 +669,39 @@ function gitlabGet(root: string, number: string, what: string, path: string): un
     return JSON.parse(r.stdout);
   } catch {
     throw new CheckError(`${number}: the GitLab API returned ${what} that are not JSON`);
+  }
+}
+
+// Every page of a list on the GitLab API, read in GitLab CI only. `path` ends with `?` or `&`.
+function gitlabList(root: string, number: string, what: string, path: string): unknown[] {
+  const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL } = process.env;
+  if (GITLAB_CI !== 'true') throw new CheckError(`${number}: the ${what} are not read outside GitLab CI`);
+  if (!GITLAB_TOKEN) throw new CheckError(`${number}: the ${what} are not read, GITLAB_TOKEN is not set`);
+  if (!CI_API_V4_URL) throw new CheckError(`${number}: CI_API_V4_URL is not set, so the ${what} cannot be read`);
+  const all: unknown[] = [];
+  for (let page = 1; ; page += 1) {
+    const items = gitlabGet(root, number, what, `${path}per_page=100&page=${page}`);
+    if (!Array.isArray(items)) throw new CheckError(`${number}: the GitLab API did not return the ${what} as expected`);
+    all.push(...items);
+    if (items.length < 100) return all;
+  }
+}
+
+// Every page of a list on the GitHub API, each item through the jq filter `item`. Read in GitHub Actions
+// only: locally, whether gh is signed in would decide the result. `needs` is the job's permission.
+function githubList(root: string, number: string, what: string, repo: string, path: string, item: string, needs: string): unknown[] {
+  if (process.env.GITHUB_ACTIONS !== 'true') throw new CheckError(`${number}: the ${what} are not read outside GitHub Actions`);
+  const r = spawnSync('gh', ['api', '--paginate', path, '--jq', `.[] | ${item}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (isEnoent(r.error)) throw new CheckError(`${number}: gh is not installed, so the ${what} cannot be read`);
+  if (r.error) throw r.error;
+  if (r.status !== 0) {
+    throw blindToken(number, repo, r.stderr, true)
+      ?? new CheckError(`${number}: gh api failed, so the ${what} cannot be read: ${r.stderr.trim()} (in a private repository, the job needs ${needs})`);
+  }
+  try {
+    return r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    throw new CheckError(`${number}: gh api did not return the ${what} as expected`);
   }
 }
 
@@ -2365,17 +2398,20 @@ function delivery(verdict: Verdict, root: string, file: string, opts: Options): 
   verdict.fact(`ADR-0012: ${report} covers every changelog commit up to ${end}`);
 }
 
-// A draft pull request: --draft, GitLab's CI_MERGE_REQUEST_DRAFT, or the GitHub event's pull_request.draft.
-function isDraft(opts: Options): boolean {
-  if (opts.draft || process.env.CI_MERGE_REQUEST_DRAFT === 'true') return true;
+// The pull request of the GitHub event that started the run; undefined outside one.
+function eventPullRequest(): { number?: unknown; draft?: unknown } | undefined {
   const event = process.env.GITHUB_EVENT_PATH;
-  if (!event || !existsSync(event)) return false;
+  if (!event || !existsSync(event)) return undefined;
   try {
-    return (JSON.parse(readFileSync(event, 'utf8')) as { pull_request?: { draft?: unknown } }).pull_request?.draft === true;
+    return JSON.parse(readFileSync(event, 'utf8')).pull_request;
   } catch {
-    return false;
+    return undefined;
   }
 }
+
+// A draft pull request: --draft, GitLab's CI_MERGE_REQUEST_DRAFT, or the GitHub event's pull_request.draft.
+const isDraft = (opts: Options): boolean =>
+  opts.draft || process.env.CI_MERGE_REQUEST_DRAFT === 'true' || eventPullRequest()?.draft === true;
 
 function reviews(verdict: Verdict, root: string, file: string, opts: Options): void {
   const due = reviewEntries(file);
@@ -2543,35 +2579,17 @@ type ForgeLabel = z.infer<typeof ForgeLabels>[number];
 // ADR-0009's merge settings: locally, whether gh is signed in would decide the result.
 function githubLabels(root: string, project: string): ForgeLabel[] {
   const what = `labels of ${project}`;
-  if (process.env.GITHUB_ACTIONS !== 'true') throw new CheckError(`ADR-0014: the ${what} are not read outside GitHub Actions`);
-  const r = spawnSync('gh', ['api', '--paginate', `repos/${project}/labels?per_page=100`, '--jq', '.[] | {name, description}'], { cwd: root, encoding: 'utf8' });
-  if (isEnoent(r.error)) throw new CheckError(`ADR-0014: gh is not installed, so the ${what} cannot be read`);
-  if (r.error) throw r.error;
-  if (r.status !== 0) {
-    throw blindToken('ADR-0014', project, r.stderr, true)
-      ?? new CheckError(`ADR-0014: gh api failed, so the ${what} cannot be read: ${r.stderr.trim()} (in a private repository, the job needs issues: read)`);
-  }
-  try {
-    return ForgeLabels.parse(r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)));
-  } catch {
-    throw new CheckError(`ADR-0014: gh api did not return the ${what} as expected`);
-  }
+  const labels = ForgeLabels.safeParse(githubList(root, 'ADR-0014', what, project, `repos/${project}/labels?per_page=100`, '{name, description}', 'issues: read'));
+  if (!labels.success) throw new CheckError(`ADR-0014: gh api did not return the ${what} as expected`);
+  return labels.data;
 }
 
 // As githubLabels, in GitLab CI: the labels of the project and of its parent groups.
 function gitlabLabels(root: string, project: string): ForgeLabel[] {
   const what = `labels of ${project}`;
-  const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL } = process.env;
-  if (GITLAB_CI !== 'true') throw new CheckError(`ADR-0014: the ${what} are not read outside GitLab CI`);
-  if (!GITLAB_TOKEN) throw new CheckError(`ADR-0014: the ${what} are not read, GITLAB_TOKEN is not set`);
-  if (!CI_API_V4_URL) throw new CheckError(`ADR-0014: CI_API_V4_URL is not set, so the ${what} cannot be read`);
-  const all: ForgeLabel[] = [];
-  for (let page = 1; ; page += 1) {
-    const labels = ForgeLabels.safeParse(gitlabGet(root, 'ADR-0014', what, `projects/${encodeURIComponent(project)}/labels?per_page=100&page=${page}`));
-    if (!labels.success) throw new CheckError(`ADR-0014: the GitLab API did not return the ${what} as expected`);
-    all.push(...labels.data);
-    if (labels.data.length < 100) return all;
-  }
+  const labels = ForgeLabels.safeParse(gitlabList(root, 'ADR-0014', what, `projects/${encodeURIComponent(project)}/labels?`));
+  if (!labels.success) throw new CheckError(`ADR-0014: the GitLab API did not return the ${what} as expected`);
+  return labels.data;
 }
 
 // One argument of a printed command, as a POSIX shell reads it back.
@@ -2646,6 +2664,119 @@ function tracking(verdict: Verdict, root: string, file: string): void {
   }
 }
 
+// --- ADR-0034 work in progress: the pull requests that wait on a person, and the size of this one.
+
+const Limit = one().regex(/^(?:none|[1-9]\d*)$/, 'a positive whole number or none');
+// An open pull request or merge request, whichever the forge calls it. `bot` is the type of its author's account.
+const ForgeRequest = z.object({ number: z.number(), draft: z.boolean(), bot: z.boolean(), ref: z.string(), body: z.string().nullable() });
+type OpenRequest = z.infer<typeof ForgeRequest>;
+const MergeRequest = z.object({ iid: z.number(), draft: z.boolean(), source_branch: z.string(), description: z.string().nullable(), author: z.object({ id: z.number() }) });
+
+// The open requests in their order and, among them, the one this run is on, read live: a job run
+// again sees a description edited since. A CheckError says why they are not read.
+function openRequests(root: string): { current: OpenRequest; open: OpenRequest[]; sign: string } {
+  const gitlab = onGitLab(root);
+  const sign = gitlab ? '!' : '#';
+  const noun = gitlab ? 'merge request' : 'pull request';
+  const what = `open ${noun}s`;
+  const number = Number(gitlab ? process.env.CI_MERGE_REQUEST_IID : eventPullRequest()?.number);
+  const inCi = gitlab ? process.env.GITLAB_CI === 'true' : process.env.GITHUB_ACTIONS === 'true';
+  if (inCi && !number) throw new CheckError(`ADR-0034: this run is on no ${noun}, so the ${what} are not read`);
+  const repo = process.env.GITHUB_REPOSITORY ?? '';
+  const items = gitlab ? gitlabRequests(root, what)
+    : githubList(root, 'ADR-0034', what, repo, `repos/${repo}/pulls?state=open&per_page=100`,
+      '{number, draft, body, ref: .head.ref, bot: (.user.type == "Bot")}', 'pull-requests: read');
+  const parsed = z.array(ForgeRequest).safeParse(items);
+  if (!parsed.success) throw new CheckError(`ADR-0034: the forge did not return the ${what} as expected`);
+  const open = parsed.data.sort((a, b) => a.number - b.number);
+  const current = open.find((r) => r.number === number);
+  if (!current) throw new CheckError(`ADR-0034: ${sign}${number} is not among the ${what}, so nothing is read of it`);
+  return { current, open, sign };
+}
+
+// As the GitHub list. GitLab says that an account is a bot's on the account alone.
+function gitlabRequests(root: string, what: string): OpenRequest[] {
+  const list = z.array(MergeRequest).safeParse(gitlabList(root, 'ADR-0034', what, `projects/${process.env.CI_MERGE_REQUEST_PROJECT_ID}/merge_requests?state=opened&`));
+  if (!list.success) throw new CheckError(`ADR-0034: the GitLab API did not return the ${what} as expected`);
+  const bots = new Map([...new Set(list.data.map((m) => m.author.id))].map((id) => {
+    const user = z.object({ bot: z.boolean() }).safeParse(gitlabGet(root, 'ADR-0034', `authors of the ${what}`, `users/${id}`));
+    if (!user.success) throw new CheckError(`ADR-0034: the GitLab API did not say whether an author of the ${what} is a bot`);
+    return [id, user.data.bot];
+  }));
+  return list.data.map((m) => ({ number: m.iid, draft: m.draft, bot: bots.get(m.author.id) === true, ref: m.source_branch, body: m.description }));
+}
+
+// What a reader of the description sees: HTML comments out, one left open up to the end, as the forge renders it.
+const visible = (body: string) => body.split('<!--').map((part, n) => (n === 0 ? part : part.split('-->').slice(1).join('-->'))).join('');
+
+// The reason on the description's `Oversized:` line; '' without one, or with the placeholder.
+const oversizedReason = (body: string | null) => visible(body ?? '').match(/^Oversized:[ \t]*(?!<reason>)(\S.*)$/m)?.[1].trim() ?? '';
+
+// The lines this branch changes, when they are over `limit`; else null, and what was found said.
+function overSize(verdict: Verdict, root: string, limit: string, opts: Options): number | null {
+  const { name, isDefault } = currentBranch(root, opts.branch);
+  // A fork's pull request can come from a branch named as the default one.
+  if (isDefault && !ciTarget()) {
+    verdict.unread(`ADR-0034: ${name} is the default branch, no pull request whose size to read`);
+    return null;
+  }
+  const from = targetOf(opts.from);
+  let base: string | null;
+  try {
+    base = baseOf(root, from);
+  } catch (e) {
+    throw e instanceof HistoryError && ciTarget() ? new CheckError(`ADR-0034: ${from} is not a commit here, so the size cannot be read: fetch the whole history (fetch-depth: 0 on GitHub, GIT_DEPTH: 0 on GitLab)`) : e;
+  }
+  if (base === null) {
+    verdict.unread('ADR-0034: no origin remote yet, so no pull request whose size to read');
+    return null;
+  }
+  const lines = changedLines(root, base);
+  if (lines > Number(limit)) return lines;
+  verdict.fact(`ADR-0034: ${lines} changed lines, within wip.pr_size: ${limit}`);
+  return null;
+}
+
+function workInProgress(verdict: Verdict, root: string, file: string, opts: Options): void {
+  // Both keys are read, so one run reports both. null: none, or at fault.
+  const limitOf = (key: string) => verdict.attempt(() => {
+    const limit = traitsOf(z.object({ [key]: Limit }), 'ADR-0034', 'wip', file)[key];
+    if (limit !== 'none') return limit;
+    verdict.fact(`ADR-0034: wip.${key} is none, nothing to check`);
+    return null;
+  });
+  const places = limitOf('open_prs');
+  const size = limitOf('pr_size');
+  const lines = size && verdict.attempt(() => overSize(verdict, root, size, opts));
+  if (!places && !lines) return;
+  const tooBig = `ADR-0034: ${lines} changed lines, over wip.pr_size: ${size}. Split the change, or write a line \`Oversized: <reason>\` in the description`;
+  let requests: ReturnType<typeof openRequests>;
+  try {
+    requests = openRequests(root);
+  } catch (e) {
+    if (!(e instanceof CheckError)) throw e;
+    verdict.unread(e.message);
+    if (lines) verdict.unread(`${tooBig}, which is not read here`);
+    return;
+  }
+  const { current, open, sign } = requests;
+  if (lines) {
+    const reason = oversizedReason(current.body);
+    if (reason) verdict.fact(`ADR-0034: ${lines} changed lines, over wip.pr_size: ${size}, with Oversized: ${reason}`);
+    else verdict.fault(`${tooBig}, then run this job again`);
+  }
+  if (!places) return;
+  // release-please may open its pull request under a person's account: its branch tells it, not its author.
+  const release = TOOLS[0][3][String(toolRuling(root, 'ADR-0012', 'delivery', 'release_tool').value)];
+  const waits = (r: OpenRequest) => !r.draft && !r.bot && !(release && r.ref.startsWith(release));
+  const at = `ADR-0034: ${sign}${current.number}`;
+  if (!waits(current)) return verdict.fact(`${at} is a draft, a bot's or the release one: it takes no place`);
+  const holders = open.filter(waits).slice(0, Number(places));
+  if (holders.includes(current)) return verdict.fact(`${at} holds one of the ${places} places of wip.open_prs`);
+  const held = holders.map((r) => `${sign}${r.number}`).join(', ');
+  verdict.fault(`${at} waits for a place: wip.open_prs is ${places}, and ${held} hold${holders.length > 1 ? '' : 's'} ${places === '1' ? 'it' : 'them'}. Finish one; once it is merged, run this job again, because nothing else starts it`);
+}
+
 const CHECKS: Record<string, Check> = {
   'ADR-0014': tracking,
   'ADR-0001': adrs,
@@ -2661,6 +2792,7 @@ const CHECKS: Record<string, Check> = {
   'ADR-0031': taskRunner,
   'ADR-0032': ciCostControl,
   'ADR-0033': reviews,
+  'ADR-0034': workInProgress,
   'ADR-0023': license,
   'ADR-0006': commits,
   'ADR-0009': branching,

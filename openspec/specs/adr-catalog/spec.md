@@ -44,10 +44,11 @@ ontrack-engineering SHALL ship exactly these ADRs:
 | ADR-0031 | task-runner | proposed |
 | ADR-0032 | ci-cost-control | proposed |
 | ADR-0033 | reviews | proposed |
+| ADR-0034 | work-in-progress | proposed |
 
 #### Scenario: Catalog matches the directory
 - **WHEN** the `ADR-*.md` files in `adr/` are listed once all batches are done
-- **THEN** they are exactly the thirty-three files in the table, with the slugs shown
+- **THEN** they are exactly the thirty-four files in the table, with the slugs shown
 
 #### Scenario: No other track is named
 - **WHEN** `adr/` is searched for the name of the track these ADRs were first adapted from, or for one of its decision numbers
@@ -1850,3 +1851,15 @@ repository.
 #### Scenario: How-to page
 - **WHEN** a maintainer reads the page
 - **THEN** it shows a local ADR that replaces one skill and ignores another ADR's, and `npx ontrack decide`, the command that starts it
+
+### Requirement: ADR-0034 rules the work in progress
+ADR-0034 SHALL ship `proposed`, at revision 1, with a `summary:`, a `check:` line and two keys, each a positive whole number or `none`:
+
+- `wip.open_prs`, recommended `3`, or `none` with `review.by: agent` (ADR-0022, review and merge);
+- `wip.pr_size`, recommended `400`.
+
+It SHALL say that ready pull requests take a place whoever wrote them, and that drafts, bots' pull requests and the release one take none. It SHALL say that the lowest numbers hold the places, and that a larger pull request gives its reason on an `Oversized: <reason>` line. Its instructions SHALL tell an agent to open nothing at the limit, not even a draft. They SHALL tell it to split a change over the size, or give the reason. It SHALL say that the same rules apply to GitLab's merge requests.
+
+#### Scenario: Keys
+- **WHEN** ADR-0034's `traits:` block is read
+- **THEN** it holds `wip.open_prs` and `wip.pr_size`, both empty
