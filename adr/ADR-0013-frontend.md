@@ -24,15 +24,13 @@ Proposed
 
 ## Context
 
-While this key is empty, an agent writing a user interface picks its own
-framework, and picks a different one on the next repository. Once it is
-written, the agent sets up that framework without deliberating, and follows
-the rules below.
+Unruled, an agent writing a user interface picks its own framework, and a
+different one on the next repository.
 
-**What this ADR does not decide:** the test runner and its command, read
-from the repository's own files. Nor the coverage threshold, which is
-[ADR-0007](ADR-0007-tests.md)'s. A repository with no user interface (a
-service, a library, a command-line tool) rules this ADR `rejected`.
+**What this ADR does not decide:** the test runner and its command, read from the
+repository's own files, and the coverage threshold
+([ADR-0007, tests](ADR-0007-tests.md)). A repository with no user interface, such as a
+service or a library, rules this ADR `rejected`.
 
 ## Decision
 
@@ -40,47 +38,37 @@ service, a library, a command-line tool) rules this ADR `rejected`.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `frontend.framework` | `astro` | the same Vite toolchain as the documentation site ([ADR-0008](ADR-0008-documentation.md)). Static HTML by default, so a page ships no JavaScript it does not need. Islands in React, Vue or Svelte where a page needs interactivity |
+| `frontend.framework` | `astro` | the same Vite toolchain as the documentation site ([ADR-0008, documentation](ADR-0008-documentation.md)). Static HTML by default, so a page ships no JavaScript it does not need. Islands in React, Vue or Svelte where a page needs interactivity |
 
-**The value is the name the framework is installed under** (`astro`,
-`react`, `vue`, `svelte`, `@angular/core`…), with no version: the version
-lives in the dependency file. Any framework is a valid value; another one
-than `astro` says why in this ADR's body.
+Any framework is a valid value; another one than `astro` says why in this ADR's
+body.
 
 **What ontrack-engineering fixes, whatever the framework.**
 
-1. **Pin the scaffolder and the major version.** Create the project with an
-   exact version of its generator (`npm create astro@<version>`), never
-   `@latest`, never a globally installed command line. No version range in
-   the dependency file crosses a major version.
-2. **One package manager, one lockfile.** A second package manager adds a
-   second lockfile, and the two drift.
-3. **Pin coupled packages exactly.** Packages that must move together (a
-   component library and its framework bindings) use the same exact
-   version, without `^` or `~`.
-4. **Commit no unpinned tool configuration a generator leaves behind.** An
-   `.mcp.json` that runs `npx -y <package>` resolves a different server on
-   every run: delete it before the first commit, or pin it.
-5. **Style through design tokens.** No hard-coded colour, font weight or
-   spacing in components. They come from the design system's tokens or
-   theme, so a change of theme is one change.
-6. **Self-host fonts.** A font loaded from a third-party host leaks visits,
-   and needs a `font-src` entry in the Content Security Policy. It cannot be
-   pinned either: `@font-face` takes no integrity attribute. Fetch font and
-   icon files at a tag, never a branch, and check them against their
-   published hashes.
-7. **Test end to end with Playwright.** Wait for the state you assert
-   instead of reading it immediately, and check which element actually
-   scrolls before scrolling.
-8. **Write down silent failures.** Some setup steps render a blank page with
-   no error when omitted: an unregistered component, a missing theme class.
-   The repository's own documentation lists them.
+1. **Pin the scaffolder and the major version.** Create the project with an exact
+   version of its generator (`npm create astro@<version>`), never `@latest`,
+   never a globally installed command line. No version range in the dependency
+   file crosses a major version.
+2. **One package manager, one lockfile.**
+3. **Pin coupled packages exactly.** Packages that must move together use the
+   same exact version, without `^` or `~`.
+4. **Commit no unpinned tool configuration a generator leaves behind.** Delete it
+   before the first commit, or pin it.
+5. **Style through design tokens.** No hard-coded colour, font weight or spacing
+   in components. They come from the design system's tokens or theme.
+6. **Self-host fonts.** Fetch font and icon files at a tag, never a branch, and
+   check them against their published hashes.
+7. **Test end to end with Playwright.** Wait for the state you assert instead of
+   reading it immediately, and check which element actually scrolls before
+   scrolling.
+8. **Write down silent failures.** Some setup steps render a blank page with no
+   error when omitted. The repository's own documentation lists them.
 
 **Departing from a rule** is declared in your own ADR, with its reason.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 ## Consequences
 
@@ -129,7 +117,7 @@ twice a year.
 ## References
 
 - Suggested skills: `frontend-design` from `frontend-design@claude-plugins-official`; `playwright` from `playwright@melodic-software` (rule 7); `accessibility-review` from `design@knowledge-work-plugins`.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [Astro](https://astro.build/) and [Playwright](https://playwright.dev/).
 
 **The key.**
@@ -137,6 +125,21 @@ twice a year.
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
 | `frontend.framework` | the frontend framework, as installed | a package name such as `astro`, `react`, `vue`, `svelte` or `@angular/core` |
+
+**The value is the name the framework is installed under**, with no version: the
+version lives in the dependency file.
+
+**More on the rules.**
+
+- **Rule 2.** A second package manager adds a second lockfile, and the two drift.
+- **Rule 3.** An example is a component library and its framework bindings.
+- **Rule 4.** An `.mcp.json` that runs `npx -y <package>` resolves a different
+  server on every run.
+- **Rule 5.** With tokens, a change of theme is one change.
+- **Rule 6.** A font loaded from a third-party host leaks visits, and needs a
+  `font-src` entry in the Content Security Policy. It cannot be pinned either:
+  `@font-face` takes no integrity attribute.
+- **Rule 8.** Examples are an unregistered component, and a missing theme class.
 
 **Not checked against a list**: frameworks are not a closed set. The schema
 checks that you gave a value, never that the value is right.

@@ -33,7 +33,7 @@ layout and dependency boundaries change one module at a time, long after
 anyone stopped thinking about them.
 
 Where the architecture is *documented* is a separate convention, proposed by
-[ADR-0010](ADR-0010-architecture-documentation.md).
+[ADR-0010, architecture documentation](ADR-0010-architecture-documentation.md).
 
 ## Decision
 
@@ -56,7 +56,7 @@ the convention has no object here, rule `rejected`.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 ## Consequences
 
@@ -106,7 +106,7 @@ Shared services, coupled through contracts.
 ## References
 
 - Suggested skills: `architecture` and `system-design` from `engineering@knowledge-work-plugins`.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 
 **The key.**
 

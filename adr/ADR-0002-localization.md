@@ -44,7 +44,7 @@ tools included. A comment is read by whoever rereads a function in six
 months. A commit message is read by whoever walks the history in two years. "The same language everywhere" is a value, but it
 is one you choose, and `default` is where you say it.
 Which words to use within a language is
-[ADR-0028](ADR-0028-writing.md)'s.
+[ADR-0028, writing](ADR-0028-writing.md)'s.
 
 ## Decision
 
@@ -67,7 +67,7 @@ reasons to rule `default: french` with `code: english`.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 ## Consequences
 
@@ -113,7 +113,7 @@ override is one more thing to remember.
 
 ## References
 
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 
 **The keys.**
 
