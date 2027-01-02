@@ -47,9 +47,9 @@ why, and each repository rules on them.
 **1. The format is Nygard's**, in English: Status, Context, Decision,
 Consequences, Alternatives Considered and References.
 
-**2. Files are named ADR-NNNN-slug.md.** ontrack imports the track's
-into `docs/adr/<namespace>/`. Your own live in `docs/adr/local/`, numbered apart. The check
-refuses an ADR placed directly in `docs/adr/`.
+**2. The track's ADRs are named ADR-NNNN-slug.md**, without gaps. ontrack
+imports them into `docs/adr/<namespace>/`. Your own live in `docs/adr/local/`,
+numbered apart. The check refuses one placed directly in `docs/adr/`.
 
 **3. The frontmatter is the machine source.** An ADR is superseded when
 another lists it in `supersedes:`.
@@ -78,10 +78,10 @@ Only three things still change: the status, the check line, and a moved path.
 and says what stands in for the decision. The five steps are under "To rule",
 after the References.
 
-**6. `revision` dates the convention.** It goes up when, and only when, a
+**6. `revision` dates the convention.** It goes up by one when, and only when, a
 trait is added, removed or renamed, or an allowed or recommended value
-changes. The Revisions list says what to rule on again. Wording, suggested
-skills, check lines and their scripts leave it alone.
+changes. The Revisions list says what to rule on again. Wording, skills,
+check lines and scripts never raise it.
 
 **7. `mdschema` refuses a half-ruled ADR.** This ADR's check runs the track's
 schema on every ruled copy. You copy and install nothing.

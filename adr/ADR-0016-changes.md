@@ -68,8 +68,8 @@ served` line. With `none`, the pull request does.
    network. It installs the skills a schema lists only on explicit request in
    the session.
 
-To copy `spec-driven-with-adr`, first read
-[adopt an OpenSpec schema](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/adopt-an-openspec-schema.md).
+To copy `spec-driven-with-adr`, follow "To copy a schema", after the
+References.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
@@ -176,8 +176,7 @@ No framework: the intent of a change is written in its pull request. Write
 
 ## References
 
-- Original
-  to ontrack-engineering.
+- Original to ontrack-engineering.
 - [OpenSpec](https://github.com/Fission-AI/OpenSpec): the framework.
 - [openspec-schemas](https://github.com/intent-driven-dev/openspec-schemas):
   `spec-driven-with-adr` and the other schemas named here; read at commit
@@ -225,6 +224,34 @@ pull request that checks them archives it.
 to run `ontrack check` first. They work with any schema, and need OpenSpec
 2.3.0 or later. `openspec lifecycle actions` lists them. The check does not
 look for them.
+
+**To copy a schema** OpenSpec does not ship, such as `spec-driven-with-adr`. It
+adds an ADR review step between design and tasks. Each change reads the ADRs in
+force before planning, and records a new one when it takes a durable decision.
+
+1. Copy its folder into `openspec/schemas/spec-driven-with-adr/`. Write the
+   commit you copied it from in this ADR's body, in place of the how-to-rule
+   block. Do not follow `AGENT_INSTALL.md`. Leave the skills in `skills.txt`
+   alone, unless someone asks for them in the session.
+2. Make it agree with ADR-0001. As published, it would start a second decision
+   log next to yours. Change its ADR and design instructions on three points:
+   - ADRs are written in `docs/adr/local/`, not in a top-level folder. The
+     instructions read `docs/adr/` and its subdirectories, so the track's ruled
+     ADRs count among those in force.
+   - They follow ADR-0001's format: Nygard sections and its frontmatter,
+     `supersedes:` included. The schema uses MADR-short, with a field in the
+     body.
+   - They are named `ADR-NNNN-slug.md`, not `NNNN-kebab-title.md`.
+3. Run `openspec schema validate spec-driven-with-adr`. Then name it in
+   `changes.schema` and in `openspec/config.yaml`.
+
+Keep the schema's own rule: an accepted ADR is never edited, and a new one
+supersedes it. A proposed ADR of the track is not accepted yet, so ruling it
+edits no decision. Do not write these points as `rules:` in the configuration
+instead. OpenSpec appends rules to the instruction they contradict, and the
+agent is left to choose. Another schema that writes ADRs needs the same three
+changes. Your copy does not follow upstream: merge a new version by hand, from
+the pinned commit.
 
 **What the check reads**, with `openspec`:
 

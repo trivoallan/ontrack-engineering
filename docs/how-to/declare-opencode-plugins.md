@@ -36,7 +36,8 @@ opencode installs the plugins on startup. Contributors have nothing to run.
 - **A vendored skill** goes under `.claude/skills/<name>/`, which opencode
   reads. One copy then serves Claude Code too.
 - **A skill only opencode uses** goes under `.opencode/skills/`.
-- **A skill OpenSpec generates** is linked from `.claude/skills/`, so opencode
-  reads it with nothing more to do.
+- **A skill OpenSpec generates** is linked from `.claude/skills/`, which opencode
+  reads. Set it up as in
+  [skills that OpenSpec generates](declare-claude-code-plugins.md#skills-that-openspec-generates).
 
 Each is reviewed like code.
