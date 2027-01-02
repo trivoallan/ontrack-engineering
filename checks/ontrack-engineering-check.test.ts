@@ -2698,6 +2698,89 @@ test('forge.vendor: the shipped schema', () => {
   assert.match(bad.stdout + bad.stderr, /forge\.vendor/);
 });
 
+// --- ADR-0001 rule 10: one value, or one per path, for five keys
+
+// A shipped convention, ruled: `traits` takes the place of its traits block.
+const ruledCopy = (name: string, traits: string) => readFileSync(join(here, '..', 'adr', name), 'utf8')
+  .replace('status: proposed', 'status: accepted').replace(/^date:$/m, 'date: 2027-01-02')
+  .replace(/^traits:\n(?: .*\n)*/m, `traits:\n${traits}\n`)
+  .replace(/^Everything below disappears[\s\S]*?(?=^## Consequences)/m, '');
+const parts = { 'backend/main.py': 'x\n', 'frontend/app.ts': 'x\n' };
+// [file, traits above the key, the key, two values it allows]
+const byPath: [string, string, string, string, string][] = [
+  ['ADR-0003-architecture.md', '  architecture:\n', 'pattern', 'hexagonal', 'layered'],
+  ['ADR-0004-languages.md', '  languages:\n    main:\n  ', 'name', 'Python', 'TypeScript'],
+  ['ADR-0005-validation.md', '  validation:\n    data_files: none\n', 'boundary', 'pydantic', 'zod'],
+  ['ADR-0007-tests.md', '  tests:\n', 'coverage_target', '90', 'none'],
+  ['ADR-0012-delivery.md', '  delivery:\n    environments: []\n    release_tool: none\n    release_notes: none\n    registry: none\n', 'target', 'container', 'none'],
+];
+const check1 = (name: string, traits: string, files: Files = parts) =>
+  runWith(wired({ adrs: {}, files: { ...adr1, ...files, [`docs/adr/trivoallan/${name}`]: ruledCopy(name, traits) } }), ['ADR-0001'], { PATH: barePath });
+const pattern3 = (value: string, files?: Files) => check1('ADR-0003-architecture.md', `  architecture:\n    pattern:${value}`, files);
+
+test('ADR-0001: each key that takes one value per path', () => {
+  for (const [name, above, key, a, b] of byPath) {
+    for (const value of [` ${a}`, `\n        backend/: ${a}\n        frontend/: ${b}`, `\n        backend/: ${a}\n        default: ${b}`]) {
+      const r = check1(name, `${above}    ${key}:${value}`);
+      assert.equal(r.status, 0, `${name}${value}\n${r.stdout}${r.stderr}`);
+    }
+    const empty = check1(name, `${above}    ${key}:`);
+    assert.notEqual(empty.status, 0, name);
+    assert.match(empty.stderr, new RegExp(`${name.slice(0, 8)}: \\S+\\.${key} is not set in `));
+  }
+});
+
+test('ADR-0001: a value or a path at fault is named', () => {
+  for (const [value, message] of [
+    [' ports', /ADR-0003: architecture\.pattern has an unknown value: ports/],
+    [' [hexagonal, layered]', /ADR-0003: architecture\.pattern is not one value/],
+    ['\n      backend/: ports', /architecture\.pattern, backend\/, has an unknown value: ports/],
+    ['\n      backend/:', /architecture\.pattern, backend\/, is not set/],
+    ['\n      backend/: { a: b }', /architecture\.pattern, backend\/, is not one value/],
+    ['\n      gone/: layered', /architecture\.pattern, gone\/, holds no tracked file/],
+    ['\n      default: layered', /architecture\.pattern names no path/],
+    [' {}', /architecture\.pattern names no path/],
+    ...['backend', './backend/', '/backend/', 'frontend/../backend/', '"**/"', '/'].map((p) => [`\n      ${p}: layered`, /is not a directory written from/]),
+  ] as [string, RegExp][]) {
+    const r = pattern3(value);
+    assert.notEqual(r.status, 0, value);
+    assert.match(r.stderr, message);
+  }
+});
+
+test('ADR-0001: a map under another key is still refused', () => {
+  const r = check1('ADR-0005-validation.md', '  validation:\n    boundary: zod\n    data_files:\n      backend/: json-schema');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout + r.stderr, /validation\.data_files/);
+});
+
+test('ADR-0001: a superseded copy may name a directory that is gone', () => {
+  const traits = (value: string) => `  architecture:\n    pattern:${value}`;
+  const local = `---\nadr: ADR-0009\nstatus: accepted\nsupersedes: [trivoallan/ADR-0003]\ntraits:\n${traits(' microkernel')}\n---\n# X\n`;
+  const r = pattern3('\n      gone/: layered', { ...parts, 'docs/adr/local/ADR-0009-x.md': local });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('wiring: delivery.target per path', () => {
+  const target = (map: string, files: Files) => run(wired({ adrs: delivery('none', map, 'none'), files }), 'ADR-0012');
+  const map = '\n      backend/: container\n      frontend/: platform';
+  const ok = target(map, { ...parts, 'backend/Dockerfile': 'FROM x\n' });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /delivery\.target, backend\/, is container, found backend\/Dockerfile/);
+  assert.match(ok.stdout, /delivery\.target, frontend\/, is platform, nothing to check/);
+  for (const files of [parts, { ...parts, Dockerfile: 'FROM x\n' }] as Files[]) {
+    const r = target(map, files);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /delivery\.target, backend\/, is container, but no tracked file matches/);
+  }
+  // The longest path holds a file, and `default` only what no path does.
+  const nested = { ...parts, 'backend/web/Dockerfile': 'FROM x\n' };
+  assert.notEqual(target('\n      backend/: container\n      backend/web/: platform', nested).status, 0);
+  assert.notEqual(target('\n      backend/: platform\n      default: container', nested).status, 0);
+  assert.equal(target('\n      backend/: platform\n      default: container', { ...nested, Dockerfile: 'FROM x\n' }).status, 0);
+  assert.match(target('\n      backend/:', parts).stderr, /delivery\.target, backend\/, is not set/);
+});
+
 test('tracking.tool: the shipped schema accepts gitlab-issues', () => {
   const text = own('ADR-0014-work-tracking.md').replace('tool: github-issues', 'tool: gitlab-issues').replace(/project: .*/, 'project: group/subgroup/project');
   assert.match(text, /tool: gitlab-issues/);

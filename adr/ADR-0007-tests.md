@@ -6,7 +6,7 @@ summary: >-
   Rule a minimum test coverage, enforced in CI. Recommended: 90 per cent,
   high enough that untested code stands out.
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -54,9 +54,8 @@ why. What is not a value is a number nobody holds.
 
 **The threshold applies to the main language**, the one
 [ADR-0004](ADR-0004-languages.md) declares. A repository with several
-languages declares the others in this ADR's body, with their tool. The key
-carries only one, because an agent only needs that one to know where it
-stands.
+main languages rules one threshold per path. Each applies to the main language
+of that path.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
@@ -105,16 +104,19 @@ like any other.
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `tests.coverage_target` | the coverage threshold of the main language, as a percentage | a number, or `none` |
+| `tests.coverage_target` | the coverage threshold of the main language, as a percentage, or [one per path](ADR-0001-record-architecture-decisions.md) (rule 10) | a number, or `none` |
 
 **What this key does not cover:** no runner, test command, expected output
 or coverage tool. ontrack-engineering does not carry them: it does not know what your
 repository runs.
 
 **An empty key is not a value**: this one is required, and `none` is a
-value where empty is not. **On this point the check does not protect
-you.** It can refuse a value outside a closed set. But here the value is a
-number or the word `none`, and no type covers both. So **an empty key
-passes**. Review catches it, and it is better to know that than to find out.
+value where empty is not. ADR-0001's check refuses an empty key. It does not
+judge the number: review does.
 The value is written in this file and nowhere else; whoever needs it links
 here. See ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: `tests.coverage_target` takes one value, or one per path, and an empty key is now refused. No key changed: rule again only if your repository's parts differ.

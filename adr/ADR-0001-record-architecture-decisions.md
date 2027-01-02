@@ -6,11 +6,13 @@ summary: >-
   Keep decisions as ADRs in Nygard's format, with a frontmatter tools
   read. A ruled ADR freezes, and a check line verifies it in CI.
 status: accepted
-revision: 7
+revision: 8
 date: 2026-11-14
 authors: [Tristan Rivoallan]
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0001
+instructions:
+  - "When a trait holds paths instead of one value, follow the value of the longest path that contains the file you change, or `default` when none does. Without a `default`, nothing is decided there: ask."
 traits:
   record-architecture-decisions:
     format: nygard
@@ -98,7 +100,7 @@ written in a frozen ADR. Its `status`. Its `check:` line (rule 8), which
 says how the decision is checked, not what it is. And its references to
 other files: when a file it links to or lists in `supersedes:` moves, the
 reference is rewritten to the new path. A renamed namespace is one such
-move. No other character changes.
+move, and so is a path of rule 10. No other character changes.
 Otherwise a rename would break its links, and the ADRs it superseded would
 come back in force. A superseded ADR stays in the
 directory, marked: the directory is a log of decisions, not a list of what
@@ -205,6 +207,27 @@ line, nothing else. Read the line at `plan`, before `apply` writes it.
 `docs/adr/local/`, cite the ontrack-engineering ADR you depart from, and say how. It does
 not depend on any network: the record lives where the decision applies.
 
+**10. A few keys take one value per path**, for a repository whose parts
+differ. The repository still holds one set of decisions. The ADR of each such
+key says so in its table of keys. Instead of one value, write a map:
+
+```yaml
+traits:
+  architecture:
+    pattern:
+      backend/: hexagonal
+      frontend/: layered
+```
+
+- A path is a directory from the repository's root, and ends with `/`.
+- When two paths hold a file, the longest one applies.
+- An optional `default` covers every other file. Without it, nothing is
+  decided there.
+
+This ADR's check refuses an empty or unknown value, and a path with no tracked
+file. When a directory moves, its path follows, as rule 4 allows for a
+reference.
+
 ## Consequences
 
 ### Positive
@@ -270,3 +293,4 @@ a repository that already ruled must rule on again.
 - Revision 5: rule 2 puts the repository's own ADRs in `docs/adr/local/`, and this ADR's check fails on an ADR file directly in `docs/adr/`. No key changed: move any `docs/adr/ADR-*.md` into `docs/adr/local/` with the `git mv` the check prints, and fix the links to those files in the same commit.
 - Revision 6: rule 2 names the import folder after the namespace your repository chose. Rule 4 lets a ruled ADR's references to other files follow a move, so a renamed namespace keeps its links and its supersessions. No key changed: nothing to rule on again.
 - Revision 7: rule 5 holds the steps to rule on a convention, the example of a filled frontmatter and the note on its Alternatives. Each convention used to repeat them. No key changed: nothing to rule on again.
+- Revision 8: rule 10 lets a few keys take one value per path: `architecture.pattern`, `languages.main.name`, `validation.boundary`, `tests.coverage_target` and `delivery.target`. No key changed: rule those again only if your repository's parts differ.

@@ -19,6 +19,11 @@
 # named. Four keys are exceptions: the language overrides of ADR-0002
 # (`documentation`, `commits`, `code`, `comments`) may be empty, which means
 # "same as `default`". `default` itself may not be empty.
+#
+# Five keys take one value or one per path (ADR-0001 rule 10), which no `enum`
+# or `type` can say: `architecture.pattern`, `languages.main.name`,
+# `validation.boundary`, `tests.coverage_target` and `delivery.target`. They
+# are only named here. `ontrack-engineering-check ADR-0001` validates them.
 frontmatter:
   fields:
     - { name: "adr", type: string }
@@ -41,15 +46,15 @@ frontmatter:
     - { name: "traits.localization.language.code", enum: [french, english, null], optional: true }
     - { name: "traits.localization.language.comments", enum: [french, english, null], optional: true }
     # ADR-0003
-    - { name: "traits.architecture.pattern", enum: [event-driven, hexagonal, layered, microservices, monolithic, soa], optional: true }
+    - { name: "traits.architecture.pattern", optional: true }
     # ADR-0010
     - { name: "traits.architecture.document", enum: [arc42, elsewhere, none], optional: true }
     - { name: "traits.architecture.model", type: string, optional: true }
     - { name: "traits.architecture.diagrams", enum: [mermaid, plantuml, none], optional: true }
     # ADR-0004
-    - { name: "traits.languages.main.name", type: string, optional: true }
+    - { name: "traits.languages.main.name", optional: true }
     # ADR-0005
-    - { name: "traits.validation.boundary", type: string, optional: true }
+    - { name: "traits.validation.boundary", optional: true }
     - { name: "traits.validation.data_files", type: string, optional: true }
     # ADR-0006
     - { name: "traits.commits.scopes", type: array, optional: true }
@@ -71,7 +76,7 @@ frontmatter:
     - { name: "traits.forge.audit", type: string, optional: true }
     - { name: "traits.forge.integration", enum: [queue, up-to-date, none], optional: true }
     # ADR-0012
-    - { name: "traits.delivery.target", enum: [container, platform, package, none], optional: true }
+    - { name: "traits.delivery.target", optional: true }
     - { name: "traits.delivery.environments", type: array, optional: true }
     - { name: "traits.delivery.release_tool", type: string, optional: true }
     - { name: "traits.delivery.release_notes", enum: [changelog, highlights, none], optional: true }

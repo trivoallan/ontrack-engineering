@@ -86,7 +86,7 @@ variables are protected.
 | `scan` | `vulnerabilities.scanner` is not `none` (ADR-0019) |
 | `audit` | `forge.audit` is not `none` |
 | `build` | always |
-| `image` | `delivery.target: container` (ADR-0012) |
+| `image` | a `delivery.target` is `container` (ADR-0012) |
 | `release` | `delivery.release_tool` is neither `manual` nor `none` |
 | `deploy` | `deployment.manifests` is a relative path; one job per environment |
 | propose elsewhere | `deployment.manifests` is a URL |
