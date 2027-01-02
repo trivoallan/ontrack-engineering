@@ -26,31 +26,16 @@ Proposed
 ## Context
 
 Several ADRs name a tool that is neither a dependency in the manifest nor a
-GitHub Action. The guard of [ADR-0015](ADR-0015-secrets.md) is one, the
-scanner of [ADR-0019](ADR-0019-vulnerabilities.md) when it runs locally
-another, a workflow linter a third. No lockfile records such a binary.
+GitHub Action, such as the guard of [ADR-0015, secrets](ADR-0015-secrets.md). No lockfile
+records such a binary.
 
-While this key is empty, an agent that needs one **installs it the way the
-place it runs in suggests**. In the repository that raised the question,
-one binary was handled three ways:
-
-- on the runner, a script pinned it by version and checksum;
-- on a workstation, a hook message asked for `brew install`, with no
-  version;
-- in a remote agent session, it was missing, and a commit went through
-  without the hook.
-
-**The workstation and the runner can then differ without anyone
-noticing**, and the guard an ADR rules does not run everywhere the ADR
-applies.
-
-**A tool manager is itself such a tool.** It is a binary fetched from the
-network, and it fetches others.
+Unruled, an agent that needs one installs it the way the place it runs in
+suggests. **So the guard an ADR rules does not run everywhere the ADR applies.**
 
 **Not concerned:** dependencies in the manifest
-([ADR-0020](ADR-0020-adding-dependencies.md)), actions and images
-([ADR-0011](ADR-0011-forge-and-ci.md) rule 3), the language runtime
-([ADR-0004](ADR-0004-languages.md)).
+([ADR-0020, adding dependencies](ADR-0020-adding-dependencies.md)), actions and images
+([ADR-0011, forge and CI](ADR-0011-forge-and-ci.md)), the language runtime
+([ADR-0004, languages](ADR-0004-languages.md)).
 
 ## Decision
 
@@ -58,68 +43,38 @@ network, and it fetches others.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `tools.manager` | `script` with one tool; `mise` or `aqua` with several | one pinned script is a few lines anyone can read, and a manager is one more binary to pin for a single tool. With several, a manager keeps every version and checksum in one committed file. A script grows a download and a checksum line per tool and per platform |
+| `tools.manager` | `script` with one tool; `mise` or `aqua` with several | one pinned script is a few lines anyone can read, and a manager is one more binary to pin. With several, a manager keeps every version and checksum in one committed file. A script grows a download and a checksum line per tool and per platform |
 
-`none` is a valid value only when no accepted ADR names such a tool.
+`none` is valid only when no accepted ADR names such a tool.
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **One place holds each tool's version and checksum.** Every tool an
-   accepted ADR names is listed in one committed place: the script, or the
-   manager's files (`mise.toml` and `mise.lock`; `aqua.yaml` and
-   `aqua-checksums.json`). A version without a checksum is not a pin.
-2. **The same place serves the workstation, the runner and an agent
-   session.** A hook, a workflow and a session setup all call it. None
-   carries a version of its own, and none falls back to `brew install` or
-   to whatever is on the `PATH`.
-3. **The manager is installed pinned.** It is a dependency under ADR-0020:
-   its version is written down. What installs it is pinned by hash where it
-   is an action (ADR-0011 rule 3).
-4. **What keeps the pins current is written in this file.** Dependabot,
-   which [ADR-0018](ADR-0018-dependencies.md) recommends, lists none of
-   mise, aqua or asdf among its ecosystems. When you rule, say who or what
-   moves each pin, and that the checksum moves in the same pull request.
+1. **One committed place holds each tool's version and checksum**: the script,
+   or the manager's files. Every tool an accepted ADR names is in it. A version
+   without a checksum is not a pin.
+2. **The same place serves the workstation, the runner and an agent session.** A
+   hook, a workflow and a session setup all call it. None carries its own
+   version, nor falls back to `brew install` or to whatever is on the `PATH`.
+3. **The manager is installed pinned**, as a dependency under ADR-0020. Its
+   version is written down. What installs it is pinned by hash where it is an
+   action.
+4. **What keeps the pins current is written in this file.** When you rule, say
+   who or what moves each pin, and that the checksum moves in the same pull
+   request.
 
-**What each value looks like in practice:**
-
-| Value | Where the pins live | Refusing an unpinned tool | The manager itself | What can move the pins |
-| --- | --- | --- | --- | --- |
-| `script` | one script in the repository, holding the version, the checksum per platform and the `sha256sum -c` | the script exits on a mismatch | none | a person; Renovate's regex manager can propose the version, and is not documented to update a checksum beside it |
-| `mise` | `mise.toml`, and `mise.lock` with `lockfile = true` | `mise install --locked` fails on a tool with no lockfile entry; a checksum mismatch fails the download | `MISE_VERSION` for the install script, `version:` for `jdx/mise-action` | Renovate's `mise` manager, which also updates `mise.lock` |
-| `aqua` | `aqua.yaml`, and `aqua-checksums.json` with `checksum.enabled: true` (off by default) | `AQUA_ENFORCE_CHECKSUM` and `AQUA_ENFORCE_REQUIRE_CHECKSUM` | `aqua_version:` for `aquaproj/aqua-installer` | Renovate with the `aqua-renovate-config` preset for versions; its documentation does not say it updates `aqua-checksums.json` |
-
-Two limits to know before choosing:
-
-- `mise.lock` holds a checksum only where the backend provides one. A tool
-  installed through mise's asdf backend is recorded by version alone, which
-  rule 1 refuses.
-- With aqua, a checksum missing from `aqua-checksums.json` is added on
-  first download. Review the file's diff as you would a lockfile's.
+[Pin your tools](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/pin-your-tools.md) shows each value, and its limits.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-In place of this block, also write what keeps the pins current (rule 4).
+In place of this block, also write rule 4's answer.
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It lists the tools your rulings name
-outside the package manager. They are the value of `secrets.guard`
-([ADR-0015](ADR-0015-secrets.md)) and of `forge.audit`
-([ADR-0011](ADR-0011-forge-and-ci.md)). Each counts when its ADR is accepted
-and not superseded, unless the value is `none`.
-
-- with `mise`, it runs `mise which` for each tool and prints the binary mise
-  pins. It fails on `gitleaks` or `zizmor` when mise does not provide it. Any
-  other value is only noted when mise does not find it: its binary may have
-  another name;
-- with `script` or `aqua`, it lists the tools and says their pins are not
-  verified;
-- with `none`, it fails when a tool is listed.
-
-The checks of ADR-0015 and ADR-0011 take their tool from the same place:
-from mise when this ADR rules `mise`, from the `PATH` otherwise. Never from
-`node_modules/.bin`, where any npm package's bin may sit.
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` lists
+the tools your accepted rulings name in `secrets.guard` and `forge.audit`. With
+`mise`, it fails when mise does not provide one it knows. With `script` or
+`aqua`, it says their pins are not verified. With `none`, it fails when a tool
+is listed.
 
 ## Consequences
 
@@ -199,11 +154,11 @@ convention it had already ruled on.
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0011](ADR-0011-forge-and-ci.md): the pinning rule for actions and images.
-- [ADR-0015](ADR-0015-secrets.md) and [ADR-0019](ADR-0019-vulnerabilities.md): the tools they name.
-- [ADR-0018](ADR-0018-dependencies.md): updates.
-- [ADR-0020](ADR-0020-adding-dependencies.md): how a dependency comes in, and install-time code.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): the pinning rule for actions and images.
+- [ADR-0015, secrets](ADR-0015-secrets.md) and [ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md): the tools they name.
+- [ADR-0018, dependencies](ADR-0018-dependencies.md): updates.
+- [ADR-0020, adding dependencies](ADR-0020-adding-dependencies.md): how a dependency comes in, and install-time code.
 - mise: [`mise.lock`](https://mise.jdx.dev/dev-tools/mise-lock.html), [installing mise](https://mise.jdx.dev/installing-mise.html), [`jdx/mise-action`](https://github.com/jdx/mise-action), [asdf backend](https://mise.jdx.dev/dev-tools/backends/asdf.html).
 - aqua: [checksum verification](https://aquaproj.github.io/docs/reference/security/checksum/), [aqua-installer](https://aquaproj.github.io/docs/products/aqua-installer/), [aqua-renovate-config](https://aquaproj.github.io/docs/products/aqua-renovate-config).
 - asdf: [creating a plugin](https://asdf-vm.com/plugins/create.html).
@@ -216,6 +171,39 @@ convention it had already ruled on.
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
 | `tools.manager` | how tools outside the package manager are installed and pinned | `mise`, `aqua`, `script`, `none` |
+
+**Which tools.** The guard of ADR-0015, the scanner of
+[ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md) when it runs locally, a workflow linter.
+
+**What raised the question.** In one repository, the same binary was handled
+three ways:
+
+- on the runner, a script pinned it by version and checksum;
+- on a workstation, a hook message asked for `brew install`, with no version;
+- in a remote agent session, it was missing, and a commit went through without
+  the hook.
+
+The workstation and the runner can then differ without anyone noticing.
+
+**More on the rules.**
+
+- **Rule 1.** The managers' files are `mise.toml` and `mise.lock`, or
+  `aqua.yaml` and `aqua-checksums.json`.
+- **Rule 3.** A tool manager is itself such a tool: a binary fetched from the
+  network, that fetches others. The pinning of actions is ADR-0011's rule 3.
+- **Rule 4.** Dependabot, which [ADR-0018, dependencies](ADR-0018-dependencies.md) recommends,
+  lists none of mise, aqua or asdf among its ecosystems.
+
+**What the check lists.** The value of `secrets.guard` (ADR-0015) and of
+`forge.audit` (ADR-0011). Each counts when its ADR is accepted and not
+superseded, unless the value is `none`. With `mise`, it runs `mise which` for
+each tool and prints the binary mise pins. It fails on `gitleaks` or `zizmor`
+when mise does not provide it. Any other value is only noted when mise does not
+find it: its binary may have another name.
+
+**The checks of ADR-0015 and ADR-0011 take their tool from the same place**: from
+mise when this ADR rules `mise`, from the `PATH` otherwise. Never from
+`node_modules/.bin`, where any npm package's bin may sit.
 
 **An empty key is not a value.** The value is written in this file and
 nowhere else; whoever needs it links here. See ADR-0001 for the check
