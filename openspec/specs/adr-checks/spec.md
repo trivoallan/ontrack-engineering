@@ -174,7 +174,7 @@ ontrack-engineering SHALL ship these rows. Workflows are the tracked files match
 | ADR-0012 | `delivery.target = container` | exists | a file named `Dockerfile` or `Containerfile` |
 | ADR-0012 | `deployment.manifests = <relative path>` | path | a file under that path |
 | ADR-0018 | `dependencies.updater = dependabot` | exists | `.github/dependabot.yml` or `.github/dependabot.yaml` |
-| ADR-0018 | `dependencies.updater = renovate` | exists | `renovate.json`, `renovate.json5`, `.renovaterc`, `.renovaterc.json`, `.github/renovate.json` or `.github/renovate.json5` |
+| ADR-0018 | `dependencies.updater = renovate` | exists | `renovate.json`, `renovate.jsonc`, `renovate.json5`, `.github/renovate.json`, `.github/renovate.jsonc`, `.github/renovate.json5`, `.gitlab/renovate.json`, `.gitlab/renovate.jsonc`, `.gitlab/renovate.json5`, `.renovaterc`, `.renovaterc.json`, `.renovaterc.jsonc` or `.renovaterc.json5` |
 | ADR-0018 | `dependencies.automerge = patch` or `minor`, when `dependencies.updater` is `dependabot` | contains | a workflow holds `dependabot/fetch-metadata` |
 | ADR-0021 | `supply_chain.build_level = 1`, `2` or `3` | contains | a workflow holds `actions/attest-build-provenance`, `--provenance` or `pypa/gh-action-pypi-publish` |
 | ADR-0024 | `code_scanning.tool = codeql` | contains | a workflow holds `github/codeql-action/analyze` |
@@ -259,6 +259,14 @@ GitLab forge" applies in place of what this one says of GitHub.
 #### Scenario: Glossary tracked
 - **WHEN** ADR-0028 has `writing.glossary: docs/glossary.md` and the repository tracks that file
 - **THEN** the `writing.glossary` row passes and names it
+
+#### Scenario: Renovate configured under .gitlab
+- **WHEN** ADR-0018 has `dependencies.updater: renovate` and `.gitlab/renovate.json` is the only Renovate file tracked
+- **THEN** the `dependencies.updater` row passes and names that file
+
+#### Scenario: No Renovate configuration
+- **WHEN** ADR-0018 has `dependencies.updater: renovate` and no Renovate file is tracked
+- **THEN** the check exits non-zero and names the accepted paths
 
 ### Requirement: Repository tools
 A check that runs a tool other than commitlint SHALL look the tool up by its
@@ -1829,7 +1837,7 @@ The check MUST NOT create, modify or delete any file.
 - **THEN** the check passes and says `admission.first_party` is not ruled yet
 
 ### Requirement: ADR-0032 CI cost control check
-`ontrack-engineering-check ADR-0032` SHALL pass when `pipeline.budget.amount` is `none`, and fail when exactly one of the two keys is `none`, or when the amount is 0 and `on_exhaustion` is `cap`. Otherwise it SHALL read each committed `.github/dependabot.yml` entry, and fail when its interval is more frequent than weekly, its `rebase-strategy` is not `disabled`, or it has no `groups:`. It SHALL read each committed Renovate JSON configuration, and fail when it has no `schedule`, its `rebaseWhen` is not `conflicted`, or it groups nothing. In GitHub Actions, for each job of a workflow on `pull_request` that runs on neither `ubuntu-slim` nor a self-hosted runner and does not call a reusable workflow, it SHALL fail when a scan job skips on drafts or the release branch. With ADR-0011 `forge.integration: queue`, it SHALL fail when another such job runs on pull requests. Otherwise, a job that runs on pull requests SHALL skip on ADR-0012's release branch prefix and on drafts, and its workflow SHALL name `ready_for_review` among the pull request types. It SHALL exit 78 when nothing failed but a Renovate JSON5 file, a GitLab pipeline or, without a queue, the release tool was left unread.
+`ontrack-engineering-check ADR-0032` SHALL pass when `pipeline.budget.amount` is `none`, and fail when exactly one of the two keys is `none`, or when the amount is 0 and `on_exhaustion` is `cap`. Otherwise it SHALL read each committed `.github/dependabot.yml` entry, and fail when its interval is more frequent than weekly, its `rebase-strategy` is not `disabled`, or it has no `groups:`. It SHALL read each committed Renovate JSON configuration, at the paths ADR-0018's wiring row names, and fail when it has no `schedule`, its `rebaseWhen` is not `conflicted`, or it groups nothing. In GitHub Actions, for each job of a workflow on `pull_request` that runs on neither `ubuntu-slim` nor a self-hosted runner and does not call a reusable workflow, it SHALL fail when a scan job skips on drafts or the release branch. With ADR-0011 `forge.integration: queue`, it SHALL fail when another such job runs on pull requests. Otherwise, a job that runs on pull requests SHALL skip on ADR-0012's release branch prefix and on drafts, and its workflow SHALL name `ready_for_review` among the pull request types. It SHALL exit 78 when nothing failed but a Renovate JSON5 or JSONC file, a GitLab pipeline or, without a queue, the release tool was left unread.
 
 #### Scenario: Not billed
 - **WHEN** `pipeline.budget.amount` is `none`
@@ -1846,6 +1854,10 @@ The check MUST NOT create, modify or delete any file.
 #### Scenario: Bot rebasing on every merge
 - **WHEN** a Dependabot entry has no `rebase-strategy: disabled`
 - **THEN** the check exits non-zero and names the entry
+
+#### Scenario: Renovate configuration in JSONC
+- **WHEN** `.gitlab/renovate.jsonc` is the only bot configuration committed and nothing else fails
+- **THEN** the check exits `78` and says the file is JSONC, not read
 
 ### Requirement: ADR-0033 reviews check
 `ontrack-engineering-check ADR-0033` SHALL pass when `reviews` is `[]`, and fail when an entry lacks a key, holds an unknown `at`, an empty `paths`, a `kind` that is not kebab-case or appears twice. When an accepted ADR-0017 holds `claude-code` in `agent.hosts`, it SHALL fail when `.claude/settings.json` does not enable an entry's `plugin` that is not `none`. For each `pr` entry, on a branch that is neither the default branch nor a release or dependency tool branch, it SHALL read the diff against the base, and when it touches the entry's `paths`, require `docs/reviews/<branch, / written ->/<kind>.md`. For each `release` entry, it SHALL read the version from `package.json`, else `pyproject.toml`, and the commits since the tag before `v<version>`, up to that tag or `HEAD`; when one touches the `paths`, it SHALL require `docs/releases/v<version>/<kind>.md`. A required report SHALL fail when it is missing, has no `## Findings` section, names no `covers:` commit, names it by anything but its SHA, full or abbreviated to seven characters or more, or names one that is not an ancestor, or when a later commit touches the `paths`, the reports due with it aside. It SHALL exit 78 when nothing failed but no version could be read.
