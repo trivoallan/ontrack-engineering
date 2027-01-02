@@ -11,6 +11,7 @@ date:
 authors: []
 supersedes: []
 domain: Code
+requires: [ADR-0001]
 traits:
   validation:
     boundary:

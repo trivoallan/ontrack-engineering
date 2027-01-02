@@ -11,6 +11,7 @@ date:
 authors: []
 supersedes: []
 domain: Architecture
+requires: [ADR-0001]
 traits:
   architecture:
     pattern:

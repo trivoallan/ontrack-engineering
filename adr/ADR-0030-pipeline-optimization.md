@@ -12,7 +12,7 @@ date:
 authors: []
 supersedes: []
 domain: Delivery
-requires: [ADR-0011]
+requires: [ADR-0001, ADR-0011]
 check: npx --no-install ontrack-engineering-check ADR-0030
 instructions:
   - "Never filter on changed paths the pipeline a merge waits for, nor a scan. Skip jobs instead, and read the forge's required checks before narrowing anything."

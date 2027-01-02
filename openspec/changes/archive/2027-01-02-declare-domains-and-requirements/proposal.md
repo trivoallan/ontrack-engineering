@@ -17,7 +17,8 @@ repository can only select its ADRs one at a time.
 - Five ADRs had no row. Reading load joins Decisions & docs. Pipeline
   optimization and CI cost control join Delivery. Task runner joins
   Workflow, and Reviews joins Agents.
-- Fifteen ADRs carry `requires:`, where their text needs another's ruling.
+- Every ADR but ADR-0001 requires ADR-0001, which holds the steps to rule it.
+  Fifteen require others too, where their text needs another's ruling.
 - `npm test` fails when the table and the ADRs disagree, or when a
   requirement names no ADR of the track.
 - The README says how to import some domains, and from which ontrack version.

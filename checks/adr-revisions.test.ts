@@ -40,30 +40,36 @@ test('adr: no source track named', () => {
   }
 });
 
-// What is wrong with each `requires:`: no list, or an entry that is ADR-0001 or no other ADR of the track (adr-format spec, "Requirements of an ADR").
+// What is wrong with each `requires:`: no list, an entry that is no other ADR of the track, or ADR-0001 left out (adr-format spec, "Requirements of an ADR").
 function requirementFaults(files: Map<string, string>): string[] {
   const numbers = new Set([...files.keys()].map((f) => f.slice(0, 8)));
   return [...files].flatMap(([f, text]) => {
     const value = text.match(/^---\n([\s\S]*?)\n---/)?.[1].match(/^requires:(.*)$/m)?.[1].trim();
-    if (value === undefined) return [];
+    if (f.startsWith('ADR-0001')) return value === undefined ? [] : [`adr/${f}: requires others, where it requires none`];
+    if (value === undefined) return [`adr/${f}: does not require ADR-0001, which says how it is ruled`];
     const list = value.match(/^\[(.+)\]$/)?.[1];
     if (!list) return [`adr/${f}: requires is "${value}", where it holds a list such as [ADR-0011]`];
-    return list.split(',').map((e) => e.trim()).filter((e) => !numbers.has(e) || e === f.slice(0, 8) || e === 'ADR-0001')
-      .map((e) => `adr/${f}: requires ${e}, which is ${e === 'ADR-0001' ? 'always imported' : 'no other ADR of the track'}`);
+    return list.split(',').map((e) => e.trim()).filter((e) => !numbers.has(e) || e === f.slice(0, 8))
+      .map((e) => `adr/${f}: requires ${e}, which is no other ADR of the track`)
+      .concat(/\bADR-0001\b/.test(list) ? [] : [`adr/${f}: does not require ADR-0001, which says how it is ruled`]);
   });
 }
 
 test('adr: faulty requirements are named', () => {
   assert.deepEqual(requirementFaults(new Map([
-    ['ADR-0001-a.md', '---\nrequires: [ADR-0002, ADR-0009]\n---\n'],
+    ['ADR-0001-a.md', '---\nrequires: [ADR-0002]\n---\n'],
     ['ADR-0002-b.md', '---\nrequires: [ADR-0001, ADR-0002]\n---\n'],
     ['ADR-0003-c.md', '---\nrequires:\n---\n'],
-    ['ADR-0004-d.md', '---\nadr: ADR-0004\n---\n\nrequires: [ADR-0009]\n'],
+    ['ADR-0004-d.md', '---\nadr: ADR-0004\n---\n\nrequires: [ADR-0001]\n'],
+    ['ADR-0005-e.md', '---\nrequires: [ADR-0009]\n---\n'],
+    ['ADR-0006-f.md', '---\nrequires: [ADR-0001, ADR-0002]\n---\n'],
   ])), [
-    'adr/ADR-0001-a.md: requires ADR-0009, which is no other ADR of the track',
-    'adr/ADR-0002-b.md: requires ADR-0001, which is always imported',
+    'adr/ADR-0001-a.md: requires others, where it requires none',
     'adr/ADR-0002-b.md: requires ADR-0002, which is no other ADR of the track',
     'adr/ADR-0003-c.md: requires is "", where it holds a list such as [ADR-0011]',
+    'adr/ADR-0004-d.md: does not require ADR-0001, which says how it is ruled',
+    'adr/ADR-0005-e.md: requires ADR-0009, which is no other ADR of the track',
+    'adr/ADR-0005-e.md: does not require ADR-0001, which says how it is ruled',
   ]);
 });
 

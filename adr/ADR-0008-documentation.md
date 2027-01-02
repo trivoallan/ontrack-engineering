@@ -12,6 +12,7 @@ date:
 authors: []
 supersedes: []
 domain: Decisions & docs
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0008
 traits:
   docs:
@@ -29,155 +30,58 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent that has to write a page does not know
-**where to put it**. Nor whether **it has to touch a navigation file**, or
-**what it may write in it**. It drops the file by guesswork, leaves a stale table
-of contents behind, and may publish an internal URL in a page the world
-reads. Nor does it know **which version of the pages the site shows**. A
-site deployed from the default branch describes features no release has.
-Whoever installed the latest release then copies an option that does not
-exist yet. Once these four values are written, it knows.
+Unruled, an agent that writes a page guesses where to put it, and what it may
+say. It may publish an internal URL in a page the world reads. Nor does it
+know which version the site shows. A site built from the default branch
+describes features no release has.
 
-**This ADR governs the documentation written for whoever uses the
-product**: guides, tutorials, references. Two other readers have their own
-documents, ruled elsewhere: whoever changes the product reads the
-architecture document ([ADR-0010](ADR-0010-architecture-documentation.md)),
-and whoever rules reads the ADRs in `docs/adr/`. `docs.root`,
-`docs.audience`, `docs.channels` and Diátaxis apply to the user
-documentation only.
-
-**The classification is not decided here.** ontrack-engineering requires
-[Diátaxis](https://diataxis.fr/) (tutorial, how-to guide, explanation,
-reference) and the Google developer documentation style for prose. Which words to use
-is [ADR-0028](ADR-0028-writing.md)'s. What is
-yours is the **tooling**, the **location** and the **audience**.
+This ADR governs the **user documentation** only: guides, tutorials,
+references. The architecture document is
+[ADR-0010, architecture documentation](ADR-0010-architecture-documentation.md)'s.
 
 ## Decision
+
+Pages follow [Diátaxis](https://diataxis.fr/) and the Google developer
+documentation style.
 
 **What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `docs.tool` | `starlight` | the fastest build measured (see References). Navigation is **generated from the directory tree**, so adding a page touches no table of contents. Search is built in. LikeC4 views (ADR-0010) embed through its Vite plugin, with no generation step |
-| `docs.root` | `docs/` | an agent looking for where to put a page has nothing to guess. Sharing the directory with `docs/adr/` and `docs/architecture/` lets one site serve all three if you want it to. That is a convenience, not a constraint |
-| `docs.audience` | `public` | ontrack-engineering's repositories are public on GitHub, so anyone reads their documentation, intended or not. Writing for that audience from the start is the honest default |
-| `docs.channels` | *by target*: `[release, main]` when ADR-0012's `delivery.target` is `package`, `[main]` when every merge reaches users | a package's users run a release, so the site's root must show that release. The default branch stays readable under `next/` for whoever tests before the release. Where every merge is deployed, the default branch *is* what users run |
+| `docs.tool` | `starlight` | the fastest build measured (see the References). Navigation comes from the directory tree, and search is built in |
+| `docs.root` | `docs/` | nothing to guess, and one site can also serve the ADRs |
+| `docs.audience` | `public` | a page read more widely than it was written for cannot be unpublished. The reverse is never wrong |
+| `docs.channels` | `[release, main]` for a package, `[main]` when every merge reaches users | the site's root shows what users run |
 
-**Starlight does not read `docs/` by default**: it expects
-`src/content/docs/`. Point its `docs` collection at `docs/` with Astro's
-`glob` loader, in `src/content.config.ts`:
+**The audience decides what an agent may write in a page.** What passes at
+`team` does not pass at `public`: a customer name, an internal URL, a
+person's address. Nothing catches it afterwards.
 
-```ts
-import { defineCollection } from 'astro:content';
-import { glob } from 'astro/loaders';
-import { docsSchema } from '@astrojs/starlight/schema';
+**Channels are the versions the site publishes:** `release`, the latest
+release, and `main`, the default branch.
 
-export const collections = {
-  docs: defineCollection({
-    loader: glob({ pattern: '**/*.{md,mdx}', base: './docs' }),
-    schema: docsSchema(),
-  }),
-};
-```
-
-**This pattern also publishes `docs/adr/` and `docs/architecture/`.**
-Whether that is right depends on who may read them, which is not
-`docs.audience` (see ADR-0010). To publish the user documentation only,
-exclude them in the pattern:
-
-```ts
-loader: glob({ pattern: ['**/*.{md,mdx}', '!adr/**', '!architecture/**'], base: './docs' }),
-```
-
-Each page then needs a `title:` in its frontmatter. Mermaid diagrams
-(ADR-0010) need the `astro-mermaid` integration, which renders them in the
-browser and adds nothing to the build.
-
-**`public` is the strict end of the scale, and that is the point.** A page
-read more widely than it was written for cannot be unpublished. A page
-written for the public is never wrong for a smaller audience. For a
-private repository, `team` or `single-user` is a legitimate value: it is
-taken, not suffered.
-
-**The audience is a scale, not a switch.** Three steps, from narrowest to
-widest, and each widens who may read:
-
-| Value | Who reads |
-| --- | --- |
-| `single-user` | one person, the one who opens the repository |
-| `team` | the people who maintain this repository |
-| `public` | anyone |
-
-**This is not a vocabulary detail.** Each step decides what an agent may
-write in a page: a customer name, an internal URL, an infrastructure detail,
-a person's address. What passes at `team` does not pass at `public`, and
-nothing catches it afterwards.
-
-**Channels: which versions the site publishes.** `release` is the latest
-published release, `main` the default branch. Six rules follow from the
-list:
-
-1. **`release` is served at the site root** when it is listed, otherwise
-   `main` is. The other listed channel is served under `next/`.
-2. **Until a first release exists**, `main` is served at the root and
-   `next/` does not exist.
-3. **One workflow deploys the site, and every run rebuilds every listed
-   channel.** GitHub Pages holds one site per repository, and each deploy
-   replaces all of it. A workflow for tags and another for the default
-   branch would each erase the other's channel.
-4. **Each channel builds from its own checkout of its own commit.** A site
-   often imports the code it documents, so the pages of one commit only
-   build against the code of that commit. Check out the latest release and
-   the default branch into two folders, build each, set the default
-   branch's base path to `next/`, and deploy one artifact.
-5. **When both channels are listed, the pages of `main` carry a banner**
-   that points to the released documentation, for whoever lands there from
-   a search engine.
+1. **`release` is served at the root** when listed, otherwise `main` is. The
+   other goes under `next/`.
+2. **Before a first release**, `main` is at the root, and `next/` does not
+   exist.
+3. **One workflow deploys the site, and every run rebuilds every channel.** Each
+   deploy replaces the whole site.
+4. **Each channel builds from its own checkout of its own commit.**
+5. **With both channels, the pages of `main` carry a banner** to the released
+   documentation.
 6. **An agent writes a feature's pages in the pull request that adds the
-   feature**, whatever has been released. The channels decide who sees
-   them, and when; nothing is copied, and nothing waits for the release.
+   feature**, whatever has been released.
 
-With `[release, main]`, the workflow that deploys the site runs on both
-pushes:
-
-```yaml
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
-```
-
-**Without a site, the key is absent.** With `docs.tool: none`, the forge
-already shows `docs/` at every tag, and there is nothing to publish.
-
-**Diátaxis quadrants are not a key of this ADR, on purpose.** The quadrants
-a repository holds are **observed** once it has pages, and at adoption it has
-none. Asking would force an invented value or an empty key the schema
-refuses. The classification still applies, page by page, when each is
-written.
+With `docs.tool: none`, leave `docs.channels` out. How to:
+[build the site with Starlight](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/build-the-docs-with-starlight.md),
+[publish two versions](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/publish-two-docs-versions.md).
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It reads the keys you ruled and checks
-only that the files they imply are committed, not what those files say:
-
-- `docs.tool`: with `starlight`, a `package.json` names
-  `@astrojs/starlight`; with `docusaurus`, a `docusaurus.config.js`, `.mjs`
-  or `.ts`; with `mkdocs`, a `mkdocs.yml`. Each may sit in any folder, so a
-  site kept in its own directory (`site/`) counts;
-- `docs.root`: at least one committed file under that path;
-- `docs.channels`: that it is a list of `release` and `main` when
-  `docs.tool` is not `none`, and absent when it is. Then, among the
-  committed workflows that hold `actions/deploy-pages`, one must run on a
-  push of tags for `release` and on a push to the default branch for
-  `main`. The default branch is the one `origin/HEAD` points to, or `main`.
-  A site deployed by anything other than `actions/deploy-pages` has its
-  triggers not checked.
-
-Any other value has nothing to check, and passes.
+verifies that the files your keys imply are committed, not what they say.
 
 ## Consequences
 
@@ -207,7 +111,7 @@ Any other value has nothing to check, and passes.
 ### Neutral
 
 - The language of the documentation is decided by
-  [ADR-0002](ADR-0002-localization.md), not here.
+  [ADR-0002, localization](ADR-0002-localization.md), not here.
 
 ## Alternatives Considered
 
@@ -271,7 +175,7 @@ break every ruling. The list takes that value without breaking any.
   - Starlight 0.43.1 on Astro 7.4: 7.6 s, the Pagefind index included.
 
   The development server was not measured.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [Diátaxis](https://diataxis.fr/) and the [Google developer documentation style guide](https://developers.google.com/style).
 
 **The keys.**
@@ -280,28 +184,49 @@ break every ruling. The list takes that value without breaking any.
 | --- | --- | --- |
 | `docs.tool` | what generates the site, if there is one | `starlight`, `docusaurus`, `mkdocs`, `none` |
 | `docs.root` | the directory the pages live in | a path, for example `docs/` |
-| `docs.audience` | how far this documentation reaches | `single-user`, `team`, `public`, as described above |
+| `docs.audience` | how far this documentation reaches | `single-user`, `team`, `public`, as "Who reads" says below |
 | `docs.channels` | which versions of the pages the site publishes | a list of `release`, `main`, or both, each at most once; absent when `docs.tool` is `none` |
 
-**`docs.audience` is not decorative.** `public` commits an agent to never
-writing an internal URL, a customer name or an infrastructure detail in a
-page. `single-user` says the opposite: nothing leaves the repository, and a
-raw note belongs there. **Nothing checks it**: review does, which is why the
-value must be written rather than assumed.
+**Who reads**, from the narrowest audience to the widest:
 
-**Two of these keys are decided by looking at the repository**, not by
-reading this file. Does a site already exist? Where do the pages live?
-Only `docs.audience` is decided by reading.
+| Value | Who reads |
+| --- | --- |
+| `single-user` | one person, the one who opens the repository. A raw note belongs there |
+| `team` | the people who maintain this repository |
+| `public` | anyone. An agent never writes an internal URL, a customer name or an infrastructure detail |
 
-**`docs/adr/` does not move with `docs.root`.** It is where ontrack reads
-the ADRs, not a documentation page; the architecture document stays where
-ADR-0010 puts it.
+ontrack-engineering's repositories are public, hence its recommendation. For a
+private repository, a narrower value is legitimate. Nothing checks it: review
+does.
 
-**What these keys do not cover:** the Diátaxis classification, the prose
-style, the language, the architecture document and the ADRs. **And Diátaxis
-itself is not refused here**: `rejected` means you keep no user
-documentation, whatever ADR-0010 rules, not that you classify it
-differently.
+**What the check reads.** Any other value has nothing to check, and passes.
+
+| Key | Value | What must be committed |
+| --- | --- | --- |
+| `docs.tool` | `starlight` | a `package.json`, in any folder, that names `@astrojs/starlight` |
+| | `docusaurus` | a `docusaurus.config.js`, `.mjs` or `.ts`, in any folder |
+| | `mkdocs` | a `mkdocs.yml`, in any folder |
+| `docs.root` | a path | at least one file under it |
+| `docs.channels` | `release` | a workflow with `actions/deploy-pages` that runs on a push of tags |
+| | `main` | one that runs on a push to the default branch: `origin/HEAD`, or `main` |
+
+It fails when the channels are missing with a site, or present without one. A
+site deployed by another action has its triggers not checked.
+
+**Look at the repository before you rule.** Does a site already exist? Where do
+the pages live? Only the audience is decided by reading this file.
+
+**What these keys do not cover:**
+
+- the Diátaxis quadrants, observed once the repository has pages. Each page is
+  classified when it is written;
+- the prose style, the language, and the words, which are
+  [ADR-0028, writing](ADR-0028-writing.md)'s;
+- the ADRs and the architecture document. `docs/adr/` does not move with the
+  root.
+
+**`rejected` means you keep no user documentation**, whatever ADR-0010 rules. It
+does not mean that you refuse Diátaxis.
 
 **`docs.tool`, `docs.root` and `docs.audience` are required, and so is
 `docs.channels` unless `docs.tool` is `none`**: an empty key is not a

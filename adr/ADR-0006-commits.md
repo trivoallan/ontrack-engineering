@@ -12,6 +12,7 @@ date:
 authors: []
 supersedes: []
 domain: Workflow
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0006
 traits:
   commits:

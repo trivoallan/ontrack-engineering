@@ -11,6 +11,7 @@ date:
 authors: []
 supersedes: []
 domain: Delivery
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0027
 instructions:
   - "Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never use a provider's CLI, API or console, and run no `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open."
@@ -32,122 +33,62 @@ Proposed
 
 ## Context
 
-**Most repositories provision nothing, and rule `rejected`.** This ADR is
-for a repository that declares what its code runs on: a volume, DNS
-records, a firewall, a bucket.
+**Most repositories provision nothing, and rule `rejected`.** The others declare
+what their code runs on, such as a volume or a firewall. That is a third act,
+beside releasing and deploying ([ADR-0012, delivery](ADR-0012-delivery.md)).
 
-While these keys are empty, an agent whose change needs such a resource
-**takes the shortest path to it**:
-
-- it creates the resource with the provider's CLI or console, so nothing
-  in the repository declares it;
-- it runs `apply` from the workstation, because the tool is logged in
-  there and nothing says who applies;
-- it commits the state file the tool left beside the sources;
-- it picks a provisioning tool at the first need.
-
-**Applying is the one act in this catalog that costs money and can
-destroy data.** A wrong commit is reverted; a deleted volume is not.
-
-**Provisioning is a third act.** [ADR-0012](ADR-0012-delivery.md) rules on
-releasing (a named version) and deploying (putting it in service). Neither
-says where the thing it is deployed onto comes from.
-
-**The state is not a build output.** Terraform and OpenTofu keep what they
-manage in a state, and both document that it holds resource attributes in
-plain text, passwords and tokens included. A state file in the repository
-is a secret in the repository ([ADR-0015](ADR-0015-secrets.md)).
+Unruled, an agent that needs one creates it in the provider's console, applies
+from the workstation, or commits the state file. **A wrong commit is reverted; a
+deleted volume is not.**
 
 **Not concerned:**
 
-- what describes how the code runs once the infrastructure exists
-  (manifests, a platform's declaration, Compose files): ADR-0012;
-- static analysis of the infrastructure files:
-  [ADR-0024](ADR-0024-code-scanning.md), whose `code_scanning.tool` can be
-  a scanner that reads them;
-- infrastructure declared in another repository: it is ruled there. A
-  repository that only uses it rules `rejected` here and names that
-  repository.
+- how the code runs on it, Compose files and manifests included: ADR-0012;
+- static analysis of the files:
+  [ADR-0024, code scanning](ADR-0024-code-scanning.md);
+- infrastructure another repository declares. If you only use it, rule
+  `rejected` and name that repository.
 
 ## Decision
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **The state never enters the repository**, in any file and any commit.
-   It lives where `infrastructure.state` says. A state file already pushed
-   is handled as a leaked secret: revoke what it holds (ADR-0015).
+1. **The state never enters the repository**, in any file and any commit. A
+   state file already pushed is a leaked secret: revoke what it holds
+   ([ADR-0015, secrets](ADR-0015-secrets.md)).
 2. **An agent changes infrastructure only through the files under
    `infrastructure.source`, even when a person asks it to do otherwise.**
-   It creates or changes no resource with a provider's CLI, API or
-   console. It runs no command that changes the infrastructure or its
-   state (`apply`, `destroy`, `import`, `state mv`, `state rm`, `taint`).
-   It moves, imports or forgets a resource with `moved`, `import` and
-   `removed` blocks (`import` since Terraform 1.5, `removed` since
-   Terraform 1.7 and OpenTofu 1.7). Reading stays open to it: `validate`,
-   `fmt`, `plan`. When a change is ready to apply, it saves the plan (`plan
-   -out=tfplan`). It gives the person the command that applies that plan
-   (`apply tfplan`). The person applies exactly the plan they read. It acts
-   under the person's provider credentials. So an apply it runs on request
-   cannot be told apart from one it decided, as
-   [ADR-0022](ADR-0022-review-and-merge.md) says for a merge.
+   - It changes nothing with a provider's CLI, API or console, and runs no
+     command that changes the infrastructure or its state.
+   - It moves, imports or forgets a resource with `moved`, `import` and
+     `removed` blocks.
+   - When a change is ready, it saves the plan (`plan -out=tfplan`) and gives
+     the person the command that applies it (`apply tfplan`).
 
 **What ontrack-engineering recommends, and why.**
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `infrastructure.tool` | *no recommendation* | it follows from your providers and from what your team already runs |
-| `infrastructure.source` | *a form, not a value*: a relative path | only this repository knows where its files live |
-| `infrastructure.state` | *anything but `local`* | a remote backend locks the state, survives a lost disk and serves more than one person |
-| `infrastructure.apply` | `manual` | a person reads the plan and applies it, and no workflow holds the tokens of your providers. It also works in a repository with no pipeline |
+| `infrastructure.tool` | *no recommendation* | it follows from your providers |
+| `infrastructure.source` | *a form, not a value*: a relative path | only you know it |
+| `infrastructure.state` | *anything but `local`* | a remote backend locks the state and survives a lost disk. `local` is a file on one workstation, untracked |
+| `infrastructure.apply` | `manual` | a person applies the plan they read, and no workflow holds your providers' tokens |
 
-**`infrastructure.apply` says who applies a merged change.**
-
-- **`manual`:** the plan is read on the branch, the pull request merges,
-  then a person applies from the default branch. Between the merge and
-  the apply, the default branch describes infrastructure that does not
-  exist yet, and **nothing detects a forgotten apply**. An agent finishing
-  such a change says that it is still to apply.
-- **`merge`:** the pipeline plans on the pull request, so the plan is read
-  in review, and applies when the change reaches the default branch. The
-  provider tokens are then forge secrets, under the rules of
-  [ADR-0011](ADR-0011-forge-and-ci.md), and the job that applies is the
-  only one that reads them.
-
-**Where the provider tokens live follows from the two last keys.** A remote
-backend that runs the plans, such as HCP Terraform, can hold them as
-sensitive variables of the workspace. Say so under Consequences, since
-neither ADR-0015's `secrets.storage` nor the forge then holds them. With
-`apply: merge` on a runner, they are forge secrets.
-
-**`infrastructure.state: local` is a value, and a weak one.** The state is
-a file on one workstation, ignored by git (rule 1): one person can apply,
-and the state is lost with the disk.
+**`manual` has a cost.** Between the merge and the apply, the default branch
+describes infrastructure that does not exist yet, and **nothing detects a
+forgotten apply**.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-Under Consequences, **write what the tool does not manage**: a server read
-as a data source, a resource another team owns. **Write what is changed
-outside it** too: a setting a provider bug keeps out of the files. An agent
-reads this list before it concludes that a resource is missing.
+Under Consequences, **write what the tool does not manage**, such as a server
+read as a data source, and **what is changed outside it**.
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It reads the keys you ruled and looks
-only at the files the repository tracks, never at what they say:
-
-- `infrastructure.source`: at least one committed file under it. A value
-  holding `://` fails: the key is a relative path;
-- `infrastructure.tool`: with `terraform` or `opentofu`, a committed
-  `.terraform.lock.hcl`, the provider lock file both tools ask you to
-  commit. Any other value has nothing to check, and passes;
-- whatever the keys say, it fails when a file named `*.tfstate` or
-  `*.tfstate.backup` is tracked (rule 1). It knows these names only: the
-  state file of another tool is not recognised.
-
-It does not check `infrastructure.state` or `infrastructure.apply`, and it
-never reaches a provider: it cannot see a forgotten apply, nor a resource
-changed by hand.
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` looks
+for committed files under `infrastructure.source` and for the provider lock
+file, and fails on a tracked state file. It does not check
+`infrastructure.state` or `infrastructure.apply`.
 
 ## Consequences
 
@@ -213,11 +154,11 @@ answer this ADR with one word.
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0011](ADR-0011-forge-and-ci.md): the pipeline's rules, and where forge secrets live.
-- [ADR-0012](ADR-0012-delivery.md): releasing and deploying.
-- [ADR-0015](ADR-0015-secrets.md): what a secret is, and revocation after a leak.
-- [ADR-0024](ADR-0024-code-scanning.md): static analysis of the files.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): the pipeline's rules, and where forge secrets live.
+- [ADR-0012, delivery](ADR-0012-delivery.md): releasing and deploying.
+- [ADR-0015, secrets](ADR-0015-secrets.md): what a secret is, and revocation after a leak.
+- [ADR-0024, code scanning](ADR-0024-code-scanning.md): static analysis of the files.
 - Terraform: [state](https://developer.hashicorp.com/terraform/language/state), [sensitive data in state](https://developer.hashicorp.com/terraform/language/state/sensitive-data), [dependency lock file](https://developer.hashicorp.com/terraform/language/files/dependency-lock), [workspace variables in HCP Terraform](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/variables).
 - OpenTofu: [state](https://opentofu.org/docs/language/state/), [sensitive data in state](https://opentofu.org/docs/language/state/sensitive-data/), [dependency lock file](https://opentofu.org/docs/language/files/dependency-lock/).
 - Read on 2026-11-22.
@@ -231,10 +172,60 @@ answer this ADR with one word.
 | `infrastructure.state` | where the state lives | a backend name such as `terraform-cloud`, `s3` or `gcs`, or `local` |
 | `infrastructure.apply` | who applies a merged change | `manual` or `merge` |
 
+**More on the rules.**
+
+- **Consequences.** An agent reads what the tool does not manage before it
+  concludes that a resource is missing. Examples are a resource another team
+  owns, or a setting a provider bug keeps out of the files.
+- **Static analysis.** ADR-0024's `code_scanning.tool` can be a scanner that
+  reads the infrastructure files.
+- **Rule 1.** Terraform and OpenTofu keep what they manage in a state. Both
+  document that it holds resource attributes in plain text, passwords and tokens
+  included.
+- **Rule 2, commands.** The agent runs none of `apply`, `destroy`, `import`,
+  `state mv`, `state rm` and `taint`. `validate`, `fmt` and `plan` stay open.
+- **Rule 2, blocks.** `import` exists since Terraform 1.5, `removed` since
+  Terraform 1.7 and OpenTofu 1.7.
+- **Rule 2, the saved plan.** The person applies exactly the plan they read.
+- **Rule 2, even when asked.** The agent acts under the person's provider
+  credentials. So an apply it runs on request cannot be told apart from one it
+  decided, as [ADR-0022, review and merge](ADR-0022-review-and-merge.md) says for a merge.
+
+**`infrastructure.apply` says who applies a merged change.**
+
+- **`manual`:** the plan is read on the branch, the pull request merges, then a
+  person applies from the default branch. An agent finishing such a change says
+  that it is still to apply.
+- **`merge`:** the pipeline plans on the pull request, so the plan is read in
+  review. It applies when the change reaches the default branch.
+
+**Where the provider tokens live** follows from `state` and `apply`.
+
+- With `apply: merge` on a runner, they are forge secrets, under the rules of
+  [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md). The job that applies is the only one
+  that reads them.
+- A remote backend that runs the plans, such as HCP Terraform, can hold them as
+  sensitive variables of the workspace. Say so under Consequences, since neither
+  ADR-0015's `secrets.storage` nor the forge then holds them.
+
+**What the check reads.** The files the repository tracks, never what they say.
+
+| Key | What it looks for |
+| --- | --- |
+| `infrastructure.source` | at least one committed file under it. A value holding `://` fails: the key is a relative path |
+| `infrastructure.tool` | with `terraform` or `opentofu`, a committed `.terraform.lock.hcl`, the provider lock file both tools ask you to commit. Any other value passes |
+| whatever the keys say | no tracked `*.tfstate` or `*.tfstate.backup`. It does not recognise the state file of another tool |
+
+It never reaches a provider: it cannot see a forgotten apply, nor a resource
+changed by hand.
+
 **`rejected` means this repository provisions nothing**: its
 infrastructure is declared in another repository, set through a
 platform's own declaration (ADR-0012), or made by hand. No key takes
 `none`.
+
+**`local` is a weak value.** One person can apply, and the state is lost with
+the disk. A remote backend also serves more than one person.
 
 **`tool` and `state` are not checked against a list.** The schema checks
 that you gave a value, never that the value is right. All four keys are

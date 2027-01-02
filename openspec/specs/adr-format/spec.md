@@ -293,19 +293,53 @@ text presumes the other's ruling. That is so when its premise or one of its
 rules does not hold without that ruling, or when it asks for the other to be
 ruled. It SHALL NOT list an ADR it only points to or sets apart from its
 scope. Nor SHALL it list one that only gives the reason of a recommendation,
-or that a value it does not recommend needs. An ADR that presumes none SHALL
-carry no `requires:`. ADR-0001 SHALL
-NOT be listed: it ships `accepted`, so ontrack always imports it. Changing the
-list SHALL NOT change `revision`.
+or that a value it does not recommend needs. Changing the list SHALL NOT change `revision`.
+
+Every ADR but ADR-0001 SHALL list ADR-0001, whose steps it is ruled by.
+`ontrack apply` always imports ADR-0001, but `ontrack add` brings only what an
+ADR requires. ADR-0001 SHALL carry no `requires:`.
 
 #### Scenario: A value ruled elsewhere
 - **WHEN** ADR-0024 (code scanning) forbids a blocking scan without ADR-0011's `forge.gate: blocking`
-- **THEN** ADR-0024 carries `requires: [ADR-0011]`
+- **THEN** ADR-0024 carries `requires: [ADR-0001, ADR-0011]`
 
 #### Scenario: A pointer
 - **WHEN** ADR-0003 (software architecture) says that ADR-0010 rules how the architecture is documented
-- **THEN** ADR-0003 carries no `requires:`
+- **THEN** ADR-0003 does not list ADR-0010 under `requires:`
+
+#### Scenario: One ADR added alone
+- **WHEN** a repository that holds no ADR of the track runs `ontrack add ontrack-engineering ADR-0006`
+- **THEN** it holds ADR-0006 and ADR-0001, and the link to the ruling steps works
 
 #### Scenario: Unknown requirement
-- **WHEN** an ADR requires itself, ADR-0001, or an identifier no ADR of the track has
-- **THEN** `npm test` exits non-zero and names the file and the entry
+- **WHEN** an ADR requires itself or an identifier no ADR of the track has, or does not require ADR-0001
+- **THEN** `npm test` exits non-zero and names the file
+
+### Requirement: Where an ADR's text lives
+Any spec that asks an ADR, its Decision or its how-to-rule block to say
+something SHALL be satisfied when one of these layers says it:
+- the ADR's Context or Decision;
+- the ADR's text after its References;
+- a page under `docs/how-to/` or `docs/evidence/` that the ADR links by its address on the ontrack-engineering repository;
+- the output of the ADR's check, for what the check reads.
+
+These SHALL NOT leave the ADR's Decision: its numbered rules, and the
+recommended value of each key with its reason. These SHALL NOT leave the ADR:
+its keys with their allowed values, what `rejected` means, and its Revisions
+list.
+
+#### Scenario: A procedure moves to a how-to page
+- **WHEN** `adr-catalog` asks ADR-0028 to show a `commit-msg` hook, and the hook is in a how-to page that ADR-0028 links
+- **THEN** the requirement is met
+
+#### Scenario: A page nobody can reach
+- **WHEN** a statement asked of an ADR is only in a page the ADR does not link
+- **THEN** the requirement is not met
+
+### Requirement: Moving text changes no convention
+Moving text between layers SHALL NOT change a key, a recommended value, a
+numbered rule or an instruction, nor raise `revision`.
+
+#### Scenario: A rule stays
+- **WHEN** an ADR is shortened
+- **THEN** its Decision still holds each of its numbered rules, and `ontrack plan` reports it unchanged in every repository that imports it

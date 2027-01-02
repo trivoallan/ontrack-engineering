@@ -12,7 +12,7 @@ date:
 authors: []
 supersedes: []
 domain: Supply chain
-requires: [ADR-0009, ADR-0011]
+requires: [ADR-0001, ADR-0009, ADR-0011]
 check: npx --no-install ontrack-engineering-check ADR-0018
 traits:
   dependencies:
@@ -28,139 +28,54 @@ Proposed
 
 ## Context
 
-[ADR-0011](ADR-0011-forge-and-ci.md) rule 3 pins every action by commit
-SHA. A pin does not move, so it does not update either. Without a tool that
-proposes the new SHA, it stays where it was written, security fixes
-included. The same holds for every dependency a lockfile freezes.
+[ADR-0011, forge and CI](ADR-0011-forge-and-ci.md) pins every action by commit SHA. A pin does
+not move, so it does not update either. Without a tool that proposes the new
+SHA, it stays where it was written, security fixes included. The same holds for
+every dependency a lockfile freezes.
 
-While these keys are empty, an agent that meets a bot's pull request does
-not know **whether it may merge it**. It either leaves it open, and the
-pull requests pile up until someone closes them all unread, or it merges
-what nobody checked.
+Unruled, an agent that meets a bot's pull request does not know whether it may
+merge it. It leaves it open, or merges what nobody checked.
 
-**Two moments, two keys.** `updater` decides what **proposes** an update.
-`automerge` decides which of those proposals **merge without a person**.
-The second matters more to an agent than the first.
-
-**A green check is not a review.** Automerge trusts the required checks of
-ADR-0011 and nothing else. A patch release can be broken in a way no test
-covers, or published by someone who took over the package. Waiting a few
-days before proposing it lets others find out first; it proves nothing
-about the code.
-
-**Automerge is the exception
-[ADR-0022](ADR-0022-review-and-merge.md) allows** to its rule that a
-person reviews: a workflow the repository ruled merges the update, not an
-agent. With ADR-0022's `review.by: peer`, the ruleset requires an approval.
-So Dependabot is the one actor in its bypass list, and its automerge passes
-the approval rule. No other actor goes there, except the repository admin
-role under [ADR-0026](ADR-0026-agent-identity.md)'s `agent.identity: own`.
-
-**Not concerned:** security alerts that report a vulnerable dependency
-without proposing an update. They inform, under
-[ADR-0019](ADR-0019-vulnerabilities.md); this ADR is about what keeps the
-repository current. Nor is adding a new dependency: that is
-[ADR-0020](ADR-0020-adding-dependencies.md)'s convention.
+**Not concerned:** security alerts that propose no update
+([ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md)), and adding a new dependency
+([ADR-0020, adding dependencies](ADR-0020-adding-dependencies.md)).
 
 ## Decision
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **No automerge without `forge.gate: blocking`** (ADR-0011). With
-   `informative` or `none`, a required check does not exist, and automerge
-   merges code no test stood in front of. That combination is forbidden.
-2. **A cooldown before any update is proposed**: at least three days after
-   its release, written explicitly in the configuration (`cooldown` for
-   Dependabot, `minimumReleaseAge` for Renovate). It is the only defence an
-   automerged update has against a compromised release.
-3. **Updates to GitHub Actions are never merged automatically**, whatever
-   the level. A new SHA runs with the pipeline's rights, and its version
-   number says nothing about what changed. A person merges them.
+1. **No automerge without `forge.gate: blocking`** (ADR-0011). That
+   combination is forbidden.
+2. **A cooldown before any update is proposed**: at least three days after its
+   release, written in the configuration.
+3. **Updates to GitHub Actions are never merged automatically**, whatever the
+   level. A person merges them.
 4. **Major updates are always reviewed by a person.**
-5. **The ecosystems watched follow from tracked files**, not from the
-   agent's judgement: a `package.json` adds `npm`, a `.github/workflows/`
-   directory adds `github-actions`, a `pyproject.toml` adds `pip`. An
-   ecosystem no file justifies is not configured.
+5. **The ecosystems watched follow from tracked files**, not from the agent's
+   judgement. An ecosystem no file justifies is not configured.
 
-What is yours to decide is the tool, and how far automerge goes.
-
-**What ontrack-engineering recommends, and why.**
+**What ontrack-engineering recommends, and why.** The first key decides what
+proposes an update, the second which proposals merge without a person.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
 | `dependencies.updater` | `dependabot` | GitHub is the forge (ADR-0011), so it is built in: no third-party app holds write access to the repository |
 | `dependencies.automerge` | `patch` | a patch that passes the required checks does not deserve a reader; a minor sometimes does, a major always |
 
-**Dependabot does not merge by itself.** Automerge is a workflow you write,
-and that workflow obeys ADR-0011 like any other:
-
-- it runs on `pull_request`, never `pull_request_target` (rule 5), and only
-  when the pull request's author is `dependabot[bot]`;
-- it reads the update type with `dependabot/fetch-metadata`, pinned by SHA
-  (rule 3), and acts only on `version-update:semver-patch` (or `-minor`
-  if you ruled `minor`) and never on the `github-actions` ecosystem;
-- it declares its `permissions:` (`contents: write`,
-  `pull-requests: write`) instead of relying on defaults;
-- it runs `gh pr merge --auto` with the merge method ruled in
-  [ADR-0009](ADR-0009-branching.md). `--auto` merges only once the
-  required checks pass, and needs "Allow auto-merge" turned on in the
-  repository settings.
-
-Workflows triggered by Dependabot see Dependabot secrets, not Actions
-secrets. This one needs none.
-
-**What `dependabot` looks like in practice**, for a repository with a
-`package.json` and workflows:
-
-```yaml
-# .github/dependabot.yml
-version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 3
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 3
-```
-
-**Dependabot updates a SHA pin, it does not create one.** An action
-written `@v4` stays a tag; rule 3 of ADR-0011 is still enforced by review.
+**Dependabot does not merge by itself.** Automerge is a workflow you write, and
+that workflow obeys ADR-0011 like any other. The steps are in
+[Update dependencies with Dependabot](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/update-dependencies-with-dependabot.md).
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It reads the keys you ruled and checks
-that the files they imply are committed, not what those files say:
-
-- `dependencies.updater`: with `dependabot`, `.github/dependabot.yml` (or
-  `.yaml`); with `renovate`, a `renovate.json`, `renovate.jsonc` or
-  `renovate.json5`, at the root, under `.github/` or under `.gitlab/`, or a
-  `.renovaterc`, `.renovaterc.json`, `.renovaterc.jsonc` or
-  `.renovaterc.json5` at the root;
-- `dependencies.automerge`: with `patch` or `minor` and `dependabot`, a
-  workflow uses `dependabot/fetch-metadata`. **In GitHub Actions**, it also
-  reads that "Allow auto-merge" is on in the repository settings, which
-  `gh pr merge --auto` needs and which changes with no pull request. Give the
-  step the job's token (`GH_TOKEN: ${{ github.token }}`); read access is
-  enough. Outside GitHub Actions, the setting is not read. With `renovate`,
-  automerge lives in its configuration and has nothing to check.
-
-`none` has nothing to check: a `.github/dependabot.yml` left behind after
-ruling `none` is not reported.
-
-Any other value has nothing to check, and passes.
-
-With ADR-0011's `forge.vendor: gitlab`, `dependabot` is not measured: the check says
-so, and passes without reading anything for it.
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` looks
+for the files your ruling implies. With `dependabot` and automerge `patch` or
+`minor`, **in GitHub Actions**, it also reads that "Allow auto-merge" is on in
+the repository settings. Give the step the job's token
+(`GH_TOKEN: ${{ github.token }}`); read access is enough. Outside GitHub
+Actions, the setting is not read.
 
 ## Consequences
 
@@ -229,9 +144,9 @@ pile up first.
 
 - Suggested skills: `github-project` from `github-project@netresearch-claude-code-marketplace`, for auto-merge of Dependabot pull requests and the repository settings it needs.
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0011](ADR-0011-forge-and-ci.md): `forge.gate`, and the rules every workflow obeys, the automerge one included.
-- [ADR-0009](ADR-0009-branching.md): the merge method `gh pr merge` uses.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): `forge.gate`, and the rules every workflow obeys, the automerge one included.
+- [ADR-0009, branching](ADR-0009-branching.md): the merge method `gh pr merge` uses.
 - GitHub documentation: [Dependabot options reference](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference) and [automating Dependabot with GitHub Actions](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/automating-dependabot-with-github-actions); Renovate [configuration options](https://docs.renovatebot.com/configuration-options/) and [helper presets](https://docs.renovatebot.com/presets-helpers/), read on 2026-11-14.
 
 **The keys.**
@@ -240,6 +155,40 @@ pile up first.
 | --- | --- | --- |
 | `dependencies.updater` | what proposes dependency updates | `dependabot`, `renovate`, `none` |
 | `dependencies.automerge` | the largest update that merges without a person, actions and majors excepted | `none`, `patch`, `minor` |
+
+**More on the rules.**
+
+- **Rule 1.** With `informative` or `none`, a required check does not exist, and
+  automerge merges code no test stood in front of.
+- **Rule 2.** It is the only defence an automerged update has against a
+  compromised release. Waiting lets others find out first. It proves nothing
+  about the code. A patch can be broken in a way no test covers, or published
+  by someone who took over the package.
+- **Rule 3.** A new SHA runs with the pipeline's rights, and its version number
+  says nothing about what changed.
+- **Rule 5.** A `package.json` adds `npm`. A `.github/workflows/` directory adds
+  `github-actions`. A `pyproject.toml` adds `pip`.
+
+**Automerge is the exception [ADR-0022, review and merge](ADR-0022-review-and-merge.md) allows**
+to its rule that a person reviews. A workflow the repository ruled merges the
+update, not an agent. With `review.by: peer`, the ruleset requires an approval.
+So Dependabot is the one actor in its bypass list, and its automerge passes the
+approval rule. No other actor goes there, except the repository admin role
+under [ADR-0026, agent identity](ADR-0026-agent-identity.md)'s `agent.identity: own`.
+
+**What the check reads.** That the files the keys imply are committed, not what
+those files say.
+
+| Ruling | What it looks for |
+| --- | --- |
+| `updater: dependabot` | `.github/dependabot.yml`, or `.yaml` |
+| `updater: renovate` | `renovate.json`, `renovate.jsonc` or `renovate.json5`, at the root, under `.github/` or under `.gitlab/`. Or a `.renovaterc`, `.renovaterc.json`, `.renovaterc.jsonc` or `.renovaterc.json5` at the root |
+| `automerge: patch` or `minor`, with `dependabot` | a workflow that uses `dependabot/fetch-metadata`, and, in GitHub Actions, that "Allow auto-merge" is on |
+| `automerge`, with `renovate` | nothing: it lives in Renovate's configuration |
+| `none`, or any other value | nothing. A `.github/dependabot.yml` left behind is not reported |
+
+With `forge.vendor: gitlab`, `dependabot` is not measured: the check says so,
+and passes without reading anything for it.
 
 **What the check does not see.** It refuses an empty or unknown value. It
 reads neither `.github/dependabot.yml` nor `renovate.json`, nor ADR-0011:

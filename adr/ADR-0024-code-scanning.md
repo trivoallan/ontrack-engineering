@@ -11,7 +11,7 @@ date:
 authors: []
 supersedes: []
 domain: Code
-requires: [ADR-0011]
+requires: [ADR-0001, ADR-0011]
 check: npx --no-install ontrack-engineering-check ADR-0024
 instructions:
   - "Never turn a failing code scan green by silencing it: no dismissed alert, no excluded path, no removed query or rule, no lower `code_scanning.fail_on`. Fix the code, tests included. When the finding is a false positive, propose the exclusion with its reason, in a pull request of its own, and leave it to a person to dismiss or merge, whatever `review.by` says."
@@ -29,35 +29,15 @@ Proposed
 
 ## Context
 
-[ADR-0019](ADR-0019-vulnerabilities.md) scans what the repository depends
-on. Nothing reads the code the repository writes. An HTTP route builds SQL
-from a parameter, a path comes from user input, a command is assembled with
-a string.
+[ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md) scans what the repository depends on.
+Nothing reads the code it writes.
 
-While these keys are empty, an agent writing such code does not know
-**whether a tool will analyse it**. Facing an alert, it does not know
-**whether the alert blocks**, nor whether it may dismiss it or exclude the
-file.
+Unruled, an agent does not know whether a tool analyses its code, whether an
+alert blocks, or whether it may dismiss it.
 
-**Static analysis reads the code without running it.** CodeQL, GitHub's
-engine, supports Python and JavaScript/TypeScript among other languages,
-and is free on public repositories. Private repositories need GitHub Code
-Security. Semgrep is a rule-based scanner that runs anywhere.
-
-**Narrowing a scan silences it without saying so.** A dismissed alert
-stays in the Security tab, with who dismissed it and why. A path in
-`paths-ignore`, or a query removed by `query-filters`, leaves nothing to
-see: the alert never exists.
-
-**A scan of small code finds little.** Measured on ontrack-engineering itself, a
-TypeScript CLI that validates its inputs: CodeQL's 87 default queries
-reported one alert, a false positive in a test helper. The convention is
-proposed for the repositories where routes, queries and paths do come from
-outside.
-
-**Not concerned:** the workflows themselves
-([ADR-0011](ADR-0011-forge-and-ci.md)'s `forge.audit`), secrets
-([ADR-0015](ADR-0015-secrets.md)), dependencies (ADR-0019).
+**Not concerned:** workflows ([ADR-0011, forge and CI](ADR-0011-forge-and-ci.md)'s
+`forge.audit`), secrets ([ADR-0015, secrets](ADR-0015-secrets.md)), dependencies
+(ADR-0019).
 
 ## Decision
 
@@ -65,110 +45,44 @@ outside.
 
 | Key | Recommended value | Reason |
 | --- | --- | --- |
-| `code_scanning.tool` | `codeql` | free on public repositories, supports both languages [ADR-0004](ADR-0004-languages.md) recommends, and its results carry the severity GitHub's merge protection reads. `semgrep` for a private repository without GitHub Code Security |
-| `code_scanning.fail_on` | `high` | the finding is in code this repository wrote, and the agent that wrote it can fix it in the same change. ADR-0019 stops at `critical` because a dependency's fix waits on someone else's release; this one waits on nobody |
+| `code_scanning.tool` | `codeql` | free on public repositories; its results carry the severity GitHub's merge protection reads. `semgrep` for a private repository without GitHub Code Security |
+| `code_scanning.fail_on` | `high` | the agent that wrote the code can fix it in the same change. ADR-0019 stops at `critical` because a dependency's fix waits on someone else's release |
 
-`none` is a value for `tool`, for a repository with no code that handles
-outside input. Any tool that writes SARIF is a value too.
+For `tool`, `none` suits a repository whose code handles no outside input. Any
+tool that writes SARIF is a value too.
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **No blocking scan without `forge.gate: blocking`** (ADR-0011). With
-   `informative` or `none`, a required check does not exist.
-2. **The scan runs in a workflow, pinned, on every change.**
-   - It runs in a workflow (for CodeQL, the advanced setup), on every pull
-     request and every push to the default branch. Its actions are pinned by
-     SHA (ADR-0011 rule 3).
-   - For CodeQL, set `tools: linked`. A SHA pin alone does not freeze the
-     queries: on github.com the action uses the bundle GitHub recommends
-     at run time. With `linked`, the bundle and its queries change only
-     when Dependabot updates the action, in a pull request that is
-     scanned. A scheduled scan then adds nothing.
-   - The results go to GitHub code scanning as SARIF, where ADR-0019's
-     scanner already sends its own. Where the plan does not allow the
-     upload, the SARIF stays a job artifact.
-   - Default setup alone does not satisfy this ADR: it is a setting no file
-     records, and it runs the version GitHub picks.
-3. **How a finding blocks.** CodeQL blocks through the ruleset rule
-   "Require code scanning results", with its security-alerts threshold at
-   `fail_on` (`high_or_higher` for `high`). Any other tool blocks through
-   its own exit code at `fail_on`, for example
-   `semgrep scan --error --severity ERROR` for `high`. Its SARIF is not
-   documented to carry the `security-severity` that threshold reads.
-4. **All code is scanned, tests included.** ontrack-engineering cannot tell what
-   counts as test code in another repository, and a fixture that shells
-   out is still a command built from a string.
-5. **Narrowing the scan is a person's call.** Several acts silence a
-   finding. Dismissing an alert. Excluding a path (`paths-ignore`, `paths`,
-   a tool's ignore file). Removing a query or rule (`query-filters`, a
-   narrower suite). Lowering `fail_on`. Skipping the job
-   (`continue-on-error`, `|| true`, an `if:` that skips it). The agent fixes
-   the code, or proposes one of these with its reason, in a pull request of
-   its own. A person dismisses it, or approves and merges it, whatever
-   [ADR-0022](ADR-0022-review-and-merge.md)'s `review.by` says. ADR-0019
-   rule 4 has the same for an ignore rule.
+1. **No blocking scan without `forge.gate: blocking`** (ADR-0011).
+2. **The scan runs in a workflow, pinned**, on every pull request and push to
+   the default branch. Its actions are pinned by SHA, with `tools: linked`
+   for CodeQL. Its SARIF goes to GitHub code scanning, or stays a job
+   artifact where the plan does not allow the upload. Default setup alone does
+   not satisfy this ADR.
+3. **CodeQL blocks through the ruleset rule** "Require code scanning results",
+   with its security-alerts threshold at `fail_on`. Any other tool blocks
+   through its own exit code at `fail_on`.
+4. **All code is scanned, tests included.**
+5. **Narrowing the scan is a person's call.** The agent fixes the code, or
+   proposes one of these acts with its reason, in a pull request of its own. A
+   person dismisses, or approves and merges, whatever
+   [ADR-0022, review and merge](ADR-0022-review-and-merge.md)'s `review.by` says:
+   - dismissing an alert;
+   - excluding a path (`paths-ignore`, `paths`, a tool's ignore file);
+   - removing a query or rule (`query-filters`, a narrower suite);
+   - lowering `fail_on`;
+   - skipping the job (`continue-on-error`, `|| true`, an `if:` that skips it).
 
-**What `codeql` looks like in practice:**
-
-```yaml
-# .github/workflows/codeql.yml
-on:
-  pull_request:
-  push:
-    branches: [main]
-permissions:
-  contents: read
-jobs:
-  analyze:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    strategy:
-      matrix:
-        language: [javascript-typescript]   # or python
-    steps:
-      - uses: actions/checkout@<sha> # vX.Y.Z
-        with:
-          persist-credentials: false
-      - uses: github/codeql-action/init@<sha> # vX.Y.Z
-        with:
-          languages: ${{ matrix.language }}
-          tools: linked
-      - uses: github/codeql-action/analyze@<sha> # vX.Y.Z
-```
-
-With `semgrep`, the job runs `semgrep scan --sarif --output semgrep.sarif`
-then `github/codeql-action/upload-sarif` (or `actions/upload-artifact`),
-and a separate `semgrep scan --error --severity ERROR` step that fails the
-job.
+[Scan your code](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/scan-your-code.md) has both tools' workflow.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root. It reads the keys you ruled and checks
-only that the files they imply are committed, not what those files say:
-
-- `code_scanning.tool`: with `codeql`, a workflow holds
-  `github/codeql-action/analyze`. With another tool, one workflow holds the
-  tool's name and either `github/codeql-action/upload-sarif` or
-  `actions/upload-artifact`, so ADR-0019's SARIF upload alone does not
-  count. `none` has nothing to check.
-- `code_scanning.fail_on` must be written. With `codeql`, **in GitHub
-  Actions only**, the check also reads the default branch's rules through
-  `gh api`, as ADR-0022's check does. It fails unless a ruleset requires
-  CodeQL's code scanning results, with a security-alerts threshold of
-  `fail_on`. That threshold is `critical`, `high_or_higher`,
-  `medium_or_higher`, or `all` for `low`. Give the step the job's token (`GH_TOKEN: ${{ github.token }}`).
-  Outside GitHub Actions, it says it did not read the ruleset. With another
-  tool, the threshold lives in the workflow's flags, which it does not
-  read. Neither does it read `tools: linked`, or default setup, which
-  needs admin rights.
-
-With ADR-0011's `forge.vendor: gitlab`, no tool is not measured: the check says
-so, and passes without reading anything.
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` looks
+for the workflow your ruling implies. With `codeql`, **in GitHub Actions only**,
+it also reads the ruleset of rule 3. Give the step the job's token
+(`GH_TOKEN: ${{ github.token }}`).
 
 ## Consequences
 
@@ -235,10 +149,10 @@ ADRs were split to avoid.
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0011](ADR-0011-forge-and-ci.md): the gate, the pinning rule, and `forge.audit` for workflows.
-- [ADR-0019](ADR-0019-vulnerabilities.md): the dependency scan, its SARIF upload and its rule 4.
-- [ADR-0022](ADR-0022-review-and-merge.md): who reviews and merges.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0011, forge and CI](ADR-0011-forge-and-ci.md): the gate, the pinning rule, and `forge.audit` for workflows.
+- [ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md): the dependency scan, its SARIF upload and its rule 4.
+- [ADR-0022, review and merge](ADR-0022-review-and-merge.md): who reviews and merges.
 - GitHub:
   - [about code scanning with CodeQL](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql);
   - [customizing advanced setup](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning);
@@ -256,6 +170,46 @@ ADRs were split to avoid.
 | --- | --- | --- |
 | `code_scanning.tool` | what analyses the repository's own code | `codeql`, another SARIF-writing tool, or `none` |
 | `code_scanning.fail_on` | the lowest severity that blocks a merge | `critical`, `high`, `medium`, `low`, `none` |
+
+**A scan of small code finds little.** Measured on ontrack-engineering itself, a
+TypeScript CLI that validates its inputs: CodeQL's 87 default queries reported
+one alert, a false positive in a test helper. The convention is proposed for the
+repositories where routes, queries and paths do come from outside.
+
+**More on the rules.**
+
+- **Rule 1.** With `informative` or `none`, a required check does not exist.
+- **Rule 2, pinning.** A SHA pin alone does not freeze CodeQL's queries: on
+  github.com the action uses the bundle GitHub recommends at run time. With
+  `tools: linked`, the bundle and its queries change only when Dependabot
+  updates the action, in a pull request that is scanned. A scheduled scan then
+  adds nothing.
+- **Rule 2, default setup.** It is a setting no file records, and it runs the
+  version GitHub picks.
+- **Rule 3.** For `high`, the ruleset's threshold is `high_or_higher`. Another
+  tool's SARIF is not documented to carry the `security-severity` that threshold
+  reads.
+- **Rule 4.** ontrack-engineering cannot tell what counts as test code in
+  another repository. A fixture that shells out is still a command built from a
+  string.
+- **Rule 5.** A dismissed alert stays in the Security tab, with who dismissed it
+  and why. An excluded path or a removed query leaves nothing to see: the alert
+  never exists.
+
+**What the check reads.** That the files your ruling implies are committed, not
+what those files say.
+
+| Ruling | What it looks for |
+| --- | --- |
+| `tool: codeql` | a workflow that holds `github/codeql-action/analyze` |
+| another tool | one workflow that holds the tool's name, and either `github/codeql-action/upload-sarif` or `actions/upload-artifact`. ADR-0019's SARIF upload alone does not count |
+| `tool: none` | nothing |
+| `fail_on`, with `codeql` | a ruleset of the default branch that requires CodeQL's results at this threshold: `critical`, `high_or_higher`, `medium_or_higher`, or `all` for `low`. It is read through `gh api`, as ADR-0022's check does. Outside GitHub Actions, the check says it did not read the ruleset |
+| `fail_on`, with another tool | only that it is written: the threshold lives in the workflow's flags |
+
+It reads neither `tools: linked` nor default setup, which needs admin rights.
+With `forge.vendor: gitlab`, no tool is not measured: the check says so, and
+passes without reading anything.
 
 **An empty key is not a value.** The value is written in this file and
 nowhere else; whoever needs it links here. See ADR-0001 for the check

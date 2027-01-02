@@ -11,7 +11,7 @@ date:
 authors: []
 supersedes: []
 domain: Code
-requires: [ADR-0004]
+requires: [ADR-0001, ADR-0004]
 traits:
   tests:
     coverage_target:
