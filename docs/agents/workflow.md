@@ -17,7 +17,7 @@ Start with `/grill-with-docs`, not with `openspec-explore`. [Domain docs](domain
 
 ## Choose whether it needs an issue
 
-- **The work fits in one session**: open no issue. Its change says `Issue served: none`.
+- **The work fits in one session**: open no new issue. Its change names the issue it serves when one exists, and says `Issue served: none` otherwise.
 - **The work is larger**: write issues, as [the issue tracker page](issue-tracker.md) rules. Each ticket then gets its own session, its own branch and its own pull request.
 
 ## Keep the request and the spec apart
@@ -31,8 +31,8 @@ An issue says what is wanted and why. OpenSpec says how this repository behaves.
 `/implement` knows neither OpenSpec nor this repository's pull request rules. Add what it leaves out:
 
 1. Work on a branch named as [ADR-0009, branching](../adr/trivoallan/ADR-0009-branching.md) rules, never on `main`.
-2. Before the pull request, run `/code-review` against `main`, and fix what it finds.
-3. Archive the change in the same pull request.
+2. If this work opened a change and its last task is done, archive that change. A task that waits for the merge or a release keeps it open.
+3. Run `/code-review` against `main`, the archived specs included, and fix what it finds.
 4. Run `mise run check`, then open the pull request.
 
 `AGENTS.md` says who merges.
