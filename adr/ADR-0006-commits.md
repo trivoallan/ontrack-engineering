@@ -11,6 +11,7 @@ revision: 3
 date:
 authors: []
 supersedes: []
+domain: Workflow
 check: npx --no-install ontrack-engineering-check ADR-0006
 traits:
   commits:

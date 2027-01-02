@@ -10,6 +10,7 @@ revision: 4
 date:
 authors: []
 supersedes: []
+domain: Agents
 check: npx --no-install ontrack-engineering-check ADR-0017
 instructions:
   - "Unless this repository's committed settings or skills directories enable it, a skill that a `Suggested skills` line names is only reading material: neither install nor invoke it."

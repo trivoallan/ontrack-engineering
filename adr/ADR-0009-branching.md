@@ -10,6 +10,8 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Workflow
+requires: [ADR-0012, ADR-0018]
 check: npx --no-install ontrack-engineering-check ADR-0009
 traits:
   branching:

@@ -11,6 +11,8 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Agents
+requires: [ADR-0022]
 check: npx --no-install ontrack-engineering-check ADR-0033
 instructions:
   - "When a ready pull request touches the `paths` of a `reviews` entry, commit its report where ADR-0033 says, with the SHA of the last commit read in `covers:`. After a later commit on those paths, review only the commits since `covers:`, add that pass to the report and move `covers:`. While the pull request is a draft, run its check with `--draft`."

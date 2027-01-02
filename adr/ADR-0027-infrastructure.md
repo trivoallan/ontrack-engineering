@@ -10,6 +10,7 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Delivery
 check: npx --no-install ontrack-engineering-check ADR-0027
 instructions:
   - "Change infrastructure only through the files under `infrastructure.source`, even when asked to do otherwise: never use a provider's CLI, API or console, and run no `apply`, `destroy`, `import`, `state mv`, `state rm` or `taint`; move, import or forget a resource with `moved`, `import` and `removed` blocks. `validate`, `fmt` and `plan` stay open."

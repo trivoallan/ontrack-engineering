@@ -11,6 +11,7 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Code
 traits:
   frontend:
     framework:

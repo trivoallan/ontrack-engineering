@@ -10,6 +10,8 @@ revision: 4
 date:
 authors: []
 supersedes: []
+domain: Agents
+requires: [ADR-0017]
 check: npx --no-install ontrack-engineering-check ADR-0022
 instructions:
   - "Open a pull request ready for review, not as a draft, say when its checks are green, and never approve a pull request, yours or another's, under any account."

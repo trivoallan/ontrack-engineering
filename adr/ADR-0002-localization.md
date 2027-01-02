@@ -13,6 +13,7 @@ instructions:
 date:
 authors: []
 supersedes: []
+domain: Decisions & docs
 traits:
   localization:
     language:

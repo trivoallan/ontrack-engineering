@@ -11,6 +11,7 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Decisions & docs
 check: npx --no-install ontrack-engineering-check ADR-0029
 instructions:
   - "Keep each text within its `reading.budget`, at 200 words a minute. In a file, move what does not fit to its layer. In an issue, pull request or comment, fold it in a `<details>` block whose summary says what it holds."

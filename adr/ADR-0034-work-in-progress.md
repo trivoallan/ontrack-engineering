@@ -11,6 +11,8 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Workflow
+requires: [ADR-0022]
 check: npx --no-install ontrack-engineering-check ADR-0034
 instructions:
   - "Before opening a pull request, count those that wait on a person. At `wip.open_prs`, open none, not even as a draft to get around it: finish one, or tell the person."

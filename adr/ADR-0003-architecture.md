@@ -10,6 +10,7 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Architecture
 traits:
   architecture:
     pattern:

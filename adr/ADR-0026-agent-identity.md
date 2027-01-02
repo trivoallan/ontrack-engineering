@@ -10,6 +10,8 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Agents
+requires: [ADR-0015, ADR-0017, ADR-0022]
 traits:
   agent:
     identity:

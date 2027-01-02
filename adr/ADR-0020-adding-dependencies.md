@@ -11,6 +11,7 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Supply chain
 check: npx --no-install ontrack-engineering-check ADR-0020
 instructions:
   - "Take a package's name from its documentation or repository, never from memory, and check that the registry page points back to that repository; in Python, install the distribution name, never the import name."

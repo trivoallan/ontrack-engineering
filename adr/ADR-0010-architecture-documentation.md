@@ -10,6 +10,7 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Architecture
 check: npx --no-install ontrack-engineering-check ADR-0010
 traits:
   architecture:

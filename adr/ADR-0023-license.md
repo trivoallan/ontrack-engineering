@@ -10,6 +10,7 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Delivery
 check: npx --no-install ontrack-engineering-check ADR-0023
 traits:
   license:
