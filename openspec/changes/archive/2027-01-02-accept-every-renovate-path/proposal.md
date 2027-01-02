@@ -7,8 +7,9 @@ Issue served: trivoallan/ontrack-engineering#332
 
 ## Why
 
-The ADR-0018 check refuses a repository whose only Renovate configuration is
-`.gitlab/renovate.json`, which the ADR-0032 check reads. Each check holds its
+The ADR-0018 (dependencies) check refuses a repository whose only Renovate
+configuration is `.gitlab/renovate.json`, which the ADR-0032 (CI cost control)
+check reads. Each check holds its
 own list of paths, and neither knows the `.jsonc` names.
 
 ## What Changes

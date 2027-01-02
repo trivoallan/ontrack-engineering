@@ -338,7 +338,6 @@ const RENOVATE = [
   '.gitlab/renovate.json', '.gitlab/renovate.jsonc', '.gitlab/renovate.json5',
   '.renovaterc', '.renovaterc.json', '.renovaterc.jsonc', '.renovaterc.json5',
 ];
-const RENOVATE_UNREAD = /\.json[c5]$/;
 const byValue = (rows: Record<string, Row>) => (value: string) => rows[value] ?? null;
 
 // ADR-0008's rows; its check (docs, below) adds the channels.
@@ -2188,12 +2187,14 @@ function ciCostControl(verdict: Verdict, root: string, file: string): void {
   if (Number(amount) === 0 && exhaustion === 'cap') fault('a cap at 0 is block: rule on_exhaustion block, or raise the amount');
   // Rule 2: every committed bot configuration.
   const files = tracked(root);
-  const bots = matching(files, ['.github/dependabot.yml', '.github/dependabot.yaml', ...RENOVATE.filter((f) => !RENOVATE_UNREAD.test(f))]);
+  const dialect = (f: string) => (f.endsWith('.json5') ? 'JSON5' : f.endsWith('.jsonc') ? 'JSONC' : null);
+  const configs = matching(files, ['.github/dependabot.yml', '.github/dependabot.yaml', ...RENOVATE]);
+  const bots = configs.filter((f) => !dialect(f));
   for (const f of bots) {
     const text = readFileSync(join(root, f), 'utf8');
     for (const why of f.includes('dependabot') ? dependabotFaults(f, text) : renovateFaults(f, text)) fault(why);
   }
-  for (const f of matching(files, RENOVATE.filter((p) => RENOVATE_UNREAD.test(p)))) unread(`${f} is ${f.endsWith('5') ? 'JSON5' : 'JSONC'}, not read`);
+  for (const f of configs.filter(dialect)) unread(`${f} is ${dialect(f)}, not read`);
   if (!bots.length) verdict.fact('ADR-0032: no dependency bot configuration is committed');
   // Rules 1, 4 and 5: the heavy pull request jobs, in GitHub Actions.
   if (onGitLab(root)) unread('.gitlab-ci.yml is not read');

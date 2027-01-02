@@ -3797,10 +3797,12 @@ test('ADR-0032: with a merge queue, heavy jobs run only off pull requests', () =
 });
 
 test('ADR-0032: what is not read is not checked', () => {
-  const noTool = run(wired({ adrs: budget(), files: { 'renovate.json5': '{}', '.gitlab/renovate.jsonc': '{}' } }), 'ADR-0032');
+  const noTool = run(wired({ adrs: budget(), files: { 'renovate.json5': '{}' } }), 'ADR-0032');
+  const jsonc = run(wired({ adrs: { ...budget(), ...releaseTool }, files: { '.gitlab/renovate.jsonc': '{}' } }), 'ADR-0032');
+  assert.equal(jsonc.status, 78, jsonc.stdout + jsonc.stderr);
   assert.equal(noTool.status, 78, noTool.stdout + noTool.stderr);
   assert.match(noTool.stdout, /renovate\.json5 is JSON5, not read/);
-  assert.match(noTool.stdout, /\.gitlab\/renovate\.jsonc is JSONC, not read/);
+  assert.match(jsonc.stdout, /\.gitlab\/renovate\.jsonc is JSONC, not read/);
   assert.match(noTool.stdout, /no accepted ADR-0012 names a release tool/);
   assert.match(noTool.stdout, /no dependency bot configuration is committed/);
   const gitlab = run(wired({ adrs: { ...budget(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab' } }), 'ADR-0032');
