@@ -55,13 +55,13 @@ aims higher says so; a repository that aims lower says so too, and writes
 why. What is not a value is a number nobody holds.
 
 **The threshold applies to the main language**, the one
-[ADR-0004](ADR-0004-languages.md) declares. A repository with several
+[ADR-0004, languages](ADR-0004-languages.md) declares. A repository with several
 main languages rules one threshold per path. Each applies to the main language
 of that path.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 ## Consequences
 
@@ -99,8 +99,8 @@ like any other.
 ## References
 
 - Suggested skills: `test-driven-development` from `superpowers@superpowers-marketplace`.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0004](ADR-0004-languages.md): the main language the threshold applies to.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0004, languages](ADR-0004-languages.md): the main language the threshold applies to.
 
 **The key.**
 
