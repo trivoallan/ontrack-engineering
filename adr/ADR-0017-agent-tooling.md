@@ -11,6 +11,9 @@ date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0017
+instructions:
+  - "Unless this repository's committed settings or skills directories enable it, a skill that a `Suggested skills` line names is only reading material: neither install nor invoke it."
+  - "When a local ADR replaces or ignores a skill that another ADR suggests, follow the local ADR, not the `Suggested skills` line."
 traits:
   agent:
     hosts:
@@ -55,11 +58,19 @@ List every host the repository's contributors work with: a team where
 some use Claude Code and others opencode rules
 `[claude-code, opencode]`, and the rules of both apply. A contributor
 working with Copilot CLI adds `copilot`. `[]` says the
-repository declares no agent tooling: the rules below do not apply, and
-the `Suggested skills` lines are only reading material.
+repository declares no agent tooling: the rules for each host below do not
+apply.
 
 The list of plugins lives in each host's own files, not in a trait: the
 host reads them, and a trait copying them would drift.
+
+**Suggested skills, whatever the hosts.** This ADR's two instructions say
+what an agent does with a `Suggested skills` line. The repository enables a
+skill through a plugin its host's settings turn on, or by committing it in a
+skills directory the host reads. To replace or ignore a suggested skill,
+write a local ADR with its own `instructions:`. Do not edit the line: a ruled
+ADR is frozen ([ADR-0001](ADR-0001-record-architecture-decisions.md), rule 4).
+Example: [replace a suggested skill](https://github.com/trivoallan/ontrack-engineering/blob/main/docs/how-to/replace-a-suggested-skill.md).
 
 **What ontrack-engineering fixes when the list holds `claude-code`.**
 
