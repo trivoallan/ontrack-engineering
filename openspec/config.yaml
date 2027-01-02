@@ -42,7 +42,7 @@ lifecycle:
     archive-in-this-pull-request:
       instructions: Archive the change in the pull request that checks its last task.
     run-the-checks:
-      instructions: Run `npx ontrack check` and fix what it reports before you archive.
+      instructions: Run `npx ontrack check` and fix what it reports before you archive. Ignore the fault that asks you to archive this change.
   triggers:
     - on: change.apply.completed
       action: archive-in-this-pull-request

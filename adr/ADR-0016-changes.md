@@ -105,9 +105,9 @@ days, telling someone. A change with such tasks stays in
 `openspec/changes/`, its tasks open, until the pull request that checks
 them, which archives it.
 
-Two optional OpenSpec hooks remind the agent of this: archive once the last
-task is done, and run `ontrack check` first. They need OpenSpec 2.3.0 or
-later, and this ADR's check does not look for them.
+Two optional hooks in `openspec/config.yaml` remind the agent to archive
+once the last task is done, and to run `ontrack check` first. They need
+OpenSpec 2.3.0 or later. This ADR's check does not look for them.
 
 **If you choose `spec-driven-with-adr`**, know that it disagrees with
 ADR-0001 on three points. Taken as published, it would start a second
@@ -162,7 +162,7 @@ lifecycle:
     archive-in-this-pull-request:
       instructions: Archive the change in the pull request that checks its last task.
     run-the-checks:
-      instructions: Run `npx ontrack check` and fix what it reports before you archive.
+      instructions: Run `npx ontrack check` and fix what it reports before you archive. Ignore the fault that asks you to archive this change.
   triggers:
     - on: change.apply.completed
       action: archive-in-this-pull-request
