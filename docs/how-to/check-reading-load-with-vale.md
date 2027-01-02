@@ -41,3 +41,8 @@ rules and sections stay as they are.
    [adr/*.md]
    ReadingTime.Track = YES
    ```
+
+## Block instead of warning
+
+Once your files comply, write `= error` in place of `= YES`: Vale then fails on a
+file that breaks the rule. The check accepts both.
