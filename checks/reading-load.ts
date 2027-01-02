@@ -1,5 +1,5 @@
 // ADR-0029 reading load: the density rules, as Vale rules the check prints and compares.
-// Both warn, like the reading budgets: blocking is a later revision's.
+// Both warn, like the reading budgets. A repository blocks by enabling them at error in .vale.ini.
 
 // A reference names its subject: a link whose text is a bare ADR or issue number,
 // or a bare `#123` in prose, warns. `#269 (sentence length)` and `owner/repo#3` pass.
