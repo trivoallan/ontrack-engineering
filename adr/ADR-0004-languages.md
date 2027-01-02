@@ -61,7 +61,7 @@ justification, not a command.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
 ## Consequences
 
@@ -113,8 +113,8 @@ For a documentation, configuration or infrastructure repository. Rule
 
 ## References
 
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0005](ADR-0005-validation.md) and [ADR-0007](ADR-0007-tests.md): validation and coverage, which depend on this ruling.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0005, validation](ADR-0005-validation.md) and [ADR-0007, tests](ADR-0007-tests.md): validation and coverage, which depend on this ruling.
 
 **The key.**
 
