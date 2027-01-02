@@ -11,6 +11,8 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Supply chain
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0025
 traits:
   tools:

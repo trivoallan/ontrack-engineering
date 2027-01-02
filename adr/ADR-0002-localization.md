@@ -13,6 +13,8 @@ instructions:
 date:
 authors: []
 supersedes: []
+domain: Decisions & docs
+requires: [ADR-0001]
 traits:
   localization:
     language:

@@ -11,6 +11,8 @@ revision: 3
 date:
 authors: []
 supersedes: []
+domain: Decisions & docs
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0008
 traits:
   docs:

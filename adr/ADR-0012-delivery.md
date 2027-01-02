@@ -11,6 +11,8 @@ revision: 6
 date:
 authors: []
 supersedes: []
+domain: Delivery
+requires: [ADR-0001, ADR-0006]
 check: npx --no-install ontrack-engineering-check ADR-0012
 instructions:
   - "With `delivery.release_notes: highlights`, commit `docs/releases/v<version>/highlights.md` before the release pull request merges. Read every commit after its `covers:`, then move `covers:` to the last one read."
