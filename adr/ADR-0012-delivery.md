@@ -3,22 +3,25 @@ adr: ADR-0012
 slug: delivery
 title: Delivery
 summary: >-
-  Rule what the repository ships, how a version is produced and where it
-  is deployed. Recommended: release-please, with release notes written for
-  consumers.
+  Rule what the repository ships, how and when a version goes out, and where
+  it is deployed. Recommended: release-please, with release notes written for
+  consumers, at the cadence you choose.
 status: proposed
-revision: 5
+revision: 6
 date:
 authors: []
 supersedes: []
 check: npx --no-install ontrack-engineering-check ADR-0012
 instructions:
   - "With `delivery.release_notes: highlights`, commit `docs/releases/v<version>/highlights.md` before the release pull request merges. Read every commit after its `covers:`, then move `covers:` to the last one read."
+  - "When you finish a change, say when it will ship once merged, from `delivery.cadence` and `delivery.train`. Never merge a release pull request to respect a date (ADR-0022, review and merge)."
 traits:
   delivery:
     target:
     environments:
     release_tool:
+    cadence:
+    train:
     release_notes:
     registry:
   deployment:
@@ -35,7 +38,8 @@ Proposed
 
 While these keys are empty, an agent finishing a change does not know what
 merging does. It may put the change in front of users, or only onto the
-default branch. Nor does the agent know what produces a version. Of all the conventions ontrack-engineering proposes, this is
+default branch. Nor does the agent know what produces a version, or when
+the next one goes out. Of all the conventions ontrack-engineering proposes, this is
 the one where a wrong guess reaches people outside the repository.
 
 **Releasing and deploying are two acts.** Releasing makes a named version
@@ -60,6 +64,8 @@ departure, declared in your own ADR.
 | `delivery.target` | *no recommendation* | it describes what this repository ships, which ontrack-engineering cannot know. It is the trait that changes most what an agent writes: an image job, platform configuration, a publish job, or nothing |
 | `delivery.environments` | staging on `merge`, production on `tag` | staging should mirror the default branch with no extra step; production runs a named version, so a rollback has a target. **The list itself is asked, never guessed** |
 | `delivery.release_tool` | `release-please` | ontrack-engineering assumes GitHub. There, it is the most widely used tool that turns Conventional Commits into a version, a changelog and a release pull request |
+| `delivery.cadence` | *no recommendation* | it depends on who waits for your releases, which ontrack-engineering cannot know. **The agent asks, never guesses** |
+| `delivery.train` | *no recommendation* | with `train`, the day is the repository's own. The agent asks for it too |
 | `delivery.release_notes` | `highlights` | a generated changelog lists commits, for whoever maintains the repository; it does not tell a consumer what the release brings or what they must do. A short text that heads the release does, and only a reader of the whole release can write it |
 | `delivery.registry` | *a form, not a value*: an address such as `ghcr.io/<owner>` | needed as soon as `delivery.target` is `container`; GitHub's registry needs no other account |
 | `deployment.manifests` | *a form, not a value*: a relative path or a URL | the form decides the pipeline (below), and only this repository knows where its manifests live |
@@ -101,6 +107,20 @@ changelog, tag). `none` means there are no versions at all. A repository
 that publishes a package rules `manual`, never `none`. A tool that does
 only half the job (publishes without a changelog) still counts: say
 "changelog by hand" under Consequences.
+
+**`delivery.cadence` says when a version goes out.**
+
+- **`continuous`:** each merge that changes the version is released, with no
+  further act. It fits when users want each change at once, and
+  nobody has to prepare for it.
+- **`train`:** changes wait, and a person releases them on the day
+  `delivery.train` names. With `release-please`, the release pull request
+  stays open until then. It fits when users or other teams need to know when
+  a change ships.
+- **`on-demand`:** a person releases when they judge it useful. It fits a
+  repository that changes rarely, or whose releases follow an outside event.
+- **`none`:** there are no versions. It goes with
+  `delivery.release_tool: none`.
 
 **`delivery.release_notes` says what comes with a version.**
 
@@ -162,7 +182,7 @@ Consequences heading, which stays. To rule, follow the steps in
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root. It reads the keys you ruled and checks
-that the files they imply are committed. Apart from the highlights'
+that they agree, and that the files they imply are committed. Apart from the highlights'
 `covers:`, it does not read what those files say:
 
 - `delivery.release_tool`: with `release-please`, a workflow uses
@@ -171,6 +191,9 @@ that the files they imply are committed. Apart from the highlights'
   path, the file is under that path;
 - `deployment.manifests`: with a relative path, at least one committed file
   under it. A URL has nothing to check;
+- `delivery.cadence` and `delivery.train`: they agree with each other and
+  with `delivery.release_tool`. The check does not verify that releases
+  follow the rhythm, and says so;
 - `delivery.release_notes`: with `highlights`, the version's
   `highlights.md`, committed. The version comes from `package.json` or
   `pyproject.toml`. It must name a `covers:` commit by its SHA. No
@@ -178,7 +201,7 @@ that the files they imply are committed. Apart from the highlights'
   or `HEAD` before. The check prints the commits the text misses. It exits
   78 when no version can be read.
 
-Any other value has nothing to check, and passes.
+Any other allowed value has nothing to check, and passes.
 
 With ADR-0011's `forge.vendor: gitlab`, `release-please` is not measured: the check says
 so, and passes without reading anything for it.
@@ -189,6 +212,7 @@ so, and passes without reading anything for it.
 
 - An agent knows what a merge puts in service and what makes a version,
   without asking at every change.
+- An agent can tell a person when a merged change reaches users.
 - Production runs named versions, so a rollback has a target and a
   changelog.
 - The pipeline's jobs follow from these keys (ADR-0011), so they are not
@@ -198,6 +222,7 @@ so, and passes without reading anything for it.
 
 - Deploying production on `tag` adds a step after every merge that should
   ship.
+- Nothing notices a train that leaves late, or not at all.
 - `release-please` ties version history to commit messages: a badly typed
   merge message produces a wrong version (see ADR-0006 on `commitlint`).
 
@@ -235,6 +260,7 @@ alike, and it is proven on GitHub Actions. ontrack-engineering assumes GitHub on
 - Suggested skills: `deploy-checklist` from `engineering@knowledge-work-plugins`; `verification-before-completion` from `superpowers@superpowers-marketplace`, for the last tasks of a change; `deliver-release-notes` from `pm-skills@product-on-purpose`, for the highlights.
 - [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
 - [ADR-0033, reviews](ADR-0033-reviews.md): the reviews a release owes, such as devex.
+- [ADR-0022, review and merge](ADR-0022-review-and-merge.md): who merges the release pull request.
 - [release-please](https://github.com/googleapis/release-please) and [Semantic Versioning](https://semver.org/).
 
 **The keys.**
@@ -244,6 +270,8 @@ alike, and it is proven on GitHub Actions. ontrack-engineering assumes GitHub on
 | `delivery.target` | what leaves the repository, or [one per path](ADR-0001-record-architecture-decisions.md) (rule 10) | `container`, `platform`, `package`, `none` |
 | `delivery.environments` | the environments a version goes through, in order, each with its trigger | a list of `{ name, trigger }`, `trigger` being `tag`, `merge` or `manual`; `[]` for a repository that deploys nothing |
 | `delivery.release_tool` | what makes a version and its changelog | `release-please`, `releaser-pleaser`, another tool, `manual` or `none` |
+| `delivery.cadence` | when a version goes out | `continuous`, `train`, `on-demand`, or `none` with `delivery.release_tool: none` |
+| `delivery.train` | the train's rhythm, in words | a text such as `every other Tuesday`, or `none` when the cadence is not `train` |
 | `delivery.release_notes` | what comes with a version | `changelog`, `highlights` or `none` |
 | `delivery.registry` | where images are pushed | an address, or `none` |
 | `deployment.manifests` | where the deployment manifests live | a relative path, a URL with a scheme, or `none` |
@@ -252,7 +280,8 @@ alike, and it is proven on GitHub Actions. ontrack-engineering assumes GitHub on
 an artifact; it puts nothing in service. A registry is not an environment.
 
 **What the check does not see.** It refuses an empty key and an unknown
-`delivery.target`. It does not check a `trigger` value inside
+`delivery.target` or `delivery.cadence`. It does not read the words of
+`delivery.train`, nor check a `trigger` value inside
 `delivery.environments`, and it cannot tell a path from a URL in
 `deployment.manifests`: review does.
 
@@ -260,7 +289,7 @@ an artifact; it puts nothing in service. A registry is not an environment.
 no image, as in a documentation, schema or configuration repository. It is
 not the same as deploying by hand, which is `manual`.
 
-**All six keys are required**: an empty key is not a value. This file
+**All eight keys are required**: an empty key is not a value. This file
 decides when, where and what is delivered; the rules a pipeline follows are
 ADR-0011's. The value is written in this file and nowhere else; whoever
 needs it links here. See ADR-0001 for the check command.
@@ -272,3 +301,4 @@ a repository that already ruled must rule on again.
 - Revision 3: a new key, `delivery.release_notes` (`changelog`, `highlights` or `none`, recommended `highlights`), and a change's last tasks now include updating the documentation it makes false. Rule on `delivery.release_notes`; nothing else to rule on again.
 - Revision 4: with `highlights`, the text lives in `docs/releases/v<version>/highlights.md`, before the release pull request merges, and names the last commit it covers in `covers:`. The check fails when a changelog commit follows it. No key changed. The check reads the version `package.json` carries now, so commit that version's highlights once. Copy them from the forge's release, and point `covers:` at the commit of its tag.
 - Revision 5: `delivery.target` takes one value, or one per path. The check looks for the `Dockerfile` under each path at `container`. No key changed: rule again only if your repository's parts differ.
+- Revision 6: two new keys. `delivery.cadence` says when a version goes out (`continuous`, `train`, `on-demand` or `none`), and `delivery.train` the train's rhythm, or `none`. Neither has a recommended value. An instruction asks the agent to say when a merged change will ship. Rule on both keys; until you do, the check passes and says so.

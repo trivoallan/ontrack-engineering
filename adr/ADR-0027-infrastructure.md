@@ -205,7 +205,7 @@ person runs, not a recommendation.
 
 ### Keys added to ADR-0012
 
-Delivery already has six keys and two acts. A new revision there would
+Delivery already has eight keys and two acts. A new revision there would
 ask every repository to rule again, most of which provision nothing and
 answer this ADR with one word.
 

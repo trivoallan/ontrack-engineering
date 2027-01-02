@@ -2308,13 +2308,42 @@ function manifestVersion(root: string): string | null {
   return existsSync(py) ? readFileSync(py, 'utf8').match(/^version\s*=\s*["']([^"']+)["']/m)?.[1] ?? null : null;
 }
 
-// ADR-0012: the wiring rows, then, with `delivery.release_notes: highlights`, the version's
+const CADENCES = z.enum(['continuous', 'train', 'on-demand', 'none']);
+
+// ADR-0012 `delivery.cadence` and `delivery.train`: each against the other, and against the release tool.
+function releaseCadence(verdict: Verdict, file: string): void {
+  const traits = groupOf('delivery') ?? {};
+  if (!('cadence' in traits) && !('train' in traits)) {
+    // An ADR imported before revision 6, as a newer check meets an older ruling. Not a fault.
+    verdict.fact(`ADR-0012: delivery.cadence and delivery.train are not in ${file} (revision 6): nothing to check until you rule them`);
+    return;
+  }
+  // Both keys are read, so one run reports both.
+  const cadence = verdict.attempt(() => traitsOf(z.object({ cadence: CADENCES }), 'ADR-0012', 'delivery', file).cadence);
+  const train = verdict.attempt(() => traitsOf(z.object({ train: one() }), 'ADR-0012', 'delivery', file).train);
+  if (cadence === null || train === null) return;
+  const tool = traits.release_tool; // the wiring rows report one that is not set
+  const before = verdict.faults;
+  const disagree = (key: string, value: string, other: string, its: string, fix: string) =>
+    verdict.fault(`ADR-0012: delivery.${key} is ${value}, but delivery.${other} is ${its}: ${fix}`);
+  if (cadence === 'train' && train === 'none') disagree('cadence', cadence, 'train', train, 'write its rhythm, such as `every other Tuesday`');
+  if (cadence !== 'train' && train !== 'none') disagree('train', train, 'cadence', cadence, 'only a train has a rhythm, so rule one or the other');
+  if (typeof tool === 'string' && tool && (cadence === 'none') !== (tool === 'none')) {
+    disagree('cadence', cadence, 'release_tool', tool, 'without versions, both are none');
+  }
+  if (verdict.faults > before) return;
+  if (cadence === 'none') verdict.fact('ADR-0012: delivery.cadence is none, nothing to check');
+  else verdict.gap(`ADR-0012: delivery.cadence is ${cadence}${cadence === 'train' ? ` (${train})` : ''}; the check does not verify that releases follow it`);
+}
+
+// ADR-0012: the wiring rows, the cadence, then, with `delivery.release_notes: highlights`, the version's
 // highlights.md: committed, with a `covers:` commit no later changelog commit outdates.
 // A changelog commit is one release-please lists: feat, fix, perf, revert, or a breaking change.
 const CHANGELOG = /^(?:feat|fix|perf|revert)(?:\([^)]*\))?:/;
 
 function delivery(verdict: Verdict, root: string, file: string, opts: Options): void {
   wiring('ADR-0012', WIRING['ADR-0012'])(verdict, root, file, opts);
+  releaseCadence(verdict, file);
   if (groupOf('delivery')?.release_notes !== 'highlights') return;
   const version = manifestVersion(root);
   if (!version) {
