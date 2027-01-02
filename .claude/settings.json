@@ -13,8 +13,10 @@
     "superpowers@ontrack-trivoallan-tools": true
   },
   "permissions": {
+    "ask": [
+      "Bash(gh pr merge:*)"
+    ],
     "deny": [
-      "Bash(gh pr merge:*)",
       "Bash(gh pr review:*)"
     ]
   }
