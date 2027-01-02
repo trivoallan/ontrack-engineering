@@ -11,14 +11,6 @@
         "path": "plugins/source-control",
         "sha": "c546665517e9a7955dfe8c4dc2749c28afa2d249"
       }
-    },
-    {
-      "name": "superpowers",
-      "source": {
-        "source": "github",
-        "repo": "obra/superpowers",
-        "sha": "22f0b463e7a5e579904dd6211a520321035526f7"
-      }
     }
   ]
 }
