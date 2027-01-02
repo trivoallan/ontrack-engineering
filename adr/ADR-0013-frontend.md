@@ -11,6 +11,8 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Code
+requires: [ADR-0001]
 traits:
   frontend:
     framework:

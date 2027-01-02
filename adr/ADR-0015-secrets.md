@@ -11,6 +11,8 @@ revision: 3
 date:
 authors: []
 supersedes: []
+domain: Supply chain
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0015
 instructions:
   - "Never write a secret's value into a file or a commit; read it through the mechanism `secrets.storage` names."

@@ -11,6 +11,8 @@ revision: 5
 date:
 authors: []
 supersedes: []
+domain: Supply chain
+requires: [ADR-0001, ADR-0011]
 check: npx --no-install ontrack-engineering-check ADR-0019
 instructions:
   - "Never turn a failing vulnerability scan green by silencing it: no ignore rule, no lower `vulnerabilities.fail_on`, no removed or skipped job. Fix it by updating the dependency. When no fix exists or the vulnerable code is not reachable, propose one ignore rule that names the vulnerability and its reason, in a pull request of its own, and leave it to a person to approve and merge, whatever `review.by` says."

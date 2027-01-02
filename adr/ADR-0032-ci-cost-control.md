@@ -11,6 +11,8 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Delivery
+requires: [ADR-0001, ADR-0031]
 check: npx --no-install ontrack-engineering-check ADR-0032
 instructions:
   - "When `pipeline.budget.amount` is not `none`, run the `check` task green before pushing, and push fix-ups together rather than one by one."
