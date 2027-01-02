@@ -331,6 +331,13 @@ function evaluate(row: Row, files: string[], root: string): { found?: string; fa
 
 const WORKFLOWS = ['.github/workflows/*.yml', '.github/workflows/*.yaml'];
 const inWorkflow = (...any: string[]): Row => ({ contains: { in: WORKFLOWS, any } });
+// Every path where Renovate reads its configuration, `package.json` aside. ADR-0018 and ADR-0032 share it.
+const RENOVATE = [
+  'renovate.json', 'renovate.jsonc', 'renovate.json5',
+  '.github/renovate.json', '.github/renovate.jsonc', '.github/renovate.json5',
+  '.gitlab/renovate.json', '.gitlab/renovate.jsonc', '.gitlab/renovate.json5',
+  '.renovaterc', '.renovaterc.json', '.renovaterc.jsonc', '.renovaterc.json5',
+];
 const byValue = (rows: Record<string, Row>) => (value: string) => rows[value] ?? null;
 
 // ADR-0008's rows; its check (docs, below) adds the channels.
@@ -375,7 +382,7 @@ const WIRING: Record<string, Entry[]> = {
   'ADR-0018': [
     { group: 'dependencies', key: 'updater', row: byValue({
       dependabot: { exists: [['.github/dependabot.yml', '.github/dependabot.yaml']] },
-      renovate: { exists: [['renovate.json', 'renovate.json5', '.renovaterc', '.renovaterc.json', '.github/renovate.json', '.github/renovate.json5']] },
+      renovate: { exists: [RENOVATE] },
     }) },
     // ponytail: no row with renovate, whose automerge lives in its own config.
     { group: 'dependencies', key: 'automerge', row: (v, { traits }) =>
@@ -2118,8 +2125,6 @@ const Budget = z.object({
   'budget.on_exhaustion': z.enum(['block', 'cap', 'self-hosted', 'none']),
 });
 const LESS_OFTEN = /^(?:weekly|monthly|quarterly|semiannually|yearly)$/;
-const RENOVATE = ['renovate.json', '.github/renovate.json', '.gitlab/renovate.json', '.renovaterc', '.renovaterc.json'];
-const RENOVATE5 = ['renovate.json5', '.github/renovate.json5', '.gitlab/renovate.json5', '.renovaterc.json5'];
 
 // Rule 2 in .github/dependabot.yml: each `updates:` entry is grouped, weekly or rarer, and never rebased.
 function dependabotFaults(f: string, text: string): string[] {
@@ -2180,12 +2185,14 @@ function ciCostControl(verdict: Verdict, root: string, file: string): void {
   if (Number(amount) === 0 && exhaustion === 'cap') fault('a cap at 0 is block: rule on_exhaustion block, or raise the amount');
   // Rule 2: every committed bot configuration.
   const files = tracked(root);
-  const bots = matching(files, ['.github/dependabot.yml', '.github/dependabot.yaml', ...RENOVATE]);
+  const dialect = (f: string) => (f.endsWith('.json5') ? 'JSON5' : f.endsWith('.jsonc') ? 'JSONC' : null);
+  const configs = matching(files, ['.github/dependabot.yml', '.github/dependabot.yaml', ...RENOVATE]);
+  const bots = configs.filter((f) => !dialect(f));
   for (const f of bots) {
     const text = readFileSync(join(root, f), 'utf8');
     for (const why of f.includes('dependabot') ? dependabotFaults(f, text) : renovateFaults(f, text)) fault(why);
   }
-  for (const f of matching(files, RENOVATE5)) unread(`${f} is JSON5, not read`);
+  for (const f of configs.filter(dialect)) unread(`${f} is ${dialect(f)}, not read`);
   if (!bots.length) verdict.fact('ADR-0032: no dependency bot configuration is committed');
   // Rules 1, 4 and 5: the heavy pull request jobs, in GitHub Actions.
   if (onGitLab(root)) unread('.gitlab-ci.yml is not read');

@@ -140,8 +140,10 @@ runs it from your repository's root. It reads the keys you ruled and checks
 that the files they imply are committed, not what those files say:
 
 - `dependencies.updater`: with `dependabot`, `.github/dependabot.yml` (or
-  `.yaml`); with `renovate`, a `renovate.json`, `renovate.json5`,
-  `.renovaterc`, `.renovaterc.json`, or one of the first two under `.github/`;
+  `.yaml`); with `renovate`, a `renovate.json`, `renovate.jsonc` or
+  `renovate.json5`, at the root, under `.github/` or under `.gitlab/`, or a
+  `.renovaterc`, `.renovaterc.json`, `.renovaterc.jsonc` or
+  `.renovaterc.json5` at the root;
 - `dependencies.automerge`: with `patch` or `minor` and `dependabot`, a
   workflow uses `dependabot/fetch-metadata`. **In GitHub Actions**, it also
   reads that "Allow auto-merge" is on in the repository settings, which
