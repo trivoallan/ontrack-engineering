@@ -2706,8 +2706,11 @@ function gitlabRequests(root: string, what: string): OpenRequest[] {
   return list.data.map((m) => ({ number: m.iid, draft: m.draft, bot: bots.get(m.author.id) === true, ref: m.source_branch, body: m.description }));
 }
 
-// The reason on the description's `Oversized:` line, outside an HTML comment as a template holds; '' without one, or with the placeholder.
-const oversizedReason = (body: string | null) => (body ?? '').replace(/<!--[\s\S]*?-->/g, '').match(/^Oversized:[ \t]*(?!<reason>)(\S.*)$/m)?.[1].trim() ?? '';
+// What a reader of the description sees: HTML comments out, one left open up to the end, as the forge renders it.
+const visible = (body: string) => body.split('<!--').map((part, n) => (n === 0 ? part : part.split('-->').slice(1).join('-->'))).join('');
+
+// The reason on the description's `Oversized:` line; '' without one, or with the placeholder.
+const oversizedReason = (body: string | null) => visible(body ?? '').match(/^Oversized:[ \t]*(?!<reason>)(\S.*)$/m)?.[1].trim() ?? '';
 
 // The lines this branch changes, when they are over `limit`; else null, and what was found said.
 function overSize(verdict: Verdict, root: string, limit: string, opts: Options): number | null {

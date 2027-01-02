@@ -4410,7 +4410,7 @@ test('ADR-0034: a pull request over the size gives its reason in the description
   assert.match(at.stdout, /400 changed lines/);
   // Within the size, nothing is asked of the forge.
   assert.equal(at.calls, '');
-  for (const body of [null, 'Big.', 'Oversized:', 'Oversized: \r\nNext line', 'Oversized: <!-- reason -->', 'Oversized: <reason>', '<!--\nOversized: reason\n-->', 'Not Oversized: x']) {
+  for (const body of [null, 'Big.', 'Oversized:', 'Oversized: \r\nNext line', 'Oversized: <!-- reason -->', 'Oversized: <reason>', '<!--\nOversized: reason\n-->', '<!--\nOversized: in a comment left open', 'Not Oversized: x']) {
     const r = sized([{ 'a.txt': lines(401) }], body);
     assert.equal(r.status, 1, String(body));
     assert.match(r.stderr, /401 changed lines, over wip\.pr_size: 400.*Oversized: <reason>/);
