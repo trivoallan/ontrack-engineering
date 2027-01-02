@@ -26,15 +26,14 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent starting a piece of work does not know
-**how to name its branch**. Nor whether it may **push to the default
-branch**, or whether its eight commits will land **as eight or as one**. All three
-get guessed, badly, and differently each time. Once the three values are
-written, it has nothing left to guess.
+Unruled, an agent starting a piece of work does not know how to name its branch.
+Nor does it know whether it may push to the default branch, or whether its eight
+commits will land as eight or as one. It guesses all three, differently each
+time.
 
-The three models below work the same on any forge. What a pipeline runs on
-a branch is a separate convention, proposed by
-[ADR-0011](ADR-0011-forge-and-ci.md) (forge and CI).
+The three models below work the same on any forge. What a pipeline runs on a
+branch is a separate convention
+([ADR-0011, forge and CI](ADR-0011-forge-and-ci.md)).
 
 ## Decision
 
@@ -46,58 +45,33 @@ a branch is a separate convention, proposed by
 | `branching.merge` | `squash` | a change becomes **one** commit on the default branch, whose history then reads as the list of changes shipped |
 | `branching.prefixes` | `[feat, fix, docs]` | these are already commit types: nothing new to remember, and a branch name says what it carries |
 
-**`squash` moves the message that matters, and it surprises once.** The
-commits of a squashed branch disappear from the history; what remains is
-the merge message. **That** message must carry the Conventional Commits
-type and any breaking-change marker, since it is the one versions are
-derived from. Tidy intermediate commits still help review, but they are not
-enough.
+**Squashing moves the message that matters, and it surprises once.** The commits
+of the branch disappear from the history. What remains is the merge message, and
+versions are derived from it. So **that** message must carry the Conventional
+Commits type and any breaking-change marker.
 
-**Branch prefixes are a subset, not a second list.** ontrack-engineering allows
-eleven commit types (see ADR-0006), listed here in full so you have nothing
-to look up: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
-`build`, `ci`, `chore`, `revert`. `branching.prefixes` keeps only those that
-usefully name a branch. If you add one, **take it from the eleven**:
-inventing a twelfth prefix here would create a standard that competes with
-the commit one.
+**Branch prefixes are a subset of the eleven commit types, not a second list**
+([ADR-0006, commits](ADR-0006-commits.md)). Keep those that usefully name a branch. If
+you add one, **take it from the eleven**: a twelfth would be a standard that
+competes with the commit one.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root, and it reads the keys you ruled:
+**Rule [ADR-0012, delivery](ADR-0012-delivery.md) and
+[ADR-0018, dependencies](ADR-0018-dependencies.md) with this ADR, or before it.** They name
+the tools whose branches the check leaves alone. Otherwise your bots' pull
+requests fail it.
 
-- it checks the name of the branch being worked on. It takes the first it
-  finds: `--branch <name>` appended to the line, `GITHUB_HEAD_REF`, GitLab
-  CI's `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, `CI_COMMIT_BRANCH`, else the
-  current branch. `GITHUB_HEAD_REF` is set on a pull request in GitHub
-  Actions, whose checkout has no branch.
-  The name must be `<prefix>/<description-in-kebab-case>` with a prefix from
-  `branching.prefixes`;
-- on the default branch, or a checkout with no branch name, it has no
-  name to check;
-- it does not check the name either on a branch named by a tool. That is the
-  release tool ruled in ADR-0012 (`release-please--`, `releaser-pleaser--`),
-  or the updater ruled in ADR-0018 (`dependabot/`, `renovate/`). A branch that no ruling names
-  must follow the prefixes. Rule ADR-0012 and ADR-0018 with (or before) this
-  ADR, or your bots' pull requests fail this check;
-- in GitHub Actions, it also reads the repository's settings, which change
-  in the forge's interface with no pull request. The merge method that
-  `branching.merge` names is the only one allowed. With `github-flow`, a
-  merged branch is deleted. Give the step the job's token
-  (`GH_TOKEN: ${{ github.token }}`); read access is enough, on every plan.
-  Outside GitHub Actions, the settings are not read;
-- on GitLab (ADR-0011 `forge.vendor: gitlab`), it reads the project's
-  settings in GitLab CI, through the API with `curl`. `squash` wants
-  `squash_option: always`; `merge_method` is free, so a merge commit may
-  follow the squash. `merge-commit` wants `never` with `merge_method:
-  merge`. `rebase` wants `never` with `ff`. With `github-flow`, merged
-  branches are deleted. The job token cannot read these settings. Give the
-  job a `GITLAB_TOKEN` variable, masked and protected, holding a project
-  access token with `read_api`. If the check says the API did not return the
-  settings, raise the token's role. Without it, or outside GitLab CI, the
-  settings are not read.
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` reads
+the name of the branch being worked on. In CI, it also reads the forge's merge
+settings, which change with no pull request. They are not read anywhere else.
+
+- **In GitHub Actions**, give the step the job's token
+  (`GH_TOKEN: ${{ github.token }}`). Read access is enough, on every plan.
+- **In GitLab CI**, give the job a `GITLAB_TOKEN`, as the text after the
+  References describes. Without it, the settings are not read.
 
 ## Consequences
 
@@ -142,8 +116,8 @@ continuously.
 ## References
 
 - Suggested skills: `worktree` and `pull-request` from `source-control@melodic-software`; `finishing-a-development-branch` from `superpowers@superpowers-marketplace`.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0006](ADR-0006-commits.md): the commit format and its eleven types.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0006, commits](ADR-0006-commits.md): the commit format and its eleven types.
 
 **The keys.**
 
@@ -157,6 +131,46 @@ continuously.
 `prefix/description-in-kebab-case`, with a slash, in lower case, for example
 `feat/schema-port` or `fix/dead-glossary-link`. This form is not a trait: it
 follows from the prefixes, and a key for a separator would be noise.
+
+**The eleven commit types**, listed here so you have nothing to look up:
+
+```text
+feat fix docs style refactor perf test build ci chore revert
+```
+
+**Tidy intermediate commits still help review**, but they are not enough: with
+`squash`, only the merge message stays.
+
+**What the check reads in the branch name.** The name comes from the first of
+these it finds:
+
+1. `--branch <name>`, appended to the `check:` line;
+2. `GITHUB_HEAD_REF`, set on a pull request in GitHub Actions, whose checkout
+   has no branch;
+3. GitLab CI's `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, then `CI_COMMIT_BRANCH`;
+4. the current branch.
+
+| Branch | What the check wants |
+| --- | --- |
+| the default branch, or a checkout with no branch name | nothing |
+| `release-please--…` or `releaser-pleaser--…` | nothing, when ADR-0012's `delivery.release_tool` names that tool |
+| `dependabot/…` or `renovate/…` | nothing, when ADR-0018's `dependencies.updater` names that tool |
+| any other | `<prefix>/<description-in-kebab-case>`, with a prefix from `branching.prefixes` |
+
+**What the check reads in the merge settings.**
+
+| Ruling | On GitHub | On GitLab |
+| --- | --- | --- |
+| `merge: squash` | the only method allowed | `squash_option: always`. `merge_method` is free, so a merge commit may follow the squash |
+| `merge: merge-commit` | the only method allowed | `squash_option: never`, `merge_method: merge` |
+| `merge: rebase` | the only method allowed | `squash_option: never`, `merge_method: ff` |
+| `model: github-flow` | a merged branch is deleted | a merged branch is deleted |
+
+On GitLab ([ADR-0011, forge and CI](ADR-0011-forge-and-ci.md)'s `forge.vendor: gitlab`), it
+reads them through the API, with `curl`. The job token cannot. `GITLAB_TOKEN` is
+a CI variable, masked and protected, that holds a project access token with
+`read_api`. If the check says the API did not return the settings, raise the
+token's role.
 
 **The name of the default branch is not a trait, on purpose.** It can be
 read from the repository (`git symbolic-ref refs/remotes/origin/HEAD`), and
@@ -174,4 +188,4 @@ ADR-0001 for the check command.
 **Revisions.** What changed in the convention at each revision, and what
 a repository that already ruled must rule on again.
 
-- Revision 2: in CI, the check reads the forge's merge settings. On GitHub, only the method of `branching.merge` is allowed. On GitLab, `squash_option` and `merge_method` follow `branching.merge`. With `github-flow`, merged branches are deleted. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0009 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the settings read. Align the settings if the check fails.
+- Revision 2: in CI, the check reads the forge's merge settings. On GitHub, only the method of `branching.merge` is allowed. On GitLab, the squash and merge settings follow it. With `github-flow`, merged branches are deleted. The keys are unchanged: nothing to rule on again. On GitHub, give the ADR-0009 step `GH_TOKEN`; on GitLab, a `GITLAB_TOKEN` variable if you want the settings read. Align the settings if the check fails.
