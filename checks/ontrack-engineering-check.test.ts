@@ -3248,6 +3248,20 @@ test('ADR-0028: summary missing, too long, or on a frozen ADR', () => {
   assert.equal(frozen.status, 0, frozen.stdout + frozen.stderr);
 });
 
+test('ADR-0028: summary required by the status as YAML reads it', () => {
+  const check = (text: string) => run(wired({ adrs: withSummary(), files: { 'docs/adr/local/ADR-0001-x.md': text } }), 'ADR-0028');
+  for (const status of ['proposed', 'proposed # draft', '"proposed"', "'proposed'"]) {
+    const r = check(localAdr(status));
+    assert.notEqual(r.status, 0, `status: ${status}`);
+    assert.match(r.stderr, /ADR-0001-x\.md has no summary: in its frontmatter/, `status: ${status}`);
+  }
+  // A status line in the body is not the ADR's status.
+  for (const status of ['accepted', '"accepted"', "'accepted'"]) {
+    const r = check(`${localAdr(status)}\nstatus: proposed\n`);
+    assert.equal(r.status, 0, `status: ${status}\n${r.stdout}${r.stderr}`);
+  }
+});
+
 test('ADR-0028: summary of a change proposal and of a track', () => {
   const adrs = { ...withSummary(summaryKeys('40', '40')), 'ADR-0016-changes.md': '  changes:\n    framework: openspec' };
   const files = { 'openspec/changes/a/proposal.md': '## Why\n', 'openspec/changes/archive/b/proposal.md': '## Why\n' };
