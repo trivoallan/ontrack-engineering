@@ -592,6 +592,29 @@ test('wiring: renovate passes, its automerge has no row', () => {
   assert.match(r.stdout, /dependencies\.automerge is patch, nothing to check/);
 });
 
+// Renovate's documented file names, written out here and not read from the check.
+const RENOVATE_PATHS = [
+  'renovate.json', 'renovate.jsonc', 'renovate.json5',
+  '.github/renovate.json', '.github/renovate.jsonc', '.github/renovate.json5',
+  '.gitlab/renovate.json', '.gitlab/renovate.jsonc', '.gitlab/renovate.json5',
+  '.renovaterc', '.renovaterc.json', '.renovaterc.jsonc', '.renovaterc.json5',
+];
+
+test('wiring: renovate passes with any one file Renovate reads', () => {
+  for (const path of RENOVATE_PATHS) {
+    const r = run(wired({ adrs: deps('renovate'), files: { [path]: '{}\n' } }), 'ADR-0018');
+    assert.equal(r.status, 0, path + r.stderr);
+    assert.ok(r.stdout.includes(`dependencies.updater is renovate, found ${path}\n`), r.stdout);
+  }
+});
+
+test('wiring: renovate without its file fails and names every accepted path', () => {
+  const r = run(wired({ adrs: deps('renovate') }), 'ADR-0018');
+  assert.equal(r.status, 1);
+  const named = r.stderr.match(/no tracked file matches (.*)/)?.[1].split(' or ') ?? [];
+  assert.deepEqual(named.sort(), [...RENOVATE_PATHS].sort());
+});
+
 test('wiring: repository left untouched', () => {
   const dir = wired({ adrs: deps('dependabot'), untracked: { 'scratch.txt': 'x\n' } });
   const before = git(dir, 'status', '--porcelain', '--ignored');
@@ -3774,9 +3797,10 @@ test('ADR-0032: with a merge queue, heavy jobs run only off pull requests', () =
 });
 
 test('ADR-0032: what is not read is not checked', () => {
-  const noTool = run(wired({ adrs: budget(), files: { 'renovate.json5': '{}' } }), 'ADR-0032');
+  const noTool = run(wired({ adrs: budget(), files: { 'renovate.json5': '{}', '.gitlab/renovate.jsonc': '{}' } }), 'ADR-0032');
   assert.equal(noTool.status, 78, noTool.stdout + noTool.stderr);
   assert.match(noTool.stdout, /renovate\.json5 is JSON5, not read/);
+  assert.match(noTool.stdout, /\.gitlab\/renovate\.jsonc is JSONC, not read/);
   assert.match(noTool.stdout, /no accepted ADR-0012 names a release tool/);
   assert.match(noTool.stdout, /no dependency bot configuration is committed/);
   const gitlab = run(wired({ adrs: { ...budget(), 'ADR-0011-forge-and-ci.md': '  forge:\n    vendor: gitlab' } }), 'ADR-0032');
