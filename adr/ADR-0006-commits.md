@@ -26,28 +26,27 @@ Proposed
 
 ## Context
 
-While these keys are empty, an agent writing a commit message **invents a
-scope**: `fix(api)`, then `fix(backend)`, then `fix(server)` for the same
-place. The history can no longer be filtered, and a release generated from
-the messages sorts changes into the wrong places. Once the list is written,
-the agent picks from it.
+Unruled, an agent writing a commit message **invents a scope**: `fix(api)`, then
+`fix(backend)`, for the same place. The history can no longer be filtered, and a
+release generated from the messages sorts changes into the wrong places.
 
-**The format itself is not decided here.** ontrack-engineering requires
-[Conventional Commits](https://www.conventionalcommits.org/) and its eleven
-types. What is yours to decide is the **scope vocabulary** of this
-repository, and the **tool** that enforces it, or the absence of one.
+**The format itself is not decided here.** What is yours to decide is the
+**scope vocabulary** of this repository, and the **tool** that enforces it, or
+the absence of one.
 
-**What `rejected` means in this ADR**, then: that you name neither scopes
-nor a tool. Not that you refuse the format, which does not depend on you. A
-single-area repository with no pipeline is the typical case.
+**`rejected` means that you name neither scopes nor a tool**, not that you refuse
+the format. A single-area repository with no pipeline is the typical case.
 
 ## Decision
 
-**What ontrack-engineering fixes, and is not up for ruling:** the Conventional
-Commits format, its **eleven types** (`feat`, `fix`, `docs`, `style`,
-`refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`) and its
-breaking-change syntax. It is the one thing that makes histories comparable
+**What ontrack-engineering fixes, and is not up for ruling:** the
+[Conventional Commits](https://www.conventionalcommits.org/) format, its
+breaking-change syntax and its **eleven types**. They make histories comparable
 from one repository to the next.
+
+```text
+feat fix docs style refactor perf test build ci chore revert
+```
 
 **What ontrack-engineering recommends for the tool, and why.**
 
@@ -55,37 +54,29 @@ from one repository to the next.
 | --- | --- | --- |
 | `commits.tool` | `commitlint` | **if this repository generates its versions from commit messages**: an off-format message then produces a wrong version, and review does not catch it reliably |
 
-**Check that premise first.** If you set versions by hand, the
-recommendation falls, and `none` is just as good a value. The reason rests
-on that premise and only holds for repositories it describes.
+**Check that premise first.** If you set versions by hand, the recommendation
+falls, and `none` is just as good a value.
 
-**For `commits.scopes`, ontrack-engineering has no value to recommend**, and that is
-information: scopes name **your** areas, and ontrack-engineering does not know them.
-A default list would be a guess dressed as a recommendation. Write one word
-per area you want to be able to filter on, and not one more. **`[]` is a
-full value**: a single-area repository has nothing to name, and a list
-invented on adoption ages worse than no list.
+**For `commits.scopes`, ontrack-engineering has no value to recommend.** Scopes
+name **your** areas, and a default list would be a guess. Write one word per area
+you want to filter on, and not one more. **`[]` is a full value**: a single-area
+repository has nothing to name, and a list invented on adoption ages worse than
+no list.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root, and it reads the keys you ruled:
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` reads
+the keys you ruled:
 
-- with `commitlint`, it runs your repository's commitlint on the commits
-  between `origin/HEAD` and `HEAD`, with the Conventional Commits rules and
-  your scopes (`[]` refuses any scope). Install `@commitlint/cli` and
-  `@commitlint/config-conventional` as dev dependencies; without them, the
-  check fails and names the missing one. In a new repository with no
-  `origin` remote yet, it reads every commit. If your CI checkout has no
-  `origin/HEAD`, append the base you compare to, as in
-  `check: npx --no-install ontrack-engineering-check ADR-0006 --from origin/main`.
-  On a `dependabot/` branch, when ADR-0018 (dependencies) rules Dependabot,
-  the case and length rules are off. You set the type and scope of its
-  messages, not their wording;
-- with `hook` or `none`, it prints that there is nothing to check, and
-  passes.
+- with `commitlint`, it runs it on the branch's commits, with your scopes.
+  Install `@commitlint/cli` and `@commitlint/config-conventional` as dev
+  dependencies. Without them, the check fails and names the missing one;
+- with `hook` or `none`, it says there is nothing to check, and passes.
+
+If your CI checkout has no `origin/HEAD`, append the base you compare to:
+`check: npx --no-install ontrack-engineering-check ADR-0006 --from origin/main`.
 
 ## Consequences
 
@@ -137,8 +128,8 @@ Review keeps the convention. Enough when versions are set by hand.
 
 - Suggested skills: `commit` from `source-control@melodic-software`.
 - [Conventional Commits](https://www.conventionalcommits.org/).
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0009](ADR-0009-branching.md): with `squash`, the merge message is the one that carries the type.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0009, branching](ADR-0009-branching.md): with `squash`, the merge message is the one that carries the type.
 
 **The keys.**
 
@@ -149,6 +140,14 @@ Review keeps the convention. Enough when versions are set by hand.
 
 **What these keys do not cover:** the eleven types and the breaking-change
 syntax. They come from ontrack-engineering and are not declared here.
+
+**What the check lints.** The commits between `origin/HEAD` and `HEAD`, with the
+Conventional Commits rules and your scopes. An empty list refuses any scope. In a
+new repository with no `origin` remote yet, it reads every commit.
+
+On a Dependabot branch, when [ADR-0018, dependencies](ADR-0018-dependencies.md) rules
+Dependabot, the case and length rules are off. You set the type and scope of its
+messages, not their wording.
 
 **An empty key is not a value**: both are required. `[]` and `none` are
 values; empty is not. The value is written in this file and nowhere else;

@@ -24,28 +24,18 @@ Proposed
 
 ## Context
 
-**A repository with no licence may not be reused.** Without one, copyright
-law applies by default. Whoever reads the code on GitHub may view and fork
-it there. They have no right to copy, change or distribute it. This holds
-whether or not the repository publishes a package, so the convention does not
-wait for [ADR-0012](ADR-0012-delivery.md)'s `delivery.target`.
+**A repository with no licence may not be reused.** Copyright law applies by
+default: whoever reads the code on GitHub may view and fork it there, not copy,
+change or distribute it. This holds whether or not the repository publishes a
+package.
 
-While this key is empty, an agent creating `package.json` or
-`pyproject.toml` does not know **which licence to declare**. The tools do
-not decide for it: measured on 2026-11-15, `npm init -y` (npm 12.2.2) and
-`uv init` write no licence field at all. The agent writes MIT out of habit,
-or nothing. On a published package, either one is a decision nobody made.
-
-**The licence is an SPDX expression.** SPDX gives each licence a short
-identifier (`MIT`, `Apache-2.0`), and expressions combine them
-(`MIT OR Apache-2.0`). npm's `license` field takes one. So does
-`[project] license` in `pyproject.toml` since PEP 639. npm also reserves
-`UNLICENSED` for a package nobody may reuse.
+Unruled, an agent creating a manifest does not know which licence to declare, and
+`npm init` and `uv init` write none. It writes MIT out of habit, or nothing. On a
+published package, either one is a decision nobody made.
 
 **Not concerned:** the licences of the dependencies and whether they are
-compatible with yours. That is licence compliance, which
-[ADR-0019](ADR-0019-vulnerabilities.md) leaves out. Nor are SPDX headers
-in source files.
+compatible with yours, which [ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md) leaves out.
+Nor are SPDX headers in source files.
 
 ## Decision
 
@@ -55,42 +45,29 @@ in source files.
 | --- | --- | --- |
 | `license.spdx` | `MIT` | short, read the same way everywhere, and the most common licence on npm: whoever installs the package knows what it allows. `Apache-2.0` when an explicit patent grant matters to those who use the code |
 
-Any SPDX expression is a value. Use `UNLICENSED` for a private
-repository that nobody outside may reuse.
-
-**Why ontrack-engineering itself is under MIT-0, not MIT.** ontrack-engineering's ADRs are
-copied into other repositories and rewritten there. MIT requires keeping its
-copyright notice in every copy, which would mean a notice in each imported
-ADR. MIT-0 drops that condition. A package someone installs has no such
-problem: the notice stays in its `LICENSE`, and MIT costs nothing.
+Any SPDX expression is a value, such as `MIT OR Apache-2.0`. Use `UNLICENSED` for
+a private repository that nobody outside may reuse.
 
 **What ontrack-engineering fixes, whatever you rule:**
 
-1. **The root manifest declares the value**: `"license"` in
-   `package.json`, `license` under `[project]` in `pyproject.toml`, as the
-   same SPDX expression.
-2. **A licence file is committed at the root**, named `LICENSE`,
-   `LICENSE.md`, `LICENSE.txt` or `COPYING`, with the licence's full text.
+1. **The root manifest declares the value**, as the same SPDX expression:
+   `"license"` in `package.json`, `license` under `[project]` in
+   `pyproject.toml`.
+2. **A licence file is committed at the root**, with the licence's full text.
    `UNLICENSED` needs none.
-3. **The copyright holder is the organisation that owns the repository**,
-   or else the people named in this ADR's `authors:`. The agent writes it in
-   the licence file's copyright line and nowhere else. It is not a key: it
-   is needed once, to write the file, and read from it afterwards.
+3. **The copyright holder is the organisation that owns the repository**, or else
+   the people named in this ADR's `authors:`. The agent writes it in the licence
+   file's copyright line and nowhere else.
 
 Everything below disappears when you rule, from this sentence up to the
 Consequences heading, which stays. To rule, follow the steps in
-[ADR-0001](ADR-0001-record-architecture-decisions.md).
+[ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md).
 
-**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
-runs it from your repository's root:
-
-- each committed root manifest (`package.json`, `pyproject.toml`) has a
-  licence field equal to `license.spdx`;
-- unless the value is `UNLICENSED`, a licence file is committed at the root.
-
-It reads neither the licence file's text nor the manifests in subfolders. A
-`LICENSE` holding another licence than the one declared passes it, and
-review catches it.
+**The `check:` line stays.** Once this ADR is `accepted`, `ontrack check` reads
+that each root manifest declares the value. Unless the value is `UNLICENSED`, it
+also wants a licence file.
+It reads neither the licence file's text nor the manifests in subfolders. A file
+holding another licence than the one declared passes it, and review catches it.
 
 ## Consequences
 
@@ -151,9 +128,9 @@ again, for a convention that is not ADR-0012's.
 ## References
 
 - Original to ontrack-engineering.
-- [ADR-0001](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
-- [ADR-0012](ADR-0012-delivery.md): what accompanies a version.
-- [ADR-0019](ADR-0019-vulnerabilities.md): leaves dependency licence compliance out.
+- [ADR-0001, ADRs](ADR-0001-record-architecture-decisions.md): how ontrack-engineering ADRs are ruled on.
+- [ADR-0012, delivery](ADR-0012-delivery.md): what accompanies a version.
+- [ADR-0019, vulnerabilities](ADR-0019-vulnerabilities.md): leaves dependency licence compliance out.
 - GitHub: [licensing a repository](https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository). [choosealicense.com: no license](https://choosealicense.com/no-permission/). npm: [`license` in package.json](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#license). Python: [PEP 639](https://peps.python.org/pep-0639/), [writing `pyproject.toml`: license](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license). [SPDX license list](https://spdx.org/licenses/). Read on 2026-11-15.
 
 **The key.**
@@ -161,6 +138,25 @@ again, for a convention that is not ADR-0012's.
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
 | `license.spdx` | the licence others may use the repository under | an SPDX license expression, or `UNLICENSED` |
+
+**What an SPDX expression is.** SPDX gives each licence a short identifier, and
+expressions combine them. Both manifests take one, `pyproject.toml` since
+PEP 639. npm also reserves `UNLICENSED` for a package nobody may reuse.
+
+**What the tools write.** Measured on 2026-11-15, `npm init -y` (npm 12.2.2) and
+`uv init` write no licence field at all.
+
+**The licence file** is named `LICENSE`, `LICENSE.md`, `LICENSE.txt` or
+`COPYING`.
+
+**The copyright holder is not a key**: it is needed once, to write the file, and
+read from it afterwards.
+
+**Why ontrack-engineering itself is under MIT-0, not MIT.** Its ADRs are copied
+into other repositories and rewritten there. MIT requires keeping its copyright
+notice in every copy, which would mean a notice in each imported ADR. MIT-0 drops
+that condition. A package someone installs has no such problem: the notice stays
+in its licence file, and MIT costs nothing.
 
 **An empty key is not a value.** The value is written in this file and
 nowhere else; whoever needs it links here. See ADR-0001 for the check
