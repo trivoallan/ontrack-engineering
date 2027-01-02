@@ -9,7 +9,6 @@ Accept the workspace trust dialog, then install each plugin once:
 
 ```bash
 claude plugin install source-control@ontrack-trivoallan-tools --scope project
-claude plugin install superpowers@ontrack-trivoallan-tools --scope project
 claude plugin install claude-security@claude-plugins-official --scope project
 ```
 
@@ -18,7 +17,7 @@ recorded in ADR-0017.
 
 If you already have one of them from its upstream marketplace, turn that
 copy off in your untracked `.claude/settings.local.json`
-(`"superpowers@superpowers-marketplace": false`, say).
+(`"source-control@melodic-software": false`, say).
 
 ## Secret guard
 

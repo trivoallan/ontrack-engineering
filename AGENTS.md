@@ -325,9 +325,13 @@ Branches opened by release and update tools (`release-please--…`,
 
 ## Agent skills
 
+### Workflow
+
+Frame an idea, open an issue only when the work exceeds one session, write the OpenSpec change, build, review, then ship. See `docs/agents/workflow.md`.
+
 ### Issue tracker
 
-Issues live in the GitHub issues of `trivoallan/ontrack-engineering`, and a write needs a person's explicit request. See `docs/agents/issue-tracker.md`.
+Issues live in the GitHub issues of `trivoallan/ontrack-engineering`, and a write needs a person's explicit request and one approved draft. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
