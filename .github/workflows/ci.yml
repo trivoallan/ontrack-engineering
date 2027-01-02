@@ -110,7 +110,7 @@ jobs:
       # Three-dot diff: against the merge base, so changes merged on main
       # since the branch started are left out. A change the pull request
       # archives (ADR-0016) is shown too, from its archive directory: its
-      # proposal and its spec deltas, as openspec show reads active changes
+      # proposal, or its tasks when it has none, and its spec deltas, as openspec show reads active changes
       # only. --no-renames, or git reports the moved files as renames and the
       # added-file filter misses them. Never fails `test`, and runs even when
       # a step above failed.
@@ -121,6 +121,11 @@ jobs:
             | cut -d/ -f3 | { grep -vx archive || true; } | sort -u \
             | while read -r change; do
                 [ -d "openspec/changes/$change" ] || continue
+                # openspec show refuses a change without a proposal, which the
+                # specs-and-tasks schema does not write: its tasks stand in,
+                # in this checkout only.
+                [ -f "openspec/changes/$change/proposal.md" ] \
+                  || cp "openspec/changes/$change/tasks.md" "openspec/changes/$change/proposal.md" || continue
                 # The proposal is Markdown and renders as is; from openspec's
                 # "Specifications Changed" line on, the output is a diff,
                 # fenced so the summary keeps its +/- lines. Under MODIFIED
@@ -137,10 +142,12 @@ jobs:
             | cut -d/ -f4 | sort -u \
             | while read -r change; do
                 dir="openspec/changes/archive/$change"
-                [ -f "$dir/proposal.md" ] || continue
+                intro="$dir/proposal.md"
+                [ -f "$intro" ] || intro="$dir/tasks.md"
+                [ -f "$intro" ] || continue
                 {
                   echo "## Change \`$change\` (archived)"
-                  cat "$dir/proposal.md"
+                  cat "$intro"
                   find "$dir/specs" -name spec.md 2>/dev/null | sort | while read -r delta; do
                     echo
                     echo "### \`${delta#"$dir/"}\`"
