@@ -79,6 +79,8 @@ frontmatter:
     - { name: "traits.delivery.target", optional: true }
     - { name: "traits.delivery.environments", type: array, optional: true }
     - { name: "traits.delivery.release_tool", type: string, optional: true }
+    - { name: "traits.delivery.cadence", enum: [continuous, train, on-demand, none], optional: true }
+    - { name: "traits.delivery.train", type: string, optional: true }
     - { name: "traits.delivery.release_notes", enum: [changelog, highlights, none], optional: true }
     - { name: "traits.delivery.registry", type: string, optional: true }
     - { name: "traits.deployment.manifests", type: string, optional: true }

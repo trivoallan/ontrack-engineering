@@ -417,7 +417,7 @@ test('wiring: the gate says the ruleset is not read locally', () => {
 });
 
 const delivery = (release: string, target: string, manifests: string) => ({
-  'ADR-0012-delivery.md': `  delivery:\n    target: ${target}\n    environments: []\n    release_tool: ${release}\n    registry:\n  deployment:\n    manifests: ${manifests}`,
+  'ADR-0012-delivery.md': `  delivery:\n    target: ${target}\n    environments: []\n    release_tool: ${release}\n    cadence: ${release === 'none' ? 'none' : 'continuous'}\n    train: none\n    registry:\n  deployment:\n    manifests: ${manifests}`,
 });
 
 test('wiring: manifests elsewhere', () => {
@@ -4077,6 +4077,67 @@ test('ADR-0012: highlights without a version are not checked', () => {
   const r = runWith(branched({ adrs: highlightsAdr() }), ['ADR-0012']);
   assert.equal(r.status, 78, r.stdout + r.stderr);
   assert.match(r.stdout, /no version in package\.json or pyproject\.toml, so the highlights are not read/);
+});
+
+// --- ADR-0012 cadence: when a version goes out. A key given null is absent, as in a ruling taken before revision 6.
+const cadence = (when: string | null, train: string | null, tool = 'manual') => {
+  const key = (name: string, v: string | null) => (v === null ? '' : `\n    ${name}: ${v}`);
+  const adr = `  delivery:\n    target: none\n    environments: []\n    release_tool: ${tool}${key('cadence', when)}${key('train', train)}\n    release_notes: none\n    registry: none\n  deployment:\n    manifests: none`;
+  return runWith(wired({ adrs: { 'ADR-0012-delivery.md': adr } }), ['ADR-0012']);
+};
+
+test('ADR-0012: each cadence passes, and the check says it does not verify the releases', () => {
+  for (const [when, train, said] of [
+    ['continuous', 'none', /^ADR-0012: delivery\.cadence is continuous; the check does not verify that releases follow it$/m],
+    ['on-demand', 'none', /^ADR-0012: delivery\.cadence is on-demand; the check does not verify that releases follow it$/m],
+    ['train', 'every other Tuesday', /^ADR-0012: delivery\.cadence is train \(every other Tuesday\); the check does not verify that releases follow it$/m],
+  ] as [string, string, RegExp][]) {
+    const r = cadence(when, train);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, said);
+  }
+  const none = cadence('none', 'none', 'none');
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+  assert.match(none.stdout, /delivery\.cadence is none, nothing to check/);
+});
+
+test('ADR-0012: a cadence or a train at fault is named', () => {
+  for (const [when, train, tool, message] of [
+    ['', 'none', 'manual', /delivery\.cadence is not set in/],
+    ['continuous', '', 'manual', /delivery\.train is not set in/],
+    ['continuous', null, 'manual', /delivery\.train is not set in/],
+    [null, 'none', 'manual', /delivery\.cadence is not set in/],
+    ['weekly', 'none', 'manual', /delivery\.cadence has an unknown value: weekly/],
+    ['train', '[Monday, Friday]', 'manual', /delivery\.train is not one value/],
+    ['train', 'none', 'manual', /delivery\.cadence is train, but delivery\.train is none/],
+    ['on-demand', 'every Monday', 'manual', /delivery\.train is every Monday, but delivery\.cadence is on-demand/],
+    ['none', 'none', 'release-please', /delivery\.cadence is none, but delivery\.release_tool is release-please/],
+    ['continuous', 'none', 'none', /delivery\.cadence is continuous, but delivery\.release_tool is none/],
+  ] as [string | null, string | null, string, RegExp][]) {
+    const r = cadence(when, train, tool);
+    assert.equal(r.status, 1, `${when} ${train} ${tool}\n${r.stdout}`);
+    assert.match(r.stderr, message);
+    assert.doesNotMatch(r.stdout, /does not verify that releases/);
+  }
+  // Both keys are read, so one run reports both.
+  assert.match(cadence('', '').stderr, /delivery\.cadence is not set[\s\S]*delivery\.train is not set/);
+});
+
+test('ADR-0012: a ruling older than the cadence says what to rule on', () => {
+  const r = cadence(null, null);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /delivery\.cadence and delivery\.train are not in .* \(revision 6\): nothing to check until you rule them/);
+});
+
+test('ADR-0012: the shipped schema reads the cadence and the train', () => {
+  const schema = (when: string, train: string) => check1('ADR-0012-delivery.md', `  delivery:\n    target: none\n    environments: []\n    release_tool: manual\n    cadence: ${when}\n    train: ${train}\n    release_notes: changelog\n    registry: none`);
+  const ok = schema('train', 'every other Tuesday');
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  for (const [when, train, key] of [['weekly', 'none', 'cadence'], ['', 'none', 'cadence'], ['train', '', 'train']]) {
+    const r = schema(when, train);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stdout + r.stderr, new RegExp(`delivery\\.${key}`));
+  }
 });
 
 // --- ADR-0014: the declared labels, signals and sorting ones, against the forge. A `gh` or a `curl` on PATH that
