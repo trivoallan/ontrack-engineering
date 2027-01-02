@@ -1692,8 +1692,6 @@ function sentenceLength(verdict: Verdict, root: string, file: string): void {
 }
 
 // ADR-0028 `writing.summary`: a `summary:` in the frontmatter, within a word budget.
-const statusOf = (text: string) => text.match(/^status:\s*([\w-]+)/m)?.[1] ?? '';
-
 function summaries(verdict: Verdict, root: string, file: string): void {
   const traits = groupOf('writing') ?? {};
   const fault = (f: string) => verdict.fault(`ADR-0028: ${f}`);
@@ -1721,7 +1719,7 @@ function summaries(verdict: Verdict, root: string, file: string): void {
     let required = (_text: string) => true;
     if (key === 'adr') {
       scope = files.filter((f) => /^docs\/adr\/local\/[^/]+\.md$/.test(f));
-      required = (text) => statusOf(text) === 'proposed';
+      required = (text) => frontKey(text, 'status') === 'proposed';
     } else if (key === 'change') {
       const fw = toolRuling(root, 'ADR-0016', 'changes', 'framework');
       if (fw.value !== 'openspec') { verdict.fact(`ADR-0028: ${name} is ${v}, but ${ref('ADR-0016')} does not rule changes.framework: openspec, so change has no files to check`); continue; }
