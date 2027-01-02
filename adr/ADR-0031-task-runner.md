@@ -11,6 +11,8 @@ revision: 1
 date:
 authors: []
 supersedes: []
+domain: Workflow
+requires: [ADR-0001]
 check: npx --no-install ontrack-engineering-check ADR-0031
 instructions:
   - "Run a repository's commands through the `tasks.runner` tasks `setup`, `test`, `lint` and `build`, and run `check` before pushing. Call a tool directly only where no task covers it."

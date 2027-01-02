@@ -10,6 +10,8 @@ revision: 7
 date:
 authors: []
 supersedes: []
+domain: Decisions & docs
+requires: [ADR-0001, ADR-0002]
 check: npx --no-install ontrack-engineering-check ADR-0028
 instructions:
   - "Write the glossary's term at `writing.glossary`, never a form from the `avoid <language>` column of the language you write. For a term it lacks, follow `writing.loanwords`, and propose an entry in a pull request."

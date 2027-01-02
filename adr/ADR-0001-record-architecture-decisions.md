@@ -10,6 +10,7 @@ revision: 8
 date: 2026-11-14
 authors: [Tristan Rivoallan]
 supersedes: []
+domain: Decisions & docs
 check: npx --no-install ontrack-engineering-check ADR-0001
 instructions:
   - "When a trait holds paths instead of one value, follow the value of the longest path that contains the file you change, or `default` when none does. Without a `default`, nothing is decided there: ask."

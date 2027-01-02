@@ -10,6 +10,8 @@ revision: 2
 date:
 authors: []
 supersedes: []
+domain: Architecture
+requires: [ADR-0001]
 traits:
   architecture:
     pattern:

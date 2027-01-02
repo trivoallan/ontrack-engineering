@@ -36,6 +36,9 @@ frontmatter:
     - { name: "date", format: date }
     - { name: "authors", type: array }
     - { name: "supersedes", type: array }
+    # Read by ontrack 0.14.0 or later, to import the track by domain. Never ruled.
+    - { name: "domain", type: string, optional: true }
+    - { name: "requires", type: array, optional: true }
     - { name: "traits", type: object, optional: true }
     # ADR-0001
     - { name: "traits.record-architecture-decisions.format", enum: [nygard], optional: true }
