@@ -7,7 +7,7 @@ summary: >-
   Recommended: TypeScript or Python, both mature and well handled by
   coding agents.
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -32,7 +32,9 @@ written, it reads it and sticks to it.
 
 The main language is not the only language in the repository. It is the one
 code is written in by default. Its tooling is the reference.
-A repository can hold others without changing the ruling.
+A repository can hold others without changing the ruling. When two parts are
+equally real, such as a backend and a web application, each path can have its
+own main language.
 
 ## Decision
 
@@ -118,7 +120,7 @@ For a documentation, configuration or infrastructure repository. Rule
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `languages.main.name` | the main language, as a person writes it | `Python`, `TypeScript`, or another one justified above |
+| `languages.main.name` | the main language, as a person writes it, or [one per path](ADR-0001-record-architecture-decisions.md) (rule 10) | `Python`, `TypeScript`, or another one justified above |
 
 **What this key does not cover:** no test runner, test command, coverage
 threshold, lint command or tool. The coverage threshold is ADR-0007's;
@@ -128,3 +130,8 @@ repository runs.
 **An empty key is not a value**: this one is required. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: `languages.main.name` takes one value, or one per path. No key changed: rule again only if your repository's parts differ.

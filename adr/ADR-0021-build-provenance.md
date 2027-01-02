@@ -57,9 +57,9 @@ reproducible builds.
 **What ontrack-engineering fixes, whatever you rule:**
 
 1. **The key applies to every repository whose artifacts leave it**: when
-   ADR-0012's `delivery.target` is `package` or `container`, whatever
-   `delivery.release_tool` says. A repository that releases by hand
-   (`manual`) is the case this ADR exists for, not an exception to it. A
+   ADR-0012's `delivery.target` is `package` or `container`, on at least one
+   path, whatever `delivery.release_tool` says. A repository that releases by
+   hand (`manual`) is the case this ADR exists for, not an exception to it. A
    repository that publishes nothing (`platform` or `none`) produces no
    provenance: it rules this ADR `rejected`.
 2. **An unverified provenance proves nothing.** Whoever consumes the

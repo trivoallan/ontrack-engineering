@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { parse } from 'yaml';
 import { z } from 'zod';
 import { HistoryError, baseOf, branchTouches, commitsAfter, currentBranch, defaultBranch, rangeTouches, versionRange } from './branch-history.ts';
 import { PipelineError, readGitlabPipeline, readWorkflow, type Job, type Step, type Trigger, type Workflow } from './pipelines.ts';
@@ -270,6 +271,13 @@ const prefix = (p: string) => {
   return d ? `${d}/` : '';
 };
 
+// The files the entry `path` of a value per path covers: for each file the longest path wins,
+// and `default` takes those no path holds.
+const filesOf = (files: string[], paths: string[], path: string) => files.filter((f) => {
+  const [longest = 'default'] = paths.filter((p) => p !== 'default' && f.startsWith(p)).sort((a, b) => b.length - a.length);
+  return longest === path;
+});
+
 function holds(root: string, file: string, strings: string[]): boolean {
   try {
     const text = readFileSync(join(root, file), 'utf8');
@@ -290,7 +298,8 @@ type Row = { note?: string } & (
   | { fail: string }
 );
 // ctx.traits holds the entries of the ADR validated so far: { <group>: { <key>: value } }.
-type Entry = { group: string; key: string; row: (value: string, ctx: { root: string; traits: Record<string, Record<string, string>> }) => Row | null };
+// `byPath`: the key also takes one value per path (ADR-0001 rule 10), and the row applies to each.
+type Entry = { group: string; key: string; byPath?: true; row: (value: string, ctx: { root: string; traits: Record<string, Record<string, string>> }) => Row | null };
 
 // { found } or { fail }, for one row against the tracked files.
 function evaluate(row: Row, files: string[], root: string): { found?: string; fail?: string } {
@@ -360,7 +369,7 @@ const WIRING: Record<string, Entry[]> = {
   ],
   'ADR-0012': [
     { group: 'delivery', key: 'release_tool', row: byValue({ 'release-please': inWorkflow('googleapis/release-please-action') }) },
-    { group: 'delivery', key: 'target', row: byValue({ container: { exists: [['**/Dockerfile', '**/Containerfile']] } }) },
+    { group: 'delivery', key: 'target', byPath: true, row: byValue({ container: { exists: [['**/Dockerfile', '**/Containerfile']] } }) },
     { group: 'deployment', key: 'manifests', row: (v) => (v === 'none' || v.includes('://') ? null : { path: v }) },
   ],
   'ADR-0018': [
@@ -397,8 +406,30 @@ function wiring(number: string, entries: Entry[]): Check {
     const gitlab = onGitLab(root);
     const traits: Record<string, Record<string, string>> = {};
     let files: string[] | undefined;
-    for (const { group, key, row } of entries) {
+    for (const { group, key, byPath, row } of entries) {
       const name = `${number}: ${group}.${key}`;
+      const ruled = DECIDED[group];
+      const perPath = byPath && isMap(ruled) ? ruled[key] : null;
+      if (isMap(perPath)) {
+        // ADR-0001's check says what is wrong with a path or a value; here, only what a value implies.
+        files ??= tracked(root);
+        for (const [path, value] of Object.entries(perPath)) {
+          const at = `${name}, ${path},`;
+          if (value === null || value === '' || typeof value === 'object') {
+            verdict.fault(`${at} is not ${value && typeof value === 'object' ? 'one value' : 'set'} in ${file}`);
+            continue;
+          }
+          const r = row(text(value), { root, traits });
+          if (!r) {
+            verdict.fact(`${at} is ${text(value)}, nothing to check`);
+            continue;
+          }
+          const result = evaluate(r, filesOf(files, Object.keys(perPath), path), root);
+          if (result.fail) verdict.fault(`${at} is ${text(value)}, but ${result.fail} there`);
+          else verdict.fact(`${at} is ${text(value)}, found ${result.found}`);
+        }
+        continue;
+      }
       // Every entry is validated, so one run reports every key at fault.
       const value = verdict.attempt(() => traitsOf(z.object({ [key]: one() }), number, group, file)[key]);
       if (value === null) continue;
@@ -1302,6 +1333,58 @@ function mdschemaBinary(platform: string = process.platform, arch: string = proc
   return `@jackchuka/mdschema-${os}-${arch}/bin/mdschema${platform === 'win32' ? '.exe' : ''}`;
 }
 
+// The keys that take one value, or one per path (rule 10). mdschema applies an enum or a type to
+// the whole value and cannot say "or a map", so their values are validated here, single ones included.
+const BY_PATH: [number: string, keys: string[], value: z.ZodType][] = [
+  ['ADR-0003', ['architecture', 'pattern'], z.enum(['event-driven', 'hexagonal', 'layered', 'microservices', 'monolithic', 'soa'])],
+  ['ADR-0004', ['languages', 'main', 'name'], z.string()],
+  ['ADR-0005', ['validation', 'boundary'], z.string()],
+  ['ADR-0007', ['tests', 'coverage_target'], z.union([z.number(), z.string()])],
+  ['ADR-0012', ['delivery', 'target'], z.enum(['container', 'platform', 'package', 'none'])],
+];
+const at = (from: unknown, keys: string[]) => keys.reduce<unknown>((v, k) => (isMap(v) ? v[k] : undefined), from);
+
+// `backend/`: a directory from the repository's root, with no `.`, `..` or empty segment, and no glob.
+const isDirectory = (path: string) => path.endsWith('/') && !/[*?[\]\\]/.test(path)
+  && path.slice(0, -1).split('/').every((segment) => !['', '.', '..'].includes(segment));
+
+// The file itself is read, not ONTRACK_TRAITS: the schema judges this package's copy, and a local
+// ADR that supersedes it may rule other values.
+function valuesByPath(verdict: Verdict, root: string, path: string): void {
+  const found = BY_PATH.find(([number]) => basename(path).startsWith(`${number}-`));
+  if (!found) return;
+  const [number, keys, schema] = found;
+  const front = readFileSync(path, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  const file = relative(root, path);
+  const name = `${number}: ${keys.join('.')}`;
+  let traits: unknown;
+  try {
+    traits = at(parse(front, { logLevel: 'error' }), ['traits']);
+  } catch (e) {
+    verdict.fault(`${number}: the frontmatter of ${file} is not valid YAML: ${(e as Error).message.split('\n')[0]}`);
+    return;
+  }
+  const ruled = at(traits, keys);
+  if (ruled === undefined) return; // an absent key passes, as in the schema
+  const validate = (where: string, value: unknown) => {
+    if (value === null || value === '') verdict.fault(`${where} is not set in ${file}; the ADR is not ruled`);
+    else if (typeof value === 'object') verdict.fault(`${where} is not one value in ${file}`);
+    else if (!schema.safeParse(value).success) verdict.fault(`${where} has an unknown value: ${value}`);
+  };
+  if (!isMap(ruled)) return validate(name, ruled);
+  const paths = Object.keys(ruled).filter((p) => p !== 'default');
+  if (!paths.length) verdict.fault(`${name} names no path in ${file}; write one value instead`);
+  // A superseded copy is frozen: its directories may be gone since.
+  const inForce = isDeepStrictEqual(at(DECIDED, keys), ruled);
+  const files = inForce ? tracked(root) : [];
+  for (const [p, value] of Object.entries(ruled)) {
+    validate(`${name}, ${p},`, value);
+    if (p === 'default') continue;
+    if (!isDirectory(p)) verdict.fault(`${name}, ${p}, is not a directory written from the repository's root, such as backend/`);
+    else if (inForce && !files.some((f) => f.startsWith(p))) verdict.fault(`${name}, ${p}, holds no tracked file`);
+  }
+}
+
 function adrs(verdict: Verdict, root: string, file: string): void {
   // Rule 2: the repository's own ADRs live in docs/adr/local/, whatever the format.
   const base = join(root, 'docs', 'adr');
@@ -1327,6 +1410,7 @@ function adrs(verdict: Verdict, root: string, file: string): void {
     verdict.fact(`${name}, but no ADR is ruled yet, nothing to check`);
     return;
   }
+  for (const f of ruled) valuesByPath(verdict, root, f);
   // From this package, never the repository's node_modules/.bin nor PATH.
   let bin: string;
   try {

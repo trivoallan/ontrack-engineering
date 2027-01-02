@@ -6,7 +6,7 @@ summary: >-
   Rule the software architecture pattern. Recommended: hexagonal, so an
   agent changes and tests the domain without a running environment.
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -112,7 +112,7 @@ Shared services, coupled through contracts.
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `architecture.pattern` | the pattern that structures this repository's code | `event-driven`, `hexagonal`, `layered`, `microservices`, `monolithic`, `soa` |
+| `architecture.pattern` | the pattern that structures this repository's code, or [one per path](ADR-0001-record-architecture-decisions.md) (rule 10) | `event-driven`, `hexagonal`, `layered`, `microservices`, `monolithic`, `soa` |
 
 **One key, on purpose.** ontrack-engineering does not carry your directory layout,
 package names or dependency rules: they are decided in your repository and
@@ -122,3 +122,8 @@ without interpreting.
 **An empty key is not a value**: this one is required. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: `architecture.pattern` takes one value, or one per path. No key changed: rule again only if your repository's parts differ.

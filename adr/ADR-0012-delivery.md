@@ -7,7 +7,7 @@ summary: >-
   is deployed. Recommended: release-please, with release notes written for
   consumers.
 status: proposed
-revision: 4
+revision: 5
 date:
 authors: []
 supersedes: []
@@ -167,7 +167,8 @@ that the files they imply are committed. Apart from the highlights'
 
 - `delivery.release_tool`: with `release-please`, a workflow uses
   `googleapis/release-please-action`;
-- `delivery.target`: with `container`, a `Dockerfile` or `Containerfile`;
+- `delivery.target`: with `container`, a `Dockerfile` or `Containerfile`. For a
+  path, the file is under that path;
 - `deployment.manifests`: with a relative path, at least one committed file
   under it. A URL has nothing to check;
 - `delivery.release_notes`: with `highlights`, the version's
@@ -240,7 +241,7 @@ alike, and it is proven on GitHub Actions. ontrack-engineering assumes GitHub on
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `delivery.target` | what leaves the repository | `container`, `platform`, `package`, `none` |
+| `delivery.target` | what leaves the repository, or [one per path](ADR-0001-record-architecture-decisions.md) (rule 10) | `container`, `platform`, `package`, `none` |
 | `delivery.environments` | the environments a version goes through, in order, each with its trigger | a list of `{ name, trigger }`, `trigger` being `tag`, `merge` or `manual`; `[]` for a repository that deploys nothing |
 | `delivery.release_tool` | what makes a version and its changelog | `release-please`, `releaser-pleaser`, another tool, `manual` or `none` |
 | `delivery.release_notes` | what comes with a version | `changelog`, `highlights` or `none` |
@@ -270,3 +271,4 @@ a repository that already ruled must rule on again.
 - Revision 2: with `release-please` and a version below 1.0.0, `release-please-config.json` sets `"bump-minor-pre-major": true`. No key changed: if your repository is below 1.0.0, set the option.
 - Revision 3: a new key, `delivery.release_notes` (`changelog`, `highlights` or `none`, recommended `highlights`), and a change's last tasks now include updating the documentation it makes false. Rule on `delivery.release_notes`; nothing else to rule on again.
 - Revision 4: with `highlights`, the text lives in `docs/releases/v<version>/highlights.md`, before the release pull request merges, and names the last commit it covers in `covers:`. The check fails when a changelog commit follows it. No key changed. The check reads the version `package.json` carries now, so commit that version's highlights once. Copy them from the forge's release, and point `covers:` at the commit of its tag.
+- Revision 5: `delivery.target` takes one value, or one per path. The check looks for the `Dockerfile` under each path at `container`. No key changed: rule again only if your repository's parts differ.
