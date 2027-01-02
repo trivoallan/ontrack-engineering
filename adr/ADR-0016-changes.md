@@ -105,6 +105,10 @@ days, telling someone. A change with such tasks stays in
 `openspec/changes/`, its tasks open, until the pull request that checks
 them, which archives it.
 
+Two optional OpenSpec hooks remind the agent of this: archive once the last
+task is done, and run `ontrack check` first. They need OpenSpec 2.3.0 or
+later, and this ADR's check does not look for them.
+
 **If you choose `spec-driven-with-adr`**, know that it disagrees with
 ADR-0001 on three points. Taken as published, it would start a second
 decision log next to yours.
@@ -148,6 +152,25 @@ Consequences heading, which stays. To rule, follow the steps in
 
 With `spec-driven-with-adr`, also write, in place of this block, the commit
 you copied it from.
+
+**Optional, with `openspec`:** add the two hooks to `openspec/config.yaml`.
+They work with any schema. `openspec lifecycle actions` lists them.
+
+```yaml
+lifecycle:
+  actions:
+    archive-in-this-pull-request:
+      instructions: Archive the change in the pull request that checks its last task.
+    run-the-checks:
+      instructions: Run `npx ontrack check` and fix what it reports before you archive.
+  triggers:
+    - on: change.apply.completed
+      action: archive-in-this-pull-request
+      mode: auto
+    - on: change.archive.before
+      action: run-the-checks
+      mode: auto
+```
 
 **The `check:` line stays.** Once this ADR is `accepted`, `ontrack check`
 runs it from your repository's root, and it reads the keys you ruled:

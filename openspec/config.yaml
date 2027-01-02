@@ -34,3 +34,19 @@ skillsScope: project
 #     archive:
 #       guidance:
 #         - Summarize the archive outcome before finishing
+
+# Two reminders for the agent, as ADR-0016 (changes) suggests. OpenSpec runs
+# nothing itself: `openspec lifecycle actions` lists them.
+lifecycle:
+  actions:
+    archive-in-this-pull-request:
+      instructions: Archive the change in the pull request that checks its last task.
+    run-the-checks:
+      instructions: Run `npx ontrack check` and fix what it reports before you archive.
+  triggers:
+    - on: change.apply.completed
+      action: archive-in-this-pull-request
+      mode: auto
+    - on: change.archive.before
+      action: run-the-checks
+      mode: auto
