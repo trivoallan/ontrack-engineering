@@ -87,9 +87,11 @@ function groupOf(group: string): Traits | null {
   return traits;
 }
 
-// `traits.<group>` as a list of maps (ADR-0033 `reviews`): null when no ADR in force decides it.
-function entriesOf(group: string): Record<string, Trait>[] | null {
-  const g = DECIDED[group];
+// `traits.<group>`, or its `key`, as a list of maps (ADR-0033 `reviews`, ADR-0014 `tracking.signals`):
+// null when no ADR in force decides it, or when it is empty.
+function entriesOf(group: string, key?: string): Record<string, Trait>[] | null {
+  const at = DECIDED[group];
+  const g = key === undefined ? at : isMap(at) ? at[key] : undefined;
   if (g === undefined || g === null) return null;
   return (Array.isArray(g) ? g : [g]).map((e) => (isMap(e)
     ? Object.fromEntries(Object.entries(e).map(([k, v]) => [k, Array.isArray(v) ? v.map(text) : text(v)]))
@@ -178,6 +180,22 @@ function traitsOf<S extends z.ZodObject>(schema: S, number: string, group: strin
   if (issue.code === 'invalid_type' && issue.expected === 'array') throw new CheckError(`${name} is not a list in ${file}`);
   const expected = issue.code === 'invalid_type' && issue.expected === 'string' ? 'one value' : issue.message;
   throw new CheckError(`${name} is not ${expected} in ${file}`);
+}
+
+// How a message names the entry at index `n` of `list`, with the value that tells it from the others.
+const entryName = (list: string, n: number, id?: Trait) => `${list} entry ${n + 1}${typeof id === 'string' && id ? ` (${id})` : ''}`;
+
+// One entry of a list of maps validated against `schema`, or a CheckError that `name` opens and that names the key.
+function entryOf<S extends z.ZodObject>(schema: S, entry: Record<string, Trait>, name: string): z.infer<S> {
+  const parsed = schema.safeParse(entry);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  const key = String(issue.path[0]);
+  const value = entry[key];
+  if (value === undefined || value === '') throw new CheckError(`${name}: ${key} is not set`);
+  if (issue.code === 'invalid_value') throw new CheckError(`${name}: ${key} has an unknown value: ${String(value)}`);
+  if (issue.code === 'too_small') throw new CheckError(`${name}: ${key} is empty`);
+  throw new CheckError(`${name}: ${key} is not ${issue.code === 'invalid_type' ? (issue.expected === 'array' ? 'a list' : 'one value') : issue.message}`);
 }
 
 function resolveFrom(root: string, id: string): string {
@@ -639,6 +657,21 @@ const GITLAB_MERGE: Record<string, { squash: string; method?: string[] }> = {
   rebase: { squash: 'never', method: ['ff'] },
 };
 
+// One GET on the GitLab API, with GITLAB_TOKEN; `what` names, in the plural, what `path` holds.
+function gitlabGet(root: string, number: string, what: string, path: string): unknown {
+  const { GITLAB_TOKEN, CI_API_V4_URL } = process.env;
+  // The token reaches curl on stdin, not on its command line.
+  const r = spawnSync('curl', ['-sS', '--fail-with-body', '-H', '@-', `${CI_API_V4_URL}/${path}`], { cwd: root, encoding: 'utf8', input: `Authorization: Bearer ${GITLAB_TOKEN}\n` });
+  if (isEnoent(r.error)) throw new CheckError(`${number}: curl is not installed, so the ${what} cannot be read`);
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new CheckError(`${number}: the GitLab API failed, so the ${what} cannot be read: ${(r.stderr || r.stdout).trim()}`);
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    throw new CheckError(`${number}: the GitLab API returned ${what} that are not JSON`);
+  }
+}
+
 // The project's settings, through the GitLab API: null (and why, on stdout) outside GitLab CI or without GITLAB_TOKEN.
 function gitlabProject(verdict: Verdict, root: string, number: string, what: string, keys: string[]): Record<string, unknown> | null {
   const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL, CI_PROJECT_ID } = process.env;
@@ -651,17 +684,7 @@ function gitlabProject(verdict: Verdict, root: string, number: string, what: str
     return null;
   }
   if (!CI_API_V4_URL || !CI_PROJECT_ID) throw new CheckError(`${number}: CI_API_V4_URL or CI_PROJECT_ID is not set, so the ${what} cannot be read`);
-  // The token reaches curl on stdin, not on its command line.
-  const r = spawnSync('curl', ['-sS', '--fail-with-body', '-H', '@-', `${CI_API_V4_URL}/projects/${CI_PROJECT_ID}`], { cwd: root, encoding: 'utf8', input: `Authorization: Bearer ${GITLAB_TOKEN}\n` });
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new CheckError(`${number}: curl is not installed, so the ${what} cannot be read`);
-  if (r.error) throw r.error;
-  if (r.status !== 0) throw new CheckError(`${number}: the GitLab API failed, so the ${what} cannot be read: ${(r.stderr || r.stdout).trim()}`);
-  let project: Record<string, unknown>;
-  try {
-    project = JSON.parse(r.stdout);
-  } catch {
-    throw new CheckError(`${number}: the GitLab API returned ${what} that are not JSON`);
-  }
+  const project = gitlabGet(root, number, what, `projects/${CI_PROJECT_ID}`) as Record<string, unknown>;
   const missing = keys.filter((k) => project?.[k] === undefined);
   if (missing.length) throw new CheckError(`${number}: the GitLab API did not return ${missing.join(', ')}; GITLAB_TOKEN needs a role that reads the project's settings`);
   return project;
@@ -2248,20 +2271,11 @@ function reviewEntries(file: string): Review[] {
   if (raw === null) throw new CheckError(`ADR-0033: reviews is not set in ${file}; the ADR is not ruled`);
   const kinds = new Set<string>();
   return raw.map((e, n) => {
-    const parsed = Entry.safeParse(e);
-    const name = `ADR-0033: reviews entry ${n + 1}${typeof e.kind === 'string' && e.kind ? ` (${e.kind})` : ''}`;
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      const key = String(issue.path[0]);
-      const value = e[key];
-      if (value === undefined || value === '') throw new CheckError(`${name}: ${key} is not set`);
-      if (issue.code === 'invalid_value') throw new CheckError(`${name}: ${key} has an unknown value: ${String(value)}`);
-      if (issue.code === 'too_small') throw new CheckError(`${name}: ${key} is empty`);
-      throw new CheckError(`${name}: ${key} is not ${issue.code === 'invalid_type' ? (issue.expected === 'array' ? 'a list' : 'one value') : issue.message}`);
-    }
-    if (kinds.has(parsed.data.kind)) throw new CheckError(`${name}: kind ${parsed.data.kind} appears twice`);
-    kinds.add(parsed.data.kind);
-    return parsed.data;
+    const name = entryName('ADR-0033: reviews', n, e.kind);
+    const entry = entryOf(Entry, e, name);
+    if (kinds.has(entry.kind)) throw new CheckError(`${name}: kind ${entry.kind} appears twice`);
+    kinds.add(entry.kind);
+    return entry;
   });
 }
 
@@ -2486,7 +2500,125 @@ function admission(verdict: Verdict, root: string, file: string): void {
   }
 }
 
+// --- ADR-0014: the declared labels, against those of the tracker. Read, never written.
+
+// GitHub refuses a longer description.
+const MEANS_MAX = 100;
+const LabelEntry = z.object({ name: one(), means: one().refine((m) => [...m].length <= MEANS_MAX, `at most ${MEANS_MAX} characters`) });
+const Tracker = z.object({ tool: z.enum(['github-issues', 'gitlab-issues', 'linear', 'jira', 'none']) });
+// `id` and `is_project_label` are GitLab's.
+const ForgeLabels = z.array(z.object({ name: z.string(), description: z.string().nullable(), id: z.number().optional(), is_project_label: z.boolean().optional() }));
+type ForgeLabel = z.infer<typeof ForgeLabels>[number];
+
+// The labels of `project`, or a CheckError that says why they cannot be read. Read in CI only, as
+// ADR-0009's merge settings: locally, whether gh is signed in would decide the result.
+function githubLabels(root: string, project: string): ForgeLabel[] {
+  const what = `labels of ${project}`;
+  if (process.env.GITHUB_ACTIONS !== 'true') throw new CheckError(`ADR-0014: the ${what} are not read outside GitHub Actions`);
+  const r = spawnSync('gh', ['api', '--paginate', `repos/${project}/labels?per_page=100`, '--jq', '.[] | {name, description}'], { cwd: root, encoding: 'utf8' });
+  if (isEnoent(r.error)) throw new CheckError(`ADR-0014: gh is not installed, so the ${what} cannot be read`);
+  if (r.error) throw r.error;
+  if (r.status !== 0) {
+    throw blindToken('ADR-0014', project, r.stderr, true)
+      ?? new CheckError(`ADR-0014: gh api failed, so the ${what} cannot be read: ${r.stderr.trim()} (in a private repository, the job needs issues: read)`);
+  }
+  try {
+    return ForgeLabels.parse(r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+  } catch {
+    throw new CheckError(`ADR-0014: gh api did not return the ${what} as expected`);
+  }
+}
+
+// As githubLabels, in GitLab CI: the labels of the project and of its parent groups.
+function gitlabLabels(root: string, project: string): ForgeLabel[] {
+  const what = `labels of ${project}`;
+  const { GITLAB_CI, GITLAB_TOKEN, CI_API_V4_URL } = process.env;
+  if (GITLAB_CI !== 'true') throw new CheckError(`ADR-0014: the ${what} are not read outside GitLab CI`);
+  if (!GITLAB_TOKEN) throw new CheckError(`ADR-0014: the ${what} are not read, GITLAB_TOKEN is not set`);
+  if (!CI_API_V4_URL) throw new CheckError(`ADR-0014: CI_API_V4_URL is not set, so the ${what} cannot be read`);
+  const all: ForgeLabel[] = [];
+  for (let page = 1; ; page += 1) {
+    const labels = ForgeLabels.safeParse(gitlabGet(root, 'ADR-0014', what, `projects/${encodeURIComponent(project)}/labels?per_page=100&page=${page}`));
+    if (!labels.success) throw new CheckError(`ADR-0014: the GitLab API did not return the ${what} as expected`);
+    all.push(...labels.data);
+    if (labels.data.length < 100) return all;
+  }
+}
+
+// One argument of a printed command, as a POSIX shell reads it back.
+const quoted = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
+
+// The lists of labels ADR-0014 rules: those something acts on, those that sort issues.
+const LABEL_LISTS = ['signals', 'labels'];
+type Declared = z.infer<typeof LabelEntry> & { key: string };
+
+// The labels `tracking.<key>` declares, every entry at fault reported. `seen` holds, in lower
+// case as GitHub compares them, the names already declared, and the entry that declared each.
+function declaredLabels(verdict: Verdict, file: string, key: string, seen: Map<string, Declared>): Declared[] {
+  const name = `ADR-0014: tracking.${key}`;
+  const raw = isMap(DECIDED.tracking) ? DECIDED.tracking[key] : undefined;
+  // Absent: an ADR imported before revision 3, as a newer check meets an older ruling. Not a fault.
+  if (raw === undefined) {
+    verdict.fact(`${name} is not in ${file} (revision 3): nothing to check until you rule it`);
+    return [];
+  }
+  if (raw === null || raw === '') throw new CheckError(`${name} is not set in ${file}; the ADR is not ruled`);
+  if (!Array.isArray(raw)) throw new CheckError(`${name} is not a list in ${file}`);
+  if (!raw.length) verdict.fact(`${name} is [], nothing to check`);
+  return (entriesOf('tracking', key) ?? []).flatMap((e, n) => verdict.attempt(() => {
+    const at = entryName(name, n, e.name);
+    const label = { ...entryOf(LabelEntry, e, at), key };
+    const twin = seen.get(label.name.toLowerCase());
+    if (twin) throw new CheckError(`${at}: ${twin.key === key ? `name ${label.name} appears twice` : `tracking.${twin.key} already holds ${twin.name}`}`);
+    seen.set(label.name.toLowerCase(), label);
+    return label;
+  }) ?? []);
+}
+
+function tracking(verdict: Verdict, root: string, file: string): void {
+  const seen = new Map<string, Declared>();
+  // Both lists are read, so one run reports every entry at fault.
+  const declared = LABEL_LISTS.flatMap((key) => verdict.attempt(() => declaredLabels(verdict, file, key, seen)) ?? []);
+  if (verdict.faults || !declared.length) return;
+  const { tool } = traitsOf(Tracker, 'ADR-0014', 'tracking', file);
+  if (tool !== 'github-issues' && tool !== 'gitlab-issues') {
+    verdict.unread(`ADR-0014: tracking.tool is ${tool}, whose labels are not read`);
+    return;
+  }
+  const { project } = traitsOf(z.object({ project: one() }), 'ADR-0014', 'tracking', file);
+  const gitlab = tool === 'gitlab-issues';
+  if (!(gitlab ? /^[\w.-]+(?:\/[\w.-]+)+$/ : /^[\w.-]+\/[\w.-]+$/).test(project)) {
+    throw new CheckError(`ADR-0014: tracking.project is not ${gitlab ? 'group/project' : 'owner/repo'}: ${project}`);
+  }
+  let labels: ForgeLabel[];
+  try {
+    labels = (gitlab ? gitlabLabels : githubLabels)(root, project);
+  } catch (e) {
+    if (!(e instanceof CheckError)) throw e;
+    verdict.unread(e.message);
+    return;
+  }
+  // GitHub holds one label whatever the case of its name; GitLab tells two apart.
+  const same = (a: string, b: string) => (gitlab ? a === b : a.toLowerCase() === b.toLowerCase());
+  for (const { key, name, means } of declared) {
+    // A GitLab project can hold a label of the same name as a parent group's.
+    const named = labels.filter((l) => same(l.name, name));
+    const label = named.find((l) => l.description === means) ?? named[0];
+    const described = `--description ${quoted(means)} --repo ${project}`;
+    if (!label) {
+      verdict.fault(`ADR-0014: the label ${name} is not on ${project}; run: ${gitlab ? 'glab label create --name' : 'gh label create'} ${quoted(name)} ${described}`);
+    } else if (label.description !== means) {
+      const now = label.description ? `is described as "${label.description}"` : 'has no description';
+      const fix = !gitlab ? `run: gh label edit ${quoted(name)} ${described}`
+        : label.is_project_label === false ? 'it is a label of a parent group: change it there'
+          : `run: glab label edit --label-id ${label.id} --new-name ${quoted(name)} ${described}`;
+      verdict.fault(`ADR-0014: the label ${name} on ${project} ${now}, not as tracking.${key} says; ${fix}`);
+    } else verdict.fact(`ADR-0014: the label ${name} is on ${project}, as tracking.${key} declares it`);
+  }
+}
+
 const CHECKS: Record<string, Check> = {
+  'ADR-0014': tracking,
   'ADR-0001': adrs,
   'ADR-0025': tools,
   'ADR-0011': forge,

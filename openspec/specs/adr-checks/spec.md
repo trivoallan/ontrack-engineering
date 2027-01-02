@@ -1344,7 +1344,7 @@ With `gitlab`:
 
 No line printed with `gitlab` SHALL say that a forge setting was found,
 except the settings read through the GitLab API with `GITLAB_TOKEN` (ADR-0009's
-merge settings, ADR-0011's "Pipelines must succeed").
+merge settings, ADR-0011's "Pipelines must succeed", ADR-0014's labels).
 
 #### Scenario: Vendor absent
 - **WHEN** an accepted ADR-0011 has no `forge.vendor`
@@ -2002,3 +2002,43 @@ entry, and exit non-zero when an entry is empty or its row fails.
 #### Scenario: Image elsewhere
 - **WHEN** `delivery.target` holds `backend/: container` and the only `Dockerfile` is at the root
 - **THEN** the check exits non-zero and names `backend/`
+
+### Requirement: ADR-0014 labels check
+`ontrack-engineering-check ADR-0014` SHALL compare `tracking.signals` and `tracking.labels` with the
+labels of `tracking.project`, and SHALL NOT write to the forge.
+
+- With both lists `[]`, it SHALL pass. With a key absent, as in a ruling taken at revision 2, it SHALL pass and say what to rule on. An empty key SHALL fail.
+- It SHALL fail, before reading the forge, on an entry without `name` or `means`, a `means` over 100 characters, or a name declared twice, in one list or across the two, whatever its case.
+- With `tracking.tool` at `linear`, `jira` or `none`, it SHALL read nothing and exit `78`.
+- With `github-issues`, it SHALL read the labels with `gh` in GitHub Actions, and match names whatever their case. With `gitlab-issues`, it SHALL read them with `curl` and `GITLAB_TOKEN` in GitLab CI, parent groups' labels included.
+- It SHALL fail when a declared label is missing or its description differs from `means`, and print the `gh` or `glab` command that fixes it. For a GitLab label inherited from a parent group, it SHALL say to change it there instead.
+- It SHALL exit `78`, and say why, when the labels cannot be read: outside the forge's CI, without the tool or the token, or when the API fails.
+- It SHALL NOT report a label of the forge that is not declared.
+
+#### Scenario: Labels match
+- **WHEN** `tracking.signals` declares `ontrack`, `tracking.labels` is `[]`, and the repository holds it with `means` as its description
+- **THEN** the check exits `0` and names no other label
+
+#### Scenario: Missing label
+- **WHEN** a declared label is not in the repository
+- **THEN** the check exits `1`, prints a `gh label create` command with its name and description, and runs no such command
+
+#### Scenario: Another description
+- **WHEN** a declared label has no description on GitHub
+- **THEN** the check exits `1` and prints a `gh label edit` command
+
+#### Scenario: Imported before revision 3
+- **WHEN** ADR-0014's ruling holds neither `tracking.signals` nor `tracking.labels`
+- **THEN** the check exits `0` and says to rule each key
+
+#### Scenario: One label in both lists
+- **WHEN** `ontrack` is in `tracking.signals` and in `tracking.labels`
+- **THEN** the check exits `1` and names the list that already holds it
+
+#### Scenario: Forge not read
+- **WHEN** the check runs outside GitHub Actions with `github-issues`, or `gh api` fails
+- **THEN** it exits `78` and says the labels are not read
+
+#### Scenario: Another tracker
+- **WHEN** `tracking.tool` is `jira` and a label is declared
+- **THEN** the check exits `78` and calls neither `gh` nor `curl`

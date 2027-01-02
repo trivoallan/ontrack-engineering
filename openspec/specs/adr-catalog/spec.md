@@ -150,8 +150,8 @@ The remaining ADRs among ADR-0003 to ADR-0014 SHALL ask their traits as follows:
   `astro`, with no WCS theme trait.
 - ADR-0014 SHALL ask `tracking.tool` (`github-issues`,
   `gitlab-issues`, `linear`, `jira`, `none`), recommending `github-issues`
-  on GitHub and `gitlab-issues` on GitLab, and `tracking.project`, not a Jira
-  project key, and SHALL place its `Issue served` line in the first
+  on GitHub and `gitlab-issues` on GitLab, `tracking.project`, not a Jira
+  project key, `tracking.signals` and `tracking.labels`, and SHALL place its `Issue served` line in the first
   artefact of a change as ADR-0016 defines it.
 - ADR-0016 SHALL ask `changes.framework` (`openspec`, `none`), recommending
   `openspec`, and `changes.schema` (a name `openspec schema validate`
@@ -1754,3 +1754,30 @@ a value they name.
 #### Scenario: One path ships an image
 - **WHEN** `delivery.target` holds `backend/: container` and `frontend/: platform`
 - **THEN** ADR-0011's `image` stage exists, and ADR-0021 applies
+
+### Requirement: ADR-0014 declares the repository's labels
+ADR-0014 SHALL be at revision 3, with
+`check: npx --no-install ontrack-engineering-check ADR-0014`. Its keys
+`tracking.signals`, the labels something reads and acts on, and
+`tracking.labels`, the labels people sort issues with, SHALL each be a list of
+entries with `name` and `means`, or `[]`. An empty key SHALL NOT be a value.
+It SHALL recommend `[]` for `tracking.labels`, and for `tracking.signals` the
+`ontrack` label alone, meaning "A ruling this repository does not follow yet". It SHALL
+document `ontrack:propose` and `ontrack:apply` as an option for the
+repositories that call those workflows. It SHALL say that no label is in
+both lists, that neither holds a label another tool manages, and that a label
+in neither list stays free.
+
+Its fifth rule for agents SHALL allow an agent to add a signal only
+when a person named that label and that issue or pull request in the session.
+A person who accepts a proposal that shows both SHALL count as having named
+them. ADR-0016 SHALL send a label that asks for a proposal to `tracking.signals` and
+this rule.
+
+#### Scenario: What to rule on again
+- **WHEN** ADR-0014's Revisions list is read
+- **THEN** its `Revision 3:` entry names `tracking.signals` and `tracking.labels` as the keys to rule on
+
+#### Scenario: The schema reads the keys
+- **WHEN** a ruled ADR-0014 holds `tracking.signals` and `tracking.labels`, each as a list of entries, or `[]`
+- **THEN** the schema accepts it, and refuses either key left empty
