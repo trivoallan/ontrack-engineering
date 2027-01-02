@@ -150,8 +150,8 @@ The remaining ADRs among ADR-0003 to ADR-0014 SHALL ask their traits as follows:
   `astro`, with no WCS theme trait.
 - ADR-0014 SHALL ask `tracking.tool` (`github-issues`,
   `gitlab-issues`, `linear`, `jira`, `none`), recommending `github-issues`
-  on GitHub and `gitlab-issues` on GitLab, and `tracking.project`, not a Jira
-  project key, and SHALL place its `Issue served` line in the first
+  on GitHub and `gitlab-issues` on GitLab, `tracking.project`, not a Jira
+  project key, and `tracking.labels`, and SHALL place its `Issue served` line in the first
   artefact of a change as ADR-0016 defines it.
 - ADR-0016 SHALL ask `changes.framework` (`openspec`, `none`), recommending
   `openspec`, and `changes.schema` (a name `openspec schema validate`
@@ -1754,3 +1754,28 @@ a value they name.
 #### Scenario: One path ships an image
 - **WHEN** `delivery.target` holds `backend/: container` and `frontend/: platform`
 - **THEN** ADR-0011's `image` stage exists, and ADR-0021 applies
+
+### Requirement: ADR-0014 declares the labels that act as signals
+ADR-0014 SHALL be at revision 3, with
+`check: npx --no-install ontrack-engineering-check ADR-0014`. Its key
+`tracking.labels` SHALL be a list of entries with `name` and `means`, or `[]`.
+An empty key SHALL NOT be a value. It SHALL recommend the `ontrack` label
+alone, meaning "A ruling this repository does not follow yet". It SHALL
+document `ontrack:propose` and `ontrack:apply` as an option for the
+repositories that call those workflows. It SHALL say that a label is declared
+when something reads it and acts on it and no other tool manages it, and that
+triage labels stay free.
+
+Its fifth rule for agents SHALL allow an agent to add a declared label only
+when a person named that label and that issue or pull request in the session.
+A person who accepts a proposal that shows both SHALL count as having named
+them. ADR-0016 SHALL send a label that asks for a proposal to this key and
+this rule.
+
+#### Scenario: What to rule on again
+- **WHEN** ADR-0014's Revisions list is read
+- **THEN** its `Revision 3:` entry names `tracking.labels` as the key to rule on
+
+#### Scenario: The schema reads the key
+- **WHEN** a ruled ADR-0014 holds `tracking.labels` as a list of entries, or `[]`
+- **THEN** the schema accepts it, and refuses the key left empty
