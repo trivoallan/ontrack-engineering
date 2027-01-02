@@ -6,7 +6,7 @@ summary: >-
   Validate every input at the boundary against a schema. Recommended:
   pydantic or zod at run time, and JSON Schema for data files.
 status: proposed
-revision: 1
+revision: 2
 date:
 authors: []
 supersedes: []
@@ -148,7 +148,7 @@ Trust what comes in. Tenable only for a repository with no boundary; rule
 
 | Key | What it holds | Allowed values |
 | --- | --- | --- |
-| `validation.boundary` | what describes and validates data **when the program reads it** | a library name such as `pydantic` or `zod`, or `none` (see below) |
+| `validation.boundary` | what describes and validates data **when the program reads it**, or [one per path](ADR-0001-record-architecture-decisions.md) (rule 10) | a library name such as `pydantic` or `zod`, or `none` (see below) |
 | `validation.data_files` | what validates a data file **statically**, without running the program that reads it | `json-schema`, another named mechanism, or `none` |
 
 **`boundary: none` exists, and does not mean "we do not validate".** It
@@ -176,3 +176,8 @@ and it is written.
 **Both keys are required**: an empty key is not a value. The value is
 written in this file and nowhere else; whoever needs it links here. See
 ADR-0001 for the check command.
+
+**Revisions.** What changed in the convention at each revision, and what
+a repository that already ruled must rule on again.
+
+- Revision 2: `validation.boundary` takes one value, or one per path. No key changed: rule again only if your repository's parts differ.
