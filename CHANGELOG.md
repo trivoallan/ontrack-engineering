@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.17.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.16.0...v0.17.0) (2027-01-02)
+
+
+### Features
+
+* **adr:** bound the work in progress in a new ADR-0034 ([#358](https://github.com/trivoallan/ontrack-engineering/issues/358)) ([e876402](https://github.com/trivoallan/ontrack-engineering/commit/e8764020228bdcdb6aa84a800810a3ac59b64cb9)), refs [#268](https://github.com/trivoallan/ontrack-engineering/issues/268)
+* **adr:** declare signal labels and sorting labels ([#354](https://github.com/trivoallan/ontrack-engineering/issues/354)) ([6509fda](https://github.com/trivoallan/ontrack-engineering/commit/6509fdaa13cfce8b810abe3d816aa456d31f503b)), refs [#330](https://github.com/trivoallan/ontrack-engineering/issues/330)
+* **adr:** declare the domain and the requirements of each ADR ([#360](https://github.com/trivoallan/ontrack-engineering/issues/360)) ([60a08da](https://github.com/trivoallan/ontrack-engineering/commit/60a08da10053d2adfa953cf0ee1342149117735e)), refs [#343](https://github.com/trivoallan/ontrack-engineering/issues/343) [#367](https://github.com/trivoallan/ontrack-engineering/issues/367)
+* **adr:** declare the release cadence in ADR-0012 ([#355](https://github.com/trivoallan/ontrack-engineering/issues/355)) ([9158226](https://github.com/trivoallan/ontrack-engineering/commit/915822608a70797f3aba69bb4f2318aae374155a)), refs [#302](https://github.com/trivoallan/ontrack-engineering/issues/302)
+* **adr:** let five trait keys hold one value per path ([#346](https://github.com/trivoallan/ontrack-engineering/issues/346)) ([243de26](https://github.com/trivoallan/ontrack-engineering/commit/243de26ed8b2fd06893d5f208e2418501fe2a32b)), refs [#312](https://github.com/trivoallan/ontrack-engineering/issues/312)
+* **adr:** say what a suggested skill binds an agent to ([#357](https://github.com/trivoallan/ontrack-engineering/issues/357)) ([09d4802](https://github.com/trivoallan/ontrack-engineering/commit/09d48022858c8fe5b79f6bbf8e05ec187364fc3a)), refs [#345](https://github.com/trivoallan/ontrack-engineering/issues/345)
+* **checks:** block an ADR over its reading budget ([#366](https://github.com/trivoallan/ontrack-engineering/issues/366)) ([38f67a5](https://github.com/trivoallan/ontrack-engineering/commit/38f67a52cdbd53cd4428672fbb201eb58306b7f1))
+
+
+### Bug Fixes
+
+* **checks:** accept every path where Renovate reads its configuration ([#350](https://github.com/trivoallan/ontrack-engineering/issues/350)) ([4dda355](https://github.com/trivoallan/ontrack-engineering/commit/4dda3553e84679ee51d618d242017572bff58529)), refs [#332](https://github.com/trivoallan/ontrack-engineering/issues/332)
+* **checks:** read a quoted status in the ADR-0028 summary check ([#349](https://github.com/trivoallan/ontrack-engineering/issues/349)) ([bf09e27](https://github.com/trivoallan/ontrack-engineering/commit/bf09e27cb86bd2b0e337a707ceabf3afd3304c0b)), refs [#333](https://github.com/trivoallan/ontrack-engineering/issues/333)
+
 ## [0.16.0](https://github.com/trivoallan/ontrack-engineering/compare/v0.15.0...v0.16.0) (2027-01-01)
 
 
