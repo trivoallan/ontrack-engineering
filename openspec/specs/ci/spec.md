@@ -72,9 +72,11 @@ pull request's head, with `openspec/changes/archive/` excluded, and
 `openspec/changes/<name>/` exists at the head. For each change the pull
 request archives, that is each directory under `openspec/changes/archive/`
 whose files the pull request adds, the summary SHALL show its proposal and
-its spec delta files as they were archived. The summary SHALL be written
-without any permission beyond read-only `contents` and without a secret.
-Writing it, or failing to, SHALL NOT change whether the `test` check passes
+its spec delta files as they were archived. For a change without a proposal,
+the summary SHALL show its `tasks.md` in that place, active or archived. The
+summary SHALL be written without any permission beyond read-only `contents`
+and without a secret. Writing it, or failing to, SHALL NOT change whether
+the `test` check passes
 or fails.
 
 #### Scenario: Pull request with a change
@@ -100,6 +102,10 @@ or fails.
 #### Scenario: Pull request from a fork
 - **WHEN** a pull request comes from a fork, with a read-only token
 - **THEN** the summary is written, since it needs no write permission
+
+#### Scenario: Change without a proposal
+- **WHEN** a pull request adds `openspec/changes/add-x/` with spec deltas and a `tasks.md`, and no `proposal.md`
+- **THEN** the job summary shows the tasks of `add-x`, then the diff of each requirement its deltas change
 
 ### Requirement: Workflow audit job
 The repository SHALL have a workflow that runs on every pull request and

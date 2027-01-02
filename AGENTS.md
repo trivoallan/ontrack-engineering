@@ -20,6 +20,14 @@ review:
 - On an order, merge once the required checks are green, and only the commit the order was given on, with `gh pr merge --match-head-commit <sha>` or the API's `sha`. A commit pushed since needs a new order. Never use `--admin`, never work around the ruleset, never push to the default branch.
 - Leave to the maintainer, even on an order, the merge of a pull request that silences a vulnerability or code scanning finding.
 
+### The issue holds the request, and the change its specs (local/ADR-0003-the-issue-holds-the-request-and-the-change-its-specs)
+
+```yaml
+changes:
+  framework: openspec
+  schema: specs-and-tasks
+```
+
 ### Record architecture decisions (trivoallan/ADR-0001-record-architecture-decisions)
 
 ```yaml
@@ -153,14 +161,6 @@ secrets:
 
 - Never write a secret's value into a file or a commit; read it through the mechanism `secrets.storage` names.
 - When a secret has been pushed, do not rewrite history to remove it, no `git filter-repo`, no rebase, no force-push: say it must be revoked at its provider and a new one issued, and leave the history as it is.
-
-### Changes (trivoallan/ADR-0016-changes)
-
-```yaml
-changes:
-  framework: openspec
-  schema: spec-driven
-```
 
 ### Agent tooling (trivoallan/ADR-0017-agent-tooling)
 

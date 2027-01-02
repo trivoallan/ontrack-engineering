@@ -1,4 +1,4 @@
-schema: spec-driven
+schema: specs-and-tasks
 
 # OpenSpec 2.1+: keep the skills in this repository (.agents/skills, linked
 # from .claude/skills), so every session and reviewer sees the same ones.
