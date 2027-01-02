@@ -35,7 +35,7 @@ jobs:
       # the lockfile is there). Only zizmor is installed. mise's own version
       # is written here and nothing updates it: keep it at mise.toml's
       # min_version, as ci.yml does.
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           version: 2026.12.5
           install_args: zizmor
